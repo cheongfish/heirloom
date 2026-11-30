@@ -124,8 +124,9 @@ test('task list and detail', async (t) => {
   assert.equal(detail.status, 200);
   assert.equal(detail.body.state, 'awaiting_approval');
   assert.match(detail.body.draftSha256, /^[0-9a-f]{64}$/);
-  assert.equal(detail.body.judge.revealed, false);
-  assert.equal(detail.body.draft.questions.length, 4);
+  assert.equal(detail.body.judge.ready, true);
+  assert.equal(detail.body.draft.steps.length, 2);
+  assert.equal(detail.body.judge.steps.length, 2);
   assert.equal(detail.body.latestApproval, null);
 
   assert.equal((await request(s.port, { path: '/api/tasks/t-20261112-zzzzzzzz' })).status, 404);

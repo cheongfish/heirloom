@@ -8,7 +8,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { judge, judgedTask } from '../helpers/judge-fixture.mjs';
+import { judgedTask } from '../helpers/judge-fixture.mjs';
 import { tempDir } from '../helpers/git-fixture.mjs';
 import { judgeTask, judgeView } from '../../skills/using-heirloom/dashboard/judge.mjs';
 import { applyApproval } from '../../skills/using-heirloom/lib/apply.mjs';
@@ -84,12 +84,12 @@ test('github: a confirmed discussion becomes a record with its source; an unconf
   assert.equal(draft.discussions[0].fetched.author, 'kim');
   assert.match(draft.discussions[0].fetched.bodySha256, /^[0-9a-f]{64}$/);
 
-  const missing = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash }).catch((e) => e.message);
-  assert.match(missing, /discussions는 \{ id, confirmed \} 배열이어야 함/);
   const draftSha256 = draftDigest(draft);
-  const items = [{ id: 'q1', verdict: 'my-misunderstanding' }, { id: 'q2', verdict: 'as-expected' }, { id: 'q3', verdict: 'as-expected' }, { id: 'q4', verdict: 'answered', answer: '100으로 한다' }];
+  const items = [{ id: 's1', verdict: 'understood' }, { id: 's2', verdict: 'understood' }];
+  const missing = await judgeTask({ home: t.home, taskId: t.taskId, keystore: 'file', request: { draftSha256, sourceHash: t.sourceHash, items } }).catch((e) => e.message);
+  assert.match(missing, /discussions는 \{ id, confirmed \} 배열이어야 함/);
   const partial = await judgeTask({ home: t.home, taskId: t.taskId, keystore: 'file', request: { draftSha256, sourceHash: t.sourceHash, items, discussions: [{ id: 'x1', confirmed: true }] } }).catch((e) => e.message);
-  assert.match(partial, /x2: 토론에서 확정된 결정인지 확인해야 함/);
+  assert.match(partial, /x2: discussions의 각 항목에 답해야 함/);
   const view = /** @type {any} */ (await judgeView({ home: t.home, taskId: t.taskId }));
   assert.deepEqual(view.discussions.map((/** @type {any} */ d) => d.id), ['x1', 'x2']);
 

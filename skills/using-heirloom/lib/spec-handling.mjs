@@ -1,12 +1,12 @@
 // What happens to the spec of a judged task.
 //
-// When the person sends back a question that cites spec lines, they also say what the spec
+// When the person reverts an explanation step that cites spec lines, they also say what the spec
 // should become: wrong (the agent fixes or removes those lines), deferred (the agent marks them
 // as on hold) or a snapshot (the spec stays; the PR says the cited part is not implemented).
 // For the first two, the next handoff is refused while the cited lines are still there word for
 // word.
 //
-// When every question is accepted, the person chooses the spec's lifetime: delete it, move it
+// When every step is understood, the person chooses the spec's lifetime: delete it, move it
 // to the archive or keep it. `apply` carries that choice out in the repository.
 
 import { mkdir, readFile, stat } from 'node:fs/promises';
@@ -19,7 +19,7 @@ import { git, tryGit } from './git.mjs';
 import { approvalFiles, taskPaths } from './paths.mjs';
 import { isMarkdownCodePath } from './schema.mjs';
 
-/** What the spec becomes when a question citing it is sent back. */
+/** What the spec becomes when a step citing it is reverted. */
 export const SPEC_CHOICES = /** @type {const} */ (['spec-wrong', 'defer', 'snapshot']);
 /** Choices that require the agent to change the cited lines before the next handoff. */
 export const SPEC_EDITING = new Set(['spec-wrong', 'defer']);
@@ -36,7 +36,7 @@ export function specRefs(input) {
 }
 
 /**
- * The sources of a question that cite a spec of this handoff.
+ * The sources of an explanation step that cite a spec of this handoff.
  * @param {any} q
  * @param {any} input
  */
@@ -148,7 +148,7 @@ export async function unchangedSpecLines({ home, taskId, root, events }) {
  * What the person decided about spec parts in the judgments that sent this task back, for
  * the PR paragraph. Only signed judgments count.
  * @param {{ home: string, taskId: string, events: import('./events.mjs').TaskEvent[] }} options
- * @returns {Promise<{ judgmentId: string, id: string, prompt: string, verdict: string, reason: string, choice: string, parts: any[] }[]>}
+ * @returns {Promise<{ judgmentId: string, id: string, title: string, verdict: string, reason: string, choice: string, parts: any[] }[]>}
  */
 export async function specDecisions({ home, taskId, events }) {
   const ids = [...new Set(events.filter((e) => e.type === 'returned' && typeof e.approvalId === 'string').map((e) => /** @type {string} */ (e.approvalId)))];
@@ -157,7 +157,7 @@ export async function specDecisions({ home, taskId, events }) {
     const judgment = await verifiedApprovalRecord({ home, taskId, approvalId });
     for (const item of judgment.items) {
       if (!item.spec) continue;
-      out.push({ judgmentId: judgment.id, id: item.id, prompt: item.prompt, verdict: item.verdict, reason: item.reason, choice: item.spec.choice, parts: item.spec.parts });
+      out.push({ judgmentId: judgment.id, id: item.id, title: item.title, verdict: item.verdict, reason: item.reason, choice: item.spec.choice, parts: item.spec.parts });
     }
   }
   return out;

@@ -184,24 +184,21 @@ test('refused: bad probes files, too many probes, a changed source, a task past 
 
 // The probe.mjs script is tested with the person's allowance in probe-permit.test.mjs.
 
-// ---------------------------------------------------------------- schema 2 draft
+// ---------------------------------------------------------------- schema 3 draft
 
-test('v2 draft: submit checks it against the last probe run; the readable copy hides observed values', async () => {
+test('v3 draft: evidence is checked against the last probe run', async () => {
   const { home, taskId, sourceHash } = await nodeTask();
   const paths = taskPaths(home, taskId);
   const draft = (/** @type {string} */ probeSetHash) => ({
-    schemaVersion: 2,
+    schemaVersion: 3,
     taskId,
     inputSourceHash: sourceHash,
     probeSetHash,
-    behaviorDiffs: [{ text: '12개 구매 결제액이 108에서 120이 된다', probes: ['p1'], codePaths: ['src/cart.mjs'] }],
-    questions: [
-      { id: 'q1', kind: 'predict', probe: 'p1', prompt: '단가 10원으로 12개를 사면 결제액은?', answerType: 'choice', choices: ['108', '96', '120', '132'] },
-      { id: 'q2', kind: 'test-lock', test: 'bulk discount for 12', plain: '12개 구매는 108원이다', prompt: '이 테스트는 이번 변경의 동작을 막나요?' },
-      { id: 'q3', kind: 'intent', probe: 'p1', sources: [{ ref: SPEC, lines: [3, 3], quote: '할인 경계를 100개로 바꾼다.' }], prompt: 'spec의 의도와 같나요?' },
-    ],
-    inferences: [],
-    notes: '',
+    summary: '대량 할인 경계를 100개로 올림',
+    compare: { type: 'cases', cases: [{ title: '12개 구매', before: '108', after: '120' }], evidence: { probe: 'p1', text: '12개 구매 결제액 108 → 120' } },
+    flow: [{ id: 'total', label: '결제액', file: 'src/cart.mjs', lines: [1, 4], explain: '할인 계산' }],
+    lanes: { modules: [{ name: '장바구니', role: '결제액 계산', files: ['src/cart.mjs'] }], notes: [] },
+    steps: [{ id: 's1', title: '할인 경계가 바뀜', body: ['경계가 100개가 되었다.'], locs: [{ file: 'src/cart.mjs', lines: [1, 4] }], sources: [{ ref: SPEC, lines: [3, 3], quote: '할인 경계를 100개로 바꾼다.' }] }],
   });
   await writeFile(paths.draft, JSON.stringify(draft(`sha256:${'0'.repeat(64)}`)));
   const before = await submitDraft({ home, taskId }).then(() => 'ok', (err) => `${err.code}: ${err.message}`);
@@ -213,12 +210,10 @@ test('v2 draft: submit checks it against the last probe run; the readable copy h
   await writeFile(paths.draft, JSON.stringify(draft(probed.probeSetHash)));
   const out = /** @type {any} */ (await submitDraft({ home, taskId }));
   assert.equal(out.state, 'awaiting_approval');
-  assert.deepEqual(out.warnings, []);
+  assert.deepEqual(out.warnings, ['설명되지 않은 변경 3곳 (src/label.mjs, src/notes.txt, src/old.mjs). 사람이 화면에서 하나씩 확인한다. 설명이 필요한 줄이면 그 줄을 가리키는 설명 단계를 더한다']);
   const handoff = await readFile(paths.handoff, 'utf8');
-  assert.match(handoff, /## 질문 \(3\)/);
-  assert.match(handoff, /### q2 테스트가 막는 동작/);
-  assert.match(handoff, /보기: 108 \/ 96 \/ 120 \/ 132/);
-  assert.doesNotMatch(handoff, /108에서 120이 된다/, 'only answer choices are visible before the person predicts');
+  assert.match(handoff, /## 설명 단계 \(1\)/);
+  assert.match(handoff, /## 설명되지 않은 변경 \(3\)/);
 });
 
 // ---------------------------------------------------------------- pytest

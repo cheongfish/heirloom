@@ -19,7 +19,7 @@ import { refreshPrExpiry } from '../lib/pr-expiry.mjs';
 import { appliedTaskMerged } from '../lib/record-status.mjs';
 import { PATTERNS } from '../lib/schema.mjs';
 import { VERSION } from '../lib/version.mjs';
-import { isJudgedDraft, judgeTask, judgeView, recordPredictions, redactedDraft } from './judge.mjs';
+import { isJudgedDraft, judgeTask, judgeView } from './judge.mjs';
 import { decideProbePermit, permitPending, probePermitView } from '../lib/probe-permit.mjs';
 
 const MAX_BODY = 1024 * 1024;
@@ -242,20 +242,17 @@ export async function createDashboardServer(options) {
     // Approval ids are random; the event log gives the order.
     const lastApproved = events.filter((e) => e.type === 'approved' || e.type === 'returned').at(-1)?.approvalId;
     const latest = typeof lastApproved === 'string' && approvals.includes(lastApproved) ? await readJson(path.join(paths.approvals, `${lastApproved}.json`)) : undefined;
-    // A schema 2 draft holds observed values: until the person's predictions are saved, the
-    // screen gets only the questions and the probe commands.
     const judge = isJudgedDraft(draft) ? await judgeView({ home, taskId }) : null;
-    const hidden = judge !== null && !judge.revealed;
     return {
       taskId,
       state: deriveState(events),
       input: input ?? null,
-      draft: draft === undefined ? null : hidden ? redactedDraft(draft) : draft,
+      draft: draft === undefined ? null : draft,
       judge,
       check: (await readJson(paths.check)) ?? null,
       draftSha256: draft === undefined ? null : draftDigest(draft),
       events,
-      // Questions sent back REDESIGN_AFTER times or more: the screen recommends agreeing on the design again.
+      // Steps reverted REDESIGN_AFTER times or more: the screen recommends agreeing on the design again.
       repeatedReturns: repeatedReturns(events),
       probePermit: await probePermitView({ home, taskId }),
       approvals,
@@ -314,15 +311,11 @@ export async function createDashboardServer(options) {
       if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) {
         return fail(res, 415, 'E_INPUT', 'application/json 본문만 받음');
       }
-      const action = /^\/api\/tasks\/([^/]+)\/(discard|predict|judge|probe-permit)$/.exec(pathname);
+      const action = /^\/api\/tasks\/([^/]+)\/(discard|judge|probe-permit)$/.exec(pathname);
       if (!action) return fail(res, 404, 'E_NOT_FOUND', '경로가 없음');
       const taskId = decodeURIComponent(action[1]);
       if (!(await exists(taskPaths(home, taskId).dir))) return fail(res, 404, 'E_NOT_FOUND', '작업이 없음');
       const body = /** @type {any} */ (await readBody(req));
-      if (action[2] === 'predict') {
-        log(`predict ${taskId} sec-fetch-site=${req.headers['sec-fetch-site'] ?? '-'} origin=${req.headers.origin ?? '-'}`);
-        return json(res, 200, { ok: true, ...(await recordPredictions({ home, taskId, request: body })) });
-      }
       if (action[2] === 'probe-permit') {
         log(`probe-permit ${taskId} sec-fetch-site=${req.headers['sec-fetch-site'] ?? '-'} origin=${req.headers.origin ?? '-'}`);
         const permit = await decideProbePermit({ home, taskId, request: body, keystore });

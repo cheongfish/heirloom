@@ -22,9 +22,9 @@ const accepted = {
     {
       outcome: 'accepted',
       items: [
-        { kind: 'predict', verdict: 'as-expected', correct: true },
-        { kind: 'predict', verdict: 'my-misunderstanding', correct: false },
-        { kind: 'fork', verdict: 'answered', correct: null },
+        { kind: 'step', verdict: 'understood', carried: false },
+        { kind: 'step', verdict: 'understood', carried: true },
+        { kind: 'unexplained', verdict: 'checked', carried: false },
       ],
     },
   ],
@@ -36,21 +36,29 @@ const returnedOnce = {
     ev('prepared', '02:00', { sourceHash: 'sha256:2', attempt: 1 }),
     ev('draft_checked', '02:01', { ok: true, errors: 0 }),
     ev('awaiting_approval', '02:01'),
-    ev('returned', '02:02', { approvalId: 'ap-3', items: [] }),
+    ev('returned', '02:02', { approvalId: 'ap-3', outcome: 'asked', items: [] }),
   ],
-  judgments: [{ outcome: 'returned', items: [{ kind: 'predict', verdict: 'revert', correct: true }] }],
+  judgments: [
+    {
+      outcome: 'asked',
+      items: [
+        { kind: 'step', verdict: 'question', carried: false },
+        { kind: 'step', verdict: 'understood', carried: false },
+        { kind: 'unexplained', verdict: 'ask', carried: false },
+      ],
+    },
+  ],
 };
 
-test('counts how far each task got and how each question was judged', () => {
+test('counts how far each task got and how each step and unexplained change was judged', () => {
   const s = summarizeStats([accepted, returnedOnce]);
   assert.deepEqual(s.funnel, { prepared: 2, probesAllowed: 1, awaitingJudgment: 2, judged: 2, prCreated: 1 });
   assert.deepEqual(s.states, { pr_created: 1, returned: 1 });
-  assert.deepEqual(s.judgments, { total: 2, accepted: 1, returned: 1 });
-  assert.equal(s.questions.total, 4);
-  assert.deepEqual(s.questions.byVerdict, { 'as-expected': 1, 'my-misunderstanding': 1, answered: 1, revert: 1, split: 0 });
-  assert.deepEqual(s.questions.byKind.predict, { 'as-expected': 1, 'my-misunderstanding': 1, revert: 1 });
-  assert.deepEqual(s.predictions, { total: 3, correct: 2, wrong: 1 });
-  assert.deepEqual(s.rates, { wrongPrediction: 0.333, myMisunderstanding: 0.25, sentBack: 0.25 });
+  assert.deepEqual(s.judgments, { total: 2, accepted: 1, asked: 1, returned: 0 });
+  assert.deepEqual(s.steps, { total: 3, byVerdict: { understood: 2, question: 1, revert: 0 } });
+  assert.deepEqual(s.unexplained, { total: 2, byVerdict: { checked: 1, ask: 1 }, perJudgment: 1 });
+  assert.equal(s.carried, 1, 'a carried verdict is counted in the round that gave it');
+  assert.deepEqual(s.rates, { question: 0.333, revert: 0, askUnexplained: 0.5 });
 });
 
 test('times run from first prepare to the PR, and from each wait to its judgment', () => {
@@ -62,7 +70,7 @@ test('times run from first prepare to the PR, and from each wait to its judgment
 test('no tasks gives zero counts and no rates', () => {
   const s = summarizeStats([]);
   assert.equal(s.tasks, 0);
-  assert.deepEqual(s.rates, { wrongPrediction: null, myMisunderstanding: null, sentBack: null });
+  assert.deepEqual(s.rates, { question: null, revert: null, askUnexplained: null });
   assert.deepEqual(s.minutes.judging, { count: 0, median: null, max: null });
 });
 

@@ -50,26 +50,17 @@ async function chatTask() {
 const probe = (home, taskId) =>
   /** @type {Promise<any>} */ (runProbes({ home, taskId, spec: { probes: [{ id: 'p1', title: 'a의 값', run: ['node', '-e', "import('./src/a.mjs').then((m) => console.log(m.a))"] }] } }));
 
-/** A schema 2 draft whose open choice rests on the given sources. @param {any} prepared @param {any} probes @param {any[]} sources */
+/** A schema 3 draft whose one step rests on the given sources. @param {any} prepared @param {any} probes @param {any[]} sources */
 const draftOf = (prepared, probes, sources) => ({
-  schemaVersion: 2,
+  schemaVersion: 3,
   taskId: prepared.taskId,
   inputSourceHash: prepared.source.hash,
   probeSetHash: probes.probeSetHash,
-  behaviorDiffs: [{ text: 'a의 값이 1에서 2가 된다', probes: ['p1'], codePaths: ['src/a.mjs'] }],
-  questions: [
-    {
-      id: 'q1',
-      kind: 'fork',
-      probes: ['p1'],
-      codePaths: ['src/a.mjs'],
-      prompt: '변환 결과를 반올림하지 않고 그대로 돌려줄까요?',
-      whyOpen: '반올림 위치가 코드에 드러나지 않는다',
-      sources,
-    },
-  ],
-  inferences: [],
-  notes: '',
+  summary: '변환 결과를 반올림하지 않음',
+  compare: { type: 'text', before: '1', after: '2' },
+  flow: [{ id: 'a', label: '값 a', file: 'src/a.mjs', lines: [1, 1], explain: '내보내는 값' }],
+  lanes: { modules: [{ name: 'a', role: '값 제공', files: ['src/a.mjs'] }], notes: [] },
+  steps: [{ id: 's1', title: '반올림 없이 그대로 돌려줌', body: ['사용자가 반올림하지 말라고 했다.'], locs: [{ file: 'src/a.mjs', lines: [1, 1] }], evidence: { probe: 'p1', text: 'a의 값 1 → 2' }, sources }],
 });
 
 /** @param {Promise<unknown>} p @param {string} code */
@@ -100,7 +91,7 @@ test('chat handoff: prepare freezes the typed messages; a question quoting them 
   assert.match(await readFile(paths.handoff, 'utf8'), /근거: 대화 \(사용자 발화\) — "반올림하지 말고 그대로 돌려줘\."/);
 
   const draft = /** @type {any} */ (await readJson(paths.draft));
-  assert.deepEqual(draft.questions[0].sources, [{ ref: '@conversation', quote: '반올림하지 말고 그대로 돌려줘.', sha256: sha256Of(DECIDED) }]);
+  assert.deepEqual(draft.steps[0].sources, [{ ref: '@conversation', quote: '반올림하지 말고 그대로 돌려줘.', sha256: sha256Of(DECIDED) }]);
 });
 
 test('chat handoff: without a known session the conversation is unavailable and cannot be quoted', async () => {
