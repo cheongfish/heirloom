@@ -86,12 +86,13 @@ Read the diff (`git diff <base.mergeBase>`, plus untracked files in `source.file
   "probeSetHash": "<probeSetHash of the last probe run; only with evidence>",
   "summary": "5만 원 주문이 무료 배송으로 바뀜",
   "compare": {
-    "type": "numberline", "min": 0, "max": 100000, "unit": "원",
-    "before": [{ "to": 50000, "label": "배송비 3,000원" }, { "to": 100000, "label": "무료 배송" }],
-    "after": [{ "to": 49999, "label": "배송비 3,000원" }, { "to": 100000, "label": "무료 배송" }],
-    "marks": [{ "at": 50000, "label": "50,000원" }],
-    "highlight": { "label": "정확히 50,000원", "before": "3,000원", "after": "0원" },
-    "evidence": { "probe": "p1", "text": "50,000원 주문 배송비 3000 → 0" }
+    "type": "table",
+    "rows": [
+      { "situation": "49,999원 주문", "before": "배송비 3,000원", "after": "배송비 3,000원" },
+      { "situation": "50,000원 주문", "before": "배송비 3,000원", "after": "무료 배송" },
+      { "situation": "50,001원 주문", "before": "무료 배송", "after": "무료 배송" }
+    ],
+    "evidence": { "probe": "p1", "text": "50,000원 주문 배송비 3,000원 → 0원" }
   },
   "flow": [
     { "id": "order", "label": "주문 확정", "file": "src/order.mjs", "symbol": "placeOrder", "lines": [18, 22], "explain": "상품 금액 합계를 배송비 계산에 넘긴다." },
@@ -110,7 +111,7 @@ Read the diff (`git diff <base.mergeBase>`, plus untracked files in `source.file
       "title": "무료 배송 기준이 \"5만 원 초과\"에서 \"5만 원 이상\"으로 바뀜",
       "body": ["isFreeShipping()의 비교 연산자가 바뀌었습니다.", "정확히 50,000원인 주문만 결과가 달라집니다."],
       "locs": [{ "file": "src/shipping.mjs", "lines": [13, 13], "symbol": "FREE_THRESHOLD" }],
-      "evidence": { "probe": "p1", "text": "50,000원 주문 배송비 3000 → 0" },
+      "evidence": { "probe": "p1", "text": "50,000원 주문 배송비 3,000원 → 0원" },
       "sources": [{ "ref": "docs/specs/shipping.md", "lines": [12, 12], "quote": "5만 원 이상 구매 시 무료 배송" }]
     }
   ],
@@ -126,7 +127,7 @@ Write the texts in the project's language, for a reader who knows the product bu
 
   | `type` | For | Fields |
   | --- | --- | --- |
-  | `numberline` | a threshold or range on a number | `min`, `max`, `unit`?, `before` / `after` (segments `{ to, label }` from `min`, increasing, the last ending at `max`), `marks`? `{ at, label }`, `highlight`? `{ label, before, after }` |
+  | `numberline` | a range on a number that moves (an inclusive or exclusive boundary at the same value does not show; use `table` or `cases` at the boundary values) | `min`, `max`, `unit`?, `before` / `after` (segments `{ to, label }` from `min`, increasing, the last ending at `max`), `marks`? `{ at, label }`, `highlight`? `{ label, before, after }` |
   | `matrix` | who may do what (roles × actions) | `cols`, `rows` `{ label, cells: [[before, after], …] }` with one cell per column; a cell is `true`/`false` or a short string |
   | `states` | allowed state transitions | `states` `{ id, label, end? }` in display order, `transitions` `{ from, to, change: "same" \| "added" \| "removed" }` |
   | `cases` | a few inputs and their results | `cases` `{ title, before, after }` |

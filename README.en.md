@@ -8,11 +8,13 @@ A plugin that checks, before you merge a change an AI agent made, that you under
 
 An agent changed the "free shipping on orders of 50,000 won or more" rule. Review passed and every test is green. But you do not yet know exactly where and how it changed the code.
 
-1. The Heirloom dashboard shows the before and after on a number line: free shipping now starts at 50,000 won.
+1. The Heirloom dashboard shows the before and after for orders of 49,999, 50,000 and 50,001 won in a table: only an order of exactly 50,000 won changes, from a 3,000 won fee to free shipping.
 2. The code flow tab marks which of `place order → shipping fee → free-shipping check → checkout total` changed; select one to see the actual diff. The agent does not copy this code; Heirloom cuts it straight from the repository.
 3. You read the explanation one step at a time and mark each `understood`, `question` or `revert`. A question goes back to the agent, which rewrites the explanation and hands it in again; steps you already understood are not asked again.
 4. Changed lines no step explains (say, a quietly deleted log line) are listed as "unexplained changes" for you to check one by one.
 5. If you keep "exactly 50,000 also ships free" as a rule, it stays in the repository as a decision record. In later work the agent reads it before changing that code, and asks you whether to keep it when the test that locks it disappears or fails.
+
+![Heirloom demo. Reading the before-and-after table and code flow of a shipping-fee change, marking three explanation steps understood, checking one unexplained deleted log line, keeping a decision record and signing.](docs/assets/heirloom-demo.gif)
 
 ## Scope
 
