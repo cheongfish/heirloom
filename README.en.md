@@ -2,32 +2,32 @@
 
 [한국어](README.md)
 
-A plugin that checks, before you merge a change an AI agent made, that you really know what it does. You guess the result first, then compare it with what actually runs before and after the change.
+A plugin that checks, before you merge a change an AI agent made, that you understand the code path it changed. The agent shows the before and after and the code flow as diagrams and step-by-step explanations, and you judge each step.
 
 ## An example
 
-An agent changed the "free shipping on orders of 50,000 won or more" rule. Review passed and every test is green. But **what is the shipping fee for an order of exactly 50,000 won?**
+An agent changed the "free shipping on orders of 50,000 won or more" rule. Review passed and every test is green. But you do not yet know exactly where and how it changed the code.
 
-1. The Heirloom dashboard asks this question with four choices (0, 2,500, 3,000 or 5,000 won).
-2. The result opens only after you pick one and save it. A saved answer cannot be changed.
-3. The result is not the agent's account. It is the output Heirloom recorded by running the code before (base) and after (head) the change, for example `base 3,000 → head 0`.
-4. If you guessed right you judge it `as expected`. If you guessed wrong but the new behavior is right, `my misunderstanding`. If it is not what you wanted, `revert`. Reverted work does not go to a PR; it goes back to the agent with your reason.
-5. If you choose to keep "50,000 included" as a rule, it stays in the repository as a decision record. In later work the agent reads it before changing that code, and asks you whether to keep it when the test that locks it disappears or fails.
+1. The Heirloom dashboard shows the before and after on a number line: free shipping now starts at 50,000 won.
+2. The code flow tab marks which of `place order → shipping fee → free-shipping check → checkout total` changed; select one to see the actual diff. The agent does not copy this code; Heirloom cuts it straight from the repository.
+3. You read the explanation one step at a time and mark each `understood`, `question` or `revert`. A question goes back to the agent, which rewrites the explanation and hands it in again; steps you already understood are not asked again.
+4. Changed lines no step explains (say, a quietly deleted log line) are listed as "unexplained changes" for you to check one by one.
+5. If you keep "exactly 50,000 also ships free" as a rule, it stays in the repository as a decision record. In later work the agent reads it before changing that code, and asks you whether to keep it when the test that locks it disappears or fails.
 
 ## Scope
 
-Cost per handoff, from the author's own 3 handoffs: a median of 4 minutes from handoff to PR, 2 of them on the judging screen. The sample is small; take it as a hint.
+Cost per handoff, from the author's own 3 handoffs: a median of 4 minutes from handoff to PR, 2 of them on the judging screen. The sample is small, so please treat it only as a reference.
 
 ### Good fit
 
-- When you gave an agent logic with clear inputs and outputs: prices, discounts and fees, boundary values and validation rules, data conversion and migrations, compatibility changes.
+- When you gave an agent logic whose rules or flow change: prices and discounts, boundary values and validation rules, permissions, state transitions, data conversion and migrations.
 - When you are responsible for the merge but have no time to read every line.
 - When the reason behind a choice should reach later work and your team.
 
 ### Not a good fit
 
-- UI and styling, refactors that keep behavior, infrastructure and deploy settings, performance work. Their difference before and after does not show in a command's output.
-- Behavior that changes from run to run: async timing, external services.
+- UI and styling, infrastructure and deploy settings: you need to see the screen or the environment, not a code path.
+- Large changes across dozens of files: hard to follow in one sitting; hand them off in parts.
 - A typo or one-line fix that is quicker to read.
 
 ## What installing it changes
@@ -37,36 +37,38 @@ Cost per handoff, from the author's own 3 handoffs: a median of 4 minutes from h
 - At session end a hook checks whether changes linked to a spec were left without a handoff and tells the agent once.
 
 **Your computer**
-- Task state, probe (a command that shows what the change does) output, predictions and judgments stay in `~/.heirloom/` only. Nothing is sent anywhere.
-- Hooks note the path of the session transcript, and a handoff copies the messages you typed into `~/.heirloom/tasks/` to quote as sources for questions.
+- Task state, explanation drafts, probe (a command that shows what the change does) output and judgments stay in `~/.heirloom/` only. Nothing is sent anywhere.
+- Hooks note the path of the session transcript, and a handoff copies the messages you typed into `~/.heirloom/tasks/` to quote as sources for the explanation.
 - The judgment signing key is kept in the keychain (macOS Keychain, Linux `secret-tool`), or without one in a mode 0600 file under `~/.heirloom/keys/`.
 - When there is a handoff, the dashboard server starts on `127.0.0.1:17380`; it stops by itself after 30 minutes without use.
-- Only probe and test commands you allowed in the dashboard run, with your user's permissions, on base and head checked out in a temporary folder.
+- Probes run only when the agent uses them, and then only the probe and test commands you allowed in the dashboard, with your user's permissions, on base and head checked out in a temporary folder.
 - One ID file for the repository and one for the worktree are created inside the repository's `.git`.
 
 **The repository**
 - A decision record is committed to `.heirloom/decisions/` only when you choose "keep in the repository" in a judgment. Otherwise no file is added to the repository.
-- When you accept everything, you choose whether this work's spec is deleted after merge (the default), moved to `docs/specs/archive/`, or kept. The PR carries out that choice.
+- When you understand everything, you choose whether this work's spec is deleted after merge (the default), moved to `docs/specs/archive/`, or kept. The PR carries out that choice.
 
 **The PR**
-- When the agent opens the PR (MR on GitLab), it adds the "사람이 확인한 동작" (behavior a human confirmed) paragraph built only from the signed judgment. Wrong predictions stay in it.
+- When the agent opens the PR (MR on GitLab), it adds the "사람이 이해한 변경" (change a human understood) paragraph built only from the signed judgment: the steps you understood with their locations, and the unexplained changes you checked.
 - A `heirloom/understood` commit status is posted on the judged commit. Commits pushed after the judgment lack it, which shows on the PR page. Whether to require it for merging is up to each repository.
 
 ## How it works
 
-### Handoff and probes
+### Handoff and explanation
 - The agent hands off when spec-based work is finished. Work asked for in the chat without a spec is handed off only when you ask.
-- The agent writes probes (commands) that show what the change does. Once you allow them in the dashboard, Heirloom runs them itself on base and head and records the output. It also runs the existing tests on both and collects the tests whose result changed.
-- From the recorded output the agent writes 3 to 5 questions and a description of the behavior change. A machine check confirms that numbers and quoted values in the description appear in the actual output, and that quotes from the spec and the conversation match their source. Claims no run confirmed are marked "no run evidence".
+- The agent writes a one-line summary, a before-and-after view (number line, roles × actions table, state diagram, cases, table and more), the code flow, the responsibility flow, and explanation steps. Each step points at real files and lines.
+- Heirloom checks that every file, line and name it points at exists, and cuts the code it shows from the repository and the diff. Changed lines no step covers are collected as "unexplained changes".
+- You do not have to use probes. When the agent writes them and you allow them in the dashboard, Heirloom runs them itself on base and head, and they back a step as "실행 확인" (run evidence). A machine check confirms that numbers and quoted values appear in the actual output.
 
-### Predict and judge
-- The server does not send the actual output before your prediction is saved.
-- You judge each question as `as expected`, `my misunderstanding`, `answered`, `revert` or `split`. Judgments are signed with a per-user key.
-- If you revert the same question a second time, the dashboard suggests agreeing on the design again rather than another round of fixes.
-- If the code changes after the judgment, the same probes run again and only questions whose output changed are asked again.
+### Judging
+- For each explanation step, pick `understood`, `question` or `revert`, and for a question or a revert always write what you want to ask or why. Each unexplained change is `checked` or `ask`.
+- The save button says what happens: sign and save, send questions, or save as revert. Judgments are signed with a per-user key.
+- Questions send the explanation back: the agent rewrites it for the same code and steps you understood are not asked again. Reverted work does not go to a PR; it goes back to the agent with your reason.
+- If you revert the same step a second time, the dashboard suggests agreeing on the design again rather than another round of fixes.
+- If the code changes after the judgment, only steps whose words or code changed are asked again.
 
 ### Decision records and recall
-- Only `fork` answers you chose to keep in the repository, and decisions you confirmed as settled in a PR or issue discussion, become records. Each carries the code and tests (anchors) that implement or lock the decision.
+- Only decisions the agent proposed and you chose to keep in the repository, and decisions you confirmed as settled in a PR or issue discussion, become records. Each carries the code and tests (anchors) that implement or lock the decision.
 - Later sessions get only the list of paths with decisions, and recall a record's full text before changing those paths. If an anchor is gone or its test fails, the record is marked `possibly-stale` and the agent asks you.
 
 ## Using it with other tools
@@ -128,11 +130,11 @@ Checking the install, changing settings and troubleshooting are written for agen
 
 - A handoff from the agent is not an approval. Only a human judges, and only in the dashboard.
 - Signatures, the fixed port and the `Host` and `Origin` checks exist to stop the agent from calling the dashboard itself and approving its own work.
-- Still, a program running as the same OS user that sets out to bypass them can. So the goal is detection and audit, not prevention.
+- Still, a program running as the same OS user that sets out to bypass them can. So it aims at detection and audit more than blocking.
 
 ## Usage stats and feedback
 
-Ask your agent to "show Heirloom usage numbers". It reads only the tasks on your computer and shows how many handoffs reached each step, how you judged, how often your prediction was wrong, and how long it took. Nothing is sent anywhere.
+Ask your agent to "show Heirloom usage numbers". It reads only the tasks on your computer and shows how many handoffs reached each step, how you judged, how often you had questions, and how long it took. Nothing is sent anywhere.
 
 Sharing those numbers and where you got stuck through the [feedback form](https://github.com/cheongfish/heirloom/issues/new?template=feedback.yml) helps a lot.
 

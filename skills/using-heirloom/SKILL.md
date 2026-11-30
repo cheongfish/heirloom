@@ -5,7 +5,7 @@ description: "Heirloom session conventions for context recall, handoffs, and hum
 
 # Using Heirloom
 
-Heirloom hands off finished work for a human to predict and judge in the dashboard before merge, and keeps the few decisions later work must respect as anchored records. A handoff reports readiness; it proves neither correctness nor approval.
+Heirloom hands off finished work with an explanation of the code path it changed, for a human to understand and judge step by step in the dashboard before merge, and keeps the few decisions later work must respect as anchored records. A handoff reports readiness; it proves neither correctness nor approval.
 
 ## When to request a handoff
 
