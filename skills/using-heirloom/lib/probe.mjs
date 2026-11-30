@@ -287,10 +287,11 @@ const preview = (r) => ({
 /**
  * Run the probes of a prepared handoff on base and head and record the result in the task's
  * `probes/` directory, replacing an earlier run. `probe.mjs` reaches this only through the
- * person's allowance (probe-permit.mjs); `permit` records which one.
- * @param {{ home: string, taskId: string, spec: unknown, specLabel?: string, permit?: { permitId: string | null }, now?: Date }} options
+ * person's allowance (probe-permit.mjs); `permit` records which one. `lockWaitMs`: how long to
+ * wait for another holder of the task lock, such as the dashboard still saving the allowance.
+ * @param {{ home: string, taskId: string, spec: unknown, specLabel?: string, permit?: { permitId: string | null }, now?: Date, lockWaitMs?: number }} options
  */
-export async function runProbes({ home, taskId, spec: rawSpec, specLabel = 'probes', permit, now = new Date() }) {
+export async function runProbes({ home, taskId, spec: rawSpec, specLabel = 'probes', permit, now = new Date(), lockWaitMs = 0 }) {
   const paths = taskPaths(home, taskId);
   return withTaskLock(home, taskId, async () => {
     const input = /** @type {any} */ (await readJson(paths.input));
@@ -437,7 +438,7 @@ export async function runProbes({ home, taskId, spec: rawSpec, specLabel = 'prob
       ...(permit ? { permit } : {}),
       warnings,
     };
-  });
+  }, { waitMs: lockWaitMs });
 }
 
 /**

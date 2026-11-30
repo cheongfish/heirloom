@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { access, writeFile } from 'node:fs/promises';
+import { access, mkdir, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -152,6 +152,28 @@ test('allowed in the dashboard: the waiting run starts, records the permit, and 
   assert.deepEqual(more.permission.commands.map((/** @type {any} */ c) => c.id), ['p2']);
   const view = /** @type {any} */ (await probePermitView({ home, taskId }));
   assert.deepEqual(view.request.commands.map((/** @type {any} */ c) => [c.id, c.known]), [['p1', true], ['p2', false]]);
+});
+
+test('the waiting run starts even when it sees the answer while the dashboard still holds the task lock', async () => {
+  const { home, taskId } = await preparedTask();
+  const paths = taskPaths(home, taskId);
+  const s = screen();
+  const waiting = runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 60_000, pollMs: 400, ...s });
+  /** @type {any} */
+  let view = null;
+  for (let i = 0; i < 100 && !view?.pending; i++) {
+    view = await probePermitView({ home, taskId });
+    if (!view?.pending) await new Promise((r) => setTimeout(r, 25));
+  }
+  const permit = await decideProbePermit({ home, taskId, keystore: 'file', request: { requestSha256: view.request.sha256, decision: 'allowed' } });
+  // The answer is on disk while another holder (the dashboard finishing its write) keeps the
+  // task lock for longer than one poll of the waiting run.
+  const lock = path.join(paths.dir, 'task.lock');
+  await mkdir(lock);
+  setTimeout(() => void rm(lock, { recursive: true, force: true }), 1000);
+  const out = /** @type {any} */ (await waiting);
+  assert.deepEqual(out.permission, { state: 'allowed', permitId: permit.id });
+  assert.equal(out.probes[0].head.stdout, '2\n');
 });
 
 test('a permit file without a valid signature allows nothing', async () => {
