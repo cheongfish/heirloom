@@ -14,19 +14,21 @@ An agent changed the "free shipping on orders of 50,000 won or more" rule. Revie
 4. If you guessed right you judge it `as expected`. If you guessed wrong but the new behavior is right, `my misunderstanding`. If it is not what you wanted, `revert`. Reverted work does not go to a PR; it goes back to the agent with your reason.
 5. If you choose to keep "50,000 included" as a rule, it stays in the repository as a decision record. In later work the agent reads it before changing that code, and asks you whether to keep it when the test that locks it disappears or fails.
 
-## Use it when
+## Scope
 
-- you gave an agent logic with clear inputs and outputs: prices, discounts and fees, boundary values and validation rules, data conversion and migrations, compatibility changes;
-- you are responsible for the merge but have no time to read every line;
-- the reason behind a choice should reach later work and your team.
+Cost per handoff, from the author's own 3 handoffs: a median of 4 minutes from handoff to PR, 2 of them on the judging screen. The sample is small; take it as a hint.
 
-## Do not use it for
+### Good fit
+
+- When you gave an agent logic with clear inputs and outputs: prices, discounts and fees, boundary values and validation rules, data conversion and migrations, compatibility changes.
+- When you are responsible for the merge but have no time to read every line.
+- When the reason behind a choice should reach later work and your team.
+
+### Not a good fit
 
 - UI and styling, refactors that keep behavior, infrastructure and deploy settings, performance work. Their difference before and after does not show in a command's output.
 - Behavior that changes from run to run: async timing, external services.
 - A typo or one-line fix that is quicker to read.
-
-Cost per handoff, from the author's own 3 handoffs: a median of 4 minutes from handoff to PR, 2 of them on the judging screen. The sample is small; take it as a hint.
 
 ## What installing it changes
 
@@ -35,7 +37,7 @@ Cost per handoff, from the author's own 3 handoffs: a median of 4 minutes from h
 - At session end a hook checks whether changes linked to a spec were left without a handoff and tells the agent once.
 
 **Your computer**
-- Task state, probe output, predictions and judgments stay in `~/.heirloom/` only. Nothing is sent anywhere.
+- Task state, probe (a command that shows what the change does) output, predictions and judgments stay in `~/.heirloom/` only. Nothing is sent anywhere.
 - Hooks note the path of the session transcript, and a handoff copies the messages you typed into `~/.heirloom/tasks/` to quote as sources for questions.
 - The judgment signing key is kept in the keychain (macOS Keychain, Linux `secret-tool`), or without one in a mode 0600 file under `~/.heirloom/keys/`.
 - When there is a handoff, the dashboard server starts on `127.0.0.1:17380`; it stops by itself after 30 minutes without use.
@@ -50,7 +52,7 @@ Cost per handoff, from the author's own 3 handoffs: a median of 4 minutes from h
 - When the agent opens the PR (MR on GitLab), it adds the "사람이 확인한 동작" (behavior a human confirmed) paragraph built only from the signed judgment. Wrong predictions stay in it.
 - A `heirloom/understood` commit status is posted on the judged commit. Commits pushed after the judgment lack it, which shows on the PR page. Whether to require it for merging is up to each repository.
 
-## What it does
+## How it works
 
 ### Handoff and probes
 - The agent hands off when spec-based work is finished. Work asked for in the chat without a spec is handed off only when you ask.
@@ -122,13 +124,13 @@ Checking the install, changing settings and troubleshooting are written for agen
 
 > Read https://github.com/cheongfish/heirloom/blob/main/docs/agent/README.md, then install Heirloom on this machine and check it.
 
-## Good to know
+## Approval and security limits
 
 - A handoff from the agent is not an approval. Only a human judges, and only in the dashboard.
 - Signatures, the fixed port and the `Host` and `Origin` checks exist to stop the agent from calling the dashboard itself and approving its own work.
 - Still, a program running as the same OS user that sets out to bypass them can. So the goal is detection and audit, not prevention.
 
-## If you tried it
+## Usage stats and feedback
 
 Ask your agent to "show Heirloom usage numbers". It reads only the tasks on your computer and shows how many handoffs reached each step, how you judged, how often your prediction was wrong, and how long it took. Nothing is sent anywhere.
 
