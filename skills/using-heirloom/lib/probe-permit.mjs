@@ -182,8 +182,10 @@ async function prepareRequest({ home, taskId, spec: rawSpec, specLabel, now }) {
  */
 export async function runPermittedProbes({ home, taskId, spec: rawSpec, specLabel = 'probes', timeoutMs, pollMs = 1000, now = new Date(), ensure, open = openBrowser }) {
   const prepared = await prepareRequest({ home, taskId, spec: rawSpec, specLabel, now });
-  const run = async (/** @type {string | null} */ permitId) => ({
-    ...(await runProbes({ home, taskId, spec: prepared.spec, specLabel, permit: { permitId }, now })),
+  /** The dashboard writes the allowance under the task lock: after waiting for it, wait for the lock too. */
+  const ANSWER_LOCK_WAIT_MS = 10_000;
+  const run = async (/** @type {string | null} */ permitId, lockWaitMs = 0) => ({
+    ...(await runProbes({ home, taskId, spec: prepared.spec, specLabel, permit: { permitId }, now, lockWaitMs })),
     permission: { state: 'allowed', permitId },
   });
   if (prepared.ready === 'remembered') return run(null);
@@ -205,7 +207,7 @@ export async function runPermittedProbes({ home, taskId, spec: rawSpec, specLabe
   for (;;) {
     const answer = await answerTo(home, taskId, prepared.sha256);
     if (answer?.decision === 'denied') throw denied(answer);
-    if (answer) return run(answer.id);
+    if (answer) return run(answer.id, ANSWER_LOCK_WAIT_MS);
     if (Date.now() >= deadline) {
       return {
         taskId,

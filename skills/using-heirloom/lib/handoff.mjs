@@ -21,39 +21,44 @@ export function reviewMatchesSource(input) {
   return reviewed.every((/** @type {any} */ m) => m.reviewedSourceHash === input.source.hash);
 }
 
-/** @type {Record<string, string>} */
-const QUESTION_KIND = { predict: '예측', 'test-lock': '테스트가 막는 동작', intent: '의도와 일치', fork: '열린 선택' };
+/** @param {{ file: string, lines?: number[] }} l */
+const locText = (l) => (l.lines ? `${l.file}:${l.lines[0]}${l.lines[1] !== l.lines[0] ? `-${l.lines[1]}` : ''}` : l.file);
+
+/** @param {import('./diff.mjs').CodeLine[]} code */
+const codeBlock = (code) => ['```diff', ...code.map((l) => `${l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}${l.text}`), '```'];
 
 /**
- * Questions of a schema 2 draft, without observed values: the person predicts before the
- * dashboard reveals them, so this readable copy shows neither probe outputs nor the
- * behavior descriptions that quote them.
+ * The explanation of a schema 3 draft as a readable copy: the steps with the code they point
+ * at, the call flow, and the changes no step explains.
  * @param {any} draft
+ * @param {import('./explain.mjs').Explanation | null} explanation
  * @returns {string[]}
  */
-function renderQuestions(draft) {
-  const out = ['', `## 질문 (${draft.questions.length})`, ''];
-  if (!draft.questions.length) out.push('- 없음');
-  for (const q of draft.questions) {
-    out.push(`### ${q.id} ${QUESTION_KIND[q.kind] ?? q.kind}`, '', `- ${q.prompt}`);
-    if (q.kind === 'test-lock') out.push(`- 테스트: ${q.test} — ${q.plain}`);
-    if (q.kind === 'fork') out.push(`- 코드: ${q.codePaths.join(', ')}`, `- 열린 이유: ${q.whyOpen}`);
-    if (q.kind === 'predict' && q.choices) out.push(`- 보기: ${q.choices.join(' / ')}`);
-    for (const s of q.sources ?? []) {
-      const where = s.ref === CONVERSATION_REF ? '대화 (사용자 발화)' : s.lines ? `${s.ref} ${s.lines[0]}-${s.lines[1]}행` : s.ref;
-      out.push(`- 근거: ${where}${s.quote ? ` — "${s.quote}"` : ''}`);
+function renderExplanation(draft, explanation) {
+  const out = ['', `## 설명 단계 (${draft.steps.length})`, ''];
+  draft.steps.forEach((/** @type {any} */ s, /** @type {number} */ i) => {
+    out.push(`### ${i + 1}. ${s.title}`, '', ...s.body.map((/** @type {string} */ t) => `- ${t}`), `- 위치: ${s.locs.map(locText).join(', ')}`);
+    if (s.evidence) out.push(`- 실행 확인: ${s.evidence.text} (탐침 ${s.evidence.probe})`);
+    for (const src of s.sources ?? []) {
+      const where = src.ref === CONVERSATION_REF ? '대화 (사용자 발화)' : src.lines ? `${src.ref} ${src.lines[0]}-${src.lines[1]}행` : src.ref;
+      out.push(`- 근거: ${where}${src.quote ? ` — "${src.quote}"` : ''}`);
     }
+    if (s.reply) out.push(`- 질문에 대한 답: ${s.reply}`);
     out.push('');
-  }
-  out.push(`동작 차이 설명 ${draft.behaviorDiffs.length}개와 탐침 출력은 예측을 받은 뒤 대시보드에서 공개한다. 탐침 묶음 ${short(draft.probeSetHash)}.`, '');
+  });
+  out.push('## 코드 흐름', '', draft.flow.map((/** @type {any} */ n, /** @type {number} */ i) => `${n.label}${explanation?.flow[i]?.changed ? ' (바뀜)' : ''}`).join(' → '), '');
+  const open = explanation?.unexplained ?? [];
+  out.push(`## 설명되지 않은 변경 (${open.length})`, '');
+  if (!open.length) out.push('- 없음', '');
+  for (const u of open) out.push(`### ${u.lines ? `${u.file}:${u.lines[0]}` : u.file}`, '', ...codeBlock(u.code), '');
   return out;
 }
 
 /**
- * @param {{ input: any, draft: any, warnings: string[] }} options
+ * @param {{ input: any, draft: any, explanation?: import('./explain.mjs').Explanation | null, warnings: string[] }} options
  * @returns {string}
  */
-export function renderHandoff({ input, draft, warnings }) {
+export function renderHandoff({ input, draft, explanation = null, warnings }) {
   const out = [`# 인계: ${input.branch ?? '(detached)'} (${input.taskId})`, ''];
   out.push(
     `- 저장소: ${input.repo.root}${input.repo.remote ? ` (${input.repo.remote})` : ''}`,
@@ -68,7 +73,7 @@ export function renderHandoff({ input, draft, warnings }) {
   if (review === false) out.push('- 리뷰 이후 소스가 바뀜: 최종 리뷰가 대상으로 삼은 상태와 현재 상태가 다르다. 변경이 잘못됐다는 뜻은 아니다.');
   if (review === true) out.push('- 최종 리뷰 대상 상태와 현재 상태가 같다.');
 
-  if (input.recheck) out.push('', '## 재확인', '', `- 기준 판정: ${input.recheck.basedOn}. 탐침 출력이 같은 질문은 판정을 유지하고, 달라진 질문만 다시 묻는다.`, ...input.recheck.changes.map((/** @type {any} */ c) => `- ${c.path}: ${CHANGE_REASON[c.reason] ?? c.reason}`), ...input.recheck.unlinked.map((/** @type {string} */ p) => `- 탐침과 연결되지 않은 변경: ${p}`));
+  if (input.recheck) out.push('', '## 재확인', '', `- 기준 판정: ${input.recheck.basedOn}. 설명과 가리키는 코드가 그대로인 단계는 판정을 유지하고, 달라진 단계만 다시 확인한다.`, ...input.recheck.changes.map((/** @type {any} */ c) => `- ${c.path}: ${CHANGE_REASON[c.reason] ?? c.reason}`), ...input.recheck.unlinked.map((/** @type {string} */ p) => `- 설명과 연결되지 않은 변경: ${p}`));
 
   out.push('', `## 변경 파일 (${input.source.files.length})`, '');
   for (const f of input.source.files) out.push(`- ${f.status} ${f.path}`);
@@ -77,13 +82,14 @@ export function renderHandoff({ input, draft, warnings }) {
   if (!input.materials.length) out.push('- 없음');
   for (const m of input.materials) out.push(`- ${m.role}: ${m.ref} (${m.sha256 ? short(m.sha256) : '파일 없음'})`);
 
-  out.push(...renderQuestions(draft));
+  out.push(`## 요약`, '', draft.summary, '', ...renderExplanation(draft, explanation));
 
   /** @param {string} title @param {string[]} items */
   const list = (title, items) => {
     if (items.length) out.push(`## ${title}`, '', ...items.map((x) => `- ${x}`), '');
   };
-  list('탐침으로 확인하지 못한 주장', (draft.inferences ?? []).map((/** @type {any} */ x) => `${x.text} (확인하지 못한 이유: ${x.reason})`));
+  list('결정 기록 제안', (draft.decisions ?? []).map((/** @type {any} */ d) => `${d.choice} (${d.scope.join(', ')})`));
+  list('실행으로 확인하지 못한 주장', (draft.inferences ?? []).map((/** @type {any} */ x) => `${x.text} (확인하지 못한 이유: ${x.reason})`));
   list('미확인 값', input.unknowns);
   list('검사 경고', warnings);
   if (draft.notes) out.push('## 메모', '', draft.notes, '');

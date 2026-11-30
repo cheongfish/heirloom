@@ -1,7 +1,8 @@
 // Narrow decision records: what a judgment keeps in the repository.
 //
-// A record comes in only two ways: a `fork` answer the person chose to keep in the repository,
-// or a decision settled in a PR or issue discussion that the person confirmed. Each record
+// A record comes in only two ways: a decision the agent proposed in the handoff and the person
+// chose to keep in the repository, or a decision settled in a PR or issue discussion that the
+// person confirmed. (Records before 0.6 also came from answers to `fork` questions.) Each record
 // names where the code holds the decision now (anchors), with at least one test that locks it.
 // Records are never edited in place: a new record replaces an old one, and a record that no
 // longer holds is removed. Records written before 0.4 (schema 1, axioms) are only read.
@@ -13,14 +14,11 @@ import { readTreeTexts } from './git.mjs';
 import { writeRecord } from './records.mjs';
 import { repoPaths } from './paths.mjs';
 
-/** @param {string} s */
-const quoteText = (s) => `"${s.replace(/\s+/g, ' ').trim()}"`;
-
 /** Repository-relative file of a decision record. @param {string} id */
 export const decisionFile = (id) => `.heirloom/decisions/${id}.md`;
 
 /**
- * The record a kept fork answer or a confirmed discussion becomes.
+ * The record a kept proposal or a confirmed discussion becomes.
  * @param {{ id: string, choice: string, question: string, proposal: { scope: string[], anchors: any[], replaces?: string }, source: any, taskId: string, approval: any, body: string }} o
  */
 function decisionDoc({ id, choice, question, proposal, source, taskId, approval, body }) {
@@ -45,9 +43,9 @@ function decisionDoc({ id, choice, question, proposal, source, taskId, approval,
 }
 
 /**
- * What an accepted judgment writes and removes: a record per fork answer kept in the
- * repository and per confirmed discussion; the records they replace and the records the person
- * retired are removed.
+ * What an accepted judgment writes and removes: a record per proposed decision the person kept
+ * in the repository and per confirmed discussion; the records they replace and the records the
+ * person retired are removed.
  * @param {{ judgment: any, draft: any }} options
  * @returns {{ writes: { meta: any, body: string }[], removes: string[] }}
  */
@@ -57,29 +55,25 @@ export function planDecisions({ judgment, draft }) {
   /** @type {Set<string>} */
   const removes = new Set();
   if (judgment.outcome !== 'accepted') return { writes, removes: [] };
-  const questions = new Map((draft.questions ?? []).map((/** @type {any} */ q) => [q.id, q]));
-  for (const item of judgment.items) {
-    if (!item.keep) continue;
-    const q = /** @type {any} */ (questions.get(item.id));
-    if (item.keep.action === 'retire') {
-      removes.add(item.keep.id);
-      continue;
-    }
-    if (!q?.decision) continue;
+  const proposals = new Map((draft.decisions ?? []).map((/** @type {any} */ d) => [d.id, d]));
+  for (const kept of judgment.decisions ?? []) {
+    const d = /** @type {any} */ (proposals.get(kept.id));
+    if (!kept.keep || !d) continue;
     writes.push(
       decisionDoc({
-        id: item.keep.id,
-        choice: item.answer,
-        question: q.prompt,
-        proposal: q.decision,
-        source: { kind: 'fork-answer', approval: judgment.id, question: item.id },
+        id: kept.recordId,
+        choice: d.choice,
+        question: d.question,
+        proposal: d,
+        source: { kind: 'proposal', approval: judgment.id, proposal: d.id },
         taskId: judgment.taskId,
         approval: judgment,
-        body: `\n## 질문\n\n${q.prompt.trim()}\n\n## 사람의 답 (원문)\n\n${quoteText(item.answer)}\n`,
+        body: `\n## 결정\n\n${d.choice.trim()}\n\n## 열려 있던 선택\n\n${d.question.trim()}\n`,
       }),
     );
-    if (q.decision.replaces) removes.add(q.decision.replaces);
+    if (d.replaces) removes.add(d.replaces);
   }
+  for (const r of judgment.retires ?? []) if (r.confirmed) removes.add(r.id);
   const discussions = new Map((draft.discussions ?? []).map((/** @type {any} */ d) => [d.id, d]));
   for (const c of judgment.discussions ?? []) {
     const d = /** @type {any} */ (discussions.get(c.id));

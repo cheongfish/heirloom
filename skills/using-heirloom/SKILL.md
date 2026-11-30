@@ -5,7 +5,7 @@ description: "Heirloom session conventions for context recall, handoffs, and hum
 
 # Using Heirloom
 
-Heirloom hands off finished work for a human to predict and judge in the dashboard before merge, and keeps the few decisions later work must respect as anchored records. A handoff reports readiness; it proves neither correctness nor approval.
+Heirloom hands off finished work with an explanation of the code path it changed, for a human to understand and judge step by step in the dashboard before merge, and keeps the few decisions later work must respect as anchored records. A handoff reports readiness; it proves neither correctness nor approval.
 
 ## When to request a handoff
 
@@ -46,6 +46,8 @@ node <this skill>/scripts/open-dashboard.mjs [--task <taskId>]
 ```
 
 Omitting `--task` opens the overview. If `opened` is false, give the printed `url` to the user. Never call the dashboard HTTP API directly.
+
+When the user asks for Heirloom usage numbers, run `node <this skill>/scripts/report-stats.mjs` and summarize its output.
 
 ## Scripts and commits
 

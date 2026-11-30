@@ -28,7 +28,7 @@ node <this skill>/scripts/recall.mjs [--paths <path,...>] [--ids <id,...>] [--li
 | `status: pending` | Kept by this task's judgment, unmerged; applies only here. |
 | `status: unknown` | Target branch unresolved (`merge.reason`); treat as a likely rule, disclosing unconfirmed state. |
 | `anchorCheck: active` | Every anchor is there (file and name; the test exists and did not fail on its last recorded run). Follow it as a rule. |
-| `anchorCheck: possibly-stale` | An anchor is gone (`found: false`) or its test failed on the last run (`lastRun.status: fail`). Neither follow nor ignore it: ask the user whether it still holds. If not, ask it in the handoff as a `fork` question with `retires`. |
+| `anchorCheck: possibly-stale` | An anchor is gone (`found: false`) or its test failed on the last run (`lastRun.status: fail`). Neither follow nor ignore it: ask the user whether it still holds. If not, propose removing it in the handoff (`retires`). |
 | `anchors[].lastRun` | The newest probe run of this repository that ran the test; null when none did (presence alone was checked). |
 | `excluded` | Relevant records outside count/token limits. Retrieve important ones with `--ids`. |
 | `legacy` | Records from before 0.4 (schema 1 decisions, axioms) on these paths: past records, not rules. Read the `file` for background only. |
@@ -40,7 +40,7 @@ node <this skill>/scripts/recall.mjs [--paths <path,...>] [--ids <id,...>] [--li
 ## Apply and report
 
 - Only `active` and this task's `pending` records with `anchorCheck: active` are confirmed rules. Cite ids when following or departing from a record; disclose `unknown` status when relying on it.
-- When a request conflicts with a record, do not overturn it on your own: go as far as the record allows, stop, and tell the user. A replacement goes into the handoff as a `fork` question whose `decision` proposal `replaces` the record.
+- When a request conflicts with a record, do not overturn it on your own: go as far as the record allows, stop, and tell the user. A replacement goes into the handoff as a decision proposal that `replaces` the record.
 - Empty `records` means no match for the named paths, not that no decision exists.
 - Disclose omissions from `excluded.count`, `missing` or `errors`; do not claim exhaustive coverage.
 - Use this skill to read rules, not working-tree `.heirloom/` files, which do not establish merge status. Never hand-edit `.heirloom/`.
