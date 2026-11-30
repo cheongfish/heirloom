@@ -45,6 +45,24 @@ The environment variable `HEIRLOOM_HOME` changes this location. Directories are 
 | `keys/public/<fingerprint>.pub` | Every public key used so far |
 | `server/server.json`, `server/server.log` | Dashboard server information and log (including the judgment audit lines) |
 
+## Usage numbers
+
+`node <plugin folder>/skills/using-heirloom/scripts/report-stats.mjs` reads `tasks/*/events.jsonl` and the schema 2 judgments in `tasks/*/approvals/` and prints one JSON object. It writes nothing and sends nothing. Judgment files are counted, not verified.
+
+| Field | Meaning |
+| --- | --- |
+| `funnel` | Tasks that reached each step: `prepared`, `probesAllowed`, `awaitingJudgment`, `judged`, `prCreated` |
+| `states` | Current state of each task (`unreadable` when the log has an impossible transition) |
+| `judgments` | Judgment rounds, `accepted` and `returned` |
+| `questions.byVerdict`, `questions.byKind` | Every judged question by verdict, and by question kind |
+| `predictions` | `predict` questions whose prediction matched (`correct`) or not (`wrong`) |
+| `rates.wrongPrediction` | `wrong / predictions.total`. Close to 0 means the questions taught the person nothing new |
+| `rates.myMisunderstanding`, `rates.sentBack` | Share of all questions judged `my-misunderstanding`, and `revert` or `split` |
+| `minutes.handoffToPr` | First `prepared` to the PR, per task with a PR |
+| `minutes.judging` | Each wait for judgment to the judgment. Includes time the screen sat unopened |
+
+Deleting finished task folders also removes them from these numbers.
+
 ## What you may delete
 
 | Target | Safe to delete? |

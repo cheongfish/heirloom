@@ -47,6 +47,8 @@ node <this skill>/scripts/open-dashboard.mjs [--task <taskId>]
 
 Omitting `--task` opens the overview. If `opened` is false, give the printed `url` to the user. Never call the dashboard HTTP API directly.
 
+When the user asks for Heirloom usage numbers, run `node <this skill>/scripts/report-stats.mjs` and summarize its output.
+
 ## Scripts and commits
 
 Read session-start commit guide files and follow them for every commit.

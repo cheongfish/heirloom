@@ -27,7 +27,7 @@ A plugin for Claude Code, Codex and Antigravity, with partial support for Cursor
 | How handoff, probes, judgment, PR, records, recheck and recall work | [workflow.md](workflow.md) |
 | The dashboard screens and server | [dashboard.md](dashboard.md) |
 | Settings files, keys, defaults, environment variables | [configuration.md](configuration.md) |
-| Where data lives and what may be deleted | [data.md](data.md) |
+| Where data lives, what may be deleted, usage numbers | [data.md](data.md) |
 | Security model, known limits | [security.md](security.md) |
 
 ## Requirements
