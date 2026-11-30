@@ -16,7 +16,7 @@ import { filesChangedBetween, repoInfo, resolveBase, tryGit } from './git.mjs';
 import { reviewMatchesSource } from './handoff.mjs';
 import { resolveIds } from './ids.mjs';
 import { approvalFiles, taskPaths } from './paths.mjs';
-import { isMarkdownCodePath } from './schema.mjs';
+import { ACCEPTING, isMarkdownCodePath } from './schema.mjs';
 import { findProjectRules } from './project-rules.mjs';
 import { diffStates } from './recheck.mjs';
 import { readRecords } from './records.mjs';
@@ -122,9 +122,14 @@ export async function prepareHandoff(options) {
     const approvalId = events.filter((e) => e.type === 'approved').at(-1)?.approvalId;
     // A stale task is prepared again even when the content went back to the approved state:
     // the new round is what takes it out of `stale`. So is a task approved item by item before
-    // 0.4: that approval is no longer applied, and the work is judged anew.
-    const legacy = typeof approvalId === 'string' && (state === 'approved' || state === 'applied' || state === 'pr_created') && /** @type {any} */ (await readJson(approvalFiles(paths.approvals, approvalId).record))?.kind !== 'judgment';
-    const sameState = state !== 'stale' && !legacy && existing && existing.source.hash === source.hash && materialKey(existing.materials) === materialKey(materials);
+    // 0.4 or judged on predictions before 0.6: that approval is no longer applied, and the work
+    // is judged anew.
+    const approvedRecord = typeof approvalId === 'string' && (state === 'approved' || state === 'applied' || state === 'pr_created') ? /** @type {any} */ (await readJson(approvalFiles(paths.approvals, approvalId).record)) : null;
+    const legacy = Boolean(approvedRecord) && (approvedRecord.kind !== 'judgment' || approvedRecord.schemaVersion !== 3);
+    // Questions about the explanation need no code change: the agent answers them in a new
+    // draft for the same source state.
+    const asked = state === 'returned' && /** @type {any} */ (events.filter((e) => e.type === 'returned').at(-1))?.outcome === 'asked';
+    const sameState = state !== 'stale' && !legacy && !asked && existing && existing.source.hash === source.hash && materialKey(existing.materials) === materialKey(materials);
 
     let input = existing;
     let current = state;
@@ -148,7 +153,7 @@ export async function prepareHandoff(options) {
       if (recheck) input.recheck = recheck;
       // A new state invalidates the previous draft and its derived files (input.json is
       // immutable only within one source/material state).
-      await Promise.all([paths.draft, paths.check, paths.handoff, paths.answers].map((f) => rm(f, { force: true })));
+      await Promise.all([paths.draft, paths.check, paths.handoff, paths.explain].map((f) => rm(f, { force: true })));
       await writeJsonAtomic(paths.input, input);
       current = await appendEvent(paths.events, {
         type: 'prepared',
@@ -202,8 +207,9 @@ function openPr(events) {
 }
 
 /**
- * The questions the person sent back in the task's last judgment, when that judgment
- * returned the work: the agent fixes them in this round. Null otherwise.
+ * What the person sent back in the task's last judgment, when that judgment returned the work:
+ * reverted steps (the code changes), questions about steps and unexplained changes they asked
+ * about (the explanation changes). The agent addresses them in this round. Null otherwise.
  * @param {ReturnType<typeof taskPaths>} paths
  * @param {import('./events.mjs').TaskEvent[]} events
  */
@@ -211,18 +217,20 @@ async function previousJudgment(paths, events) {
   const last = events.filter((e) => e.type === 'approved' || e.type === 'returned').at(-1);
   if (last?.type !== 'returned' || typeof last.approvalId !== 'string') return null;
   const record = /** @type {any} */ (await readJson(approvalFiles(paths.approvals, last.approvalId).record));
-  const items = (record?.items ?? []).filter((/** @type {any} */ i) => i.verdict === 'revert' || i.verdict === 'split');
+  if (record?.schemaVersion !== 3) return null;
+  const items = (record.items ?? []).filter((/** @type {any} */ i) => !ACCEPTING.has(i.verdict));
   const returned = returnsByQuestion(events);
   return {
     approvalId: last.approvalId,
+    outcome: record.outcome,
     returned: items.map((/** @type {any} */ i) => ({
       id: i.id,
       kind: i.kind,
-      prompt: i.prompt,
-      answer: i.answer,
+      title: i.title,
       verdict: i.verdict,
-      reason: i.reason,
-      timesReturned: returned.get(i.id)?.length ?? 1,
+      reason: i.reason ?? null,
+      ...(i.loc ? { loc: i.loc } : {}),
+      timesReturned: returned.get(i.id)?.length ?? 0,
       spec: i.spec ? { choice: i.spec.choice, parts: i.spec.parts.map((/** @type {any} */ p) => ({ ref: p.ref, ...(p.lines ? { lines: p.lines } : {}), ...(p.quote ? { quote: p.quote } : {}) })) } : null,
     })),
   };
@@ -230,21 +238,21 @@ async function previousJudgment(paths, events) {
 
 /**
  * What changed since the last signed judgment of this task. An item approval from before
- * 0.4 (schema 1) is not rechecked: the new round is a whole new handoff (undefined).
+ * 0.4 or a prediction judgment from before 0.6 is not rechecked: the new round is a whole new
+ * handoff (undefined).
  * @param {{ home: string, root: string, taskId: string, approvalId: string, base: { mergeBase: string }, source: { files: any[] }, materials: any[] }} options
  */
 async function recheckFor({ home, root, taskId, approvalId, base, source, materials }) {
   const record = /** @type {any} */ (await readJson(approvalFiles(taskPaths(home, taskId).approvals, approvalId).record));
-  if (record && record.kind !== 'judgment') return undefined;
+  if (record && (record.kind !== 'judgment' || record.schemaVersion !== 3)) return undefined;
   const approved = await loadApprovalBaseline({ home, taskId, approvalId });
   return judgmentRecheck({ root, approved, base, source, materials });
 }
 
 /**
- * Recheck after a judgment: the probes run again on the new head, and questions
- * whose probe outputs stayed the same keep their verdict. Here only the changed files are
- * listed, and the code files no behavior description or open choice of the judged draft
- * points at (`unlinked`): the agent adds probes for them.
+ * Recheck after a judgment: explanation steps whose words and code stayed the same keep their
+ * verdict. Here only the changed files are listed, and the changed code files no explanation
+ * step of the judged draft pointed at (`unlinked`): the new draft explains them.
  * @param {{ root: string, approved: { approval: any, input: any, draft: any }, base: { mergeBase: string }, source: { files: any[] }, materials: any[] }} options
  */
 async function judgmentRecheck({ root, approved, base, source, materials }) {
@@ -254,10 +262,10 @@ async function judgmentRecheck({ root, approved, base, source, materials }) {
     baseChanged: await filesChangedBetween({ cwd: root, from: approved.input.base.mergeBase, to: base.mergeBase }),
   });
   const draft = approved.draft;
-  const linked = [...draft.behaviorDiffs.flatMap((/** @type {any} */ d) => d.codePaths), ...draft.questions.filter((/** @type {any} */ q) => q.kind === 'fork').flatMap((/** @type {any} */ q) => q.codePaths)];
+  const linked = draft.steps.flatMap((/** @type {any} */ s) => s.locs.map((/** @type {any} */ l) => l.file));
   const code = diff.changes.map((c) => c.path).filter((p) => !isMarkdownCodePath(p));
   return {
-    kind: 'probes',
+    kind: 'explanation',
     basedOn: approved.approval.id,
     mergeBaseChanged: diff.mergeBaseChanged,
     changes: diff.changes.map((c) => ({ path: c.path, reason: c.reason })),

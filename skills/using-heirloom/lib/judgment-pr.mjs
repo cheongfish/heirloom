@@ -1,4 +1,4 @@
-// What a signed judgment puts on the pull request: the "사람이 확인한 동작"
+// What a signed judgment puts on the pull request: the "사람이 이해한 변경"
 // paragraph of the PR body and the `heirloom/understood` commit status.
 //
 // The paragraph is built from the judgment record only; neither the person nor the agent
@@ -51,13 +51,6 @@ export async function statusCommit({ input, judgedFiles }) {
   return codeHash(committed.files) === codeHash(judgedFiles) ? { sha: head, reason: null } : { sha: null, reason: 'uncommitted' };
 }
 
-/** @type {Record<string, string>} */
-const VERDICT_TEXT = {
-  'as-expected': '예상대로 확인함',
-  'my-misunderstanding': '예측과 달랐지만 의도대로 확인함',
-  answered: '답함',
-};
-
 /** @param {string} s */
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim();
 
@@ -103,33 +96,25 @@ function specLines(decisions, afterMerge) {
 export function renderSection({ judgment, draft, sha, rechecking = null, specDecisions = [] }) {
   if (judgment.outcome !== 'accepted') throw new HeirloomError('E_CONFLICT', '되돌린 판정으로는 PR 본문을 만들 수 없음');
   const short = (/** @type {string | null} */ s) => (s ? s.slice(0, 7) : '알 수 없음');
-  const lines = [SECTION_START, '### 사람이 확인한 동작', ''];
+  const lines = [SECTION_START, '### 사람이 이해한 변경', ''];
   if (rechecking) lines.push(`> ${short(sha)} 기준 판정. 현재 head(${short(rechecking.head)})와 다름, 재확인 중.`, '');
-  for (const text of judgment.behaviorDiffs.final) lines.push(`- ${oneLine(text)}`);
-  const questions = new Map((draft?.questions ?? []).map((/** @type {any} */ q) => [q.id, q]));
-  for (const item of judgment.items) {
-    const q = /** @type {any} */ (questions.get(item.id)) ?? {};
-    const verdict = VERDICT_TEXT[item.verdict] ?? item.verdict;
-    const kept = item.carried ? ' (이전 판정 유지)' : '';
-    if (item.kind === 'predict') {
-      const mark = item.correct === true ? '맞음' : item.correct === false ? '틀림' : '직접 비교';
-      lines.push(`- ${oneLine(item.prompt)} 예측 ${oneLine(String(item.answer))}(${mark}) → ${verdict}${kept}`);
-    } else if (item.kind === 'test-lock') {
-      const said = item.answer === 'yes' ? '막는다' : item.answer === 'no' ? '막지 않는다' : '알 수 없음';
-      lines.push(`- 테스트 \`${q.test ?? item.id}\`${q.plain ? `(${oneLine(q.plain)})` : ''}: 이 변경의 동작을 ${said}고 예측 → ${verdict}${kept}`);
-    } else if (item.kind === 'intent') {
-      lines.push(`- ${oneLine(item.prompt)} → ${item.verdict === 'as-expected' ? '의도와 같음' : '의도와 달라도 맞는 동작으로 확인함'}${kept}`);
-    } else {
-      const replaces = item.keep?.action === 'record' ? q.decision?.replaces : null;
-      const where =
-        item.keep?.action === 'record'
-          ? ` (저장소에 결정 기록 ${item.keep.id}로 남김${replaces ? `, ${replaces} 대체` : ''})`
-          : item.keep?.action === 'retire'
-            ? ` (결정 기록 ${item.keep.id}는 더 이상 맞지 않아 지움)`
-            : '';
-      lines.push(`- 결정: ${oneLine(item.prompt)} — "${oneLine(String(item.answer))}"${where}${kept}`);
-    }
+  if (draft?.summary) lines.push(`${oneLine(draft.summary)}`, '');
+  const steps = new Map((draft?.steps ?? []).map((/** @type {any} */ s) => [s.id, s]));
+  for (const item of judgment.items.filter((/** @type {any} */ i) => i.kind === 'step')) {
+    const s = /** @type {any} */ (steps.get(item.id));
+    const where = s ? ` (${s.locs.map((/** @type {any} */ l) => `\`${l.lines ? `${l.file}:${l.lines[0]}` : l.file}\``).join(', ')})` : '';
+    const evidence = s?.evidence ? ` · 실행 확인: ${oneLine(s.evidence.text)}` : '';
+    lines.push(`- ${oneLine(item.title)}${where}${evidence} → 이해함${item.carried ? ' (이전 판정 유지)' : ''}`);
   }
+  const checked = judgment.items.filter((/** @type {any} */ i) => i.kind === 'unexplained');
+  if (checked.length) lines.push(`- 설명 단계 밖의 변경 ${checked.length}곳은 사람이 코드를 직접 확인함 (${[...new Set(checked.map((/** @type {any} */ i) => `\`${i.title}\``))].join(', ')})`);
+  const proposals = new Map((draft?.decisions ?? []).map((/** @type {any} */ d) => [d.id, d]));
+  for (const k of judgment.decisions ?? []) {
+    const d = /** @type {any} */ (proposals.get(k.id));
+    if (!k.keep || !d) continue;
+    lines.push(`- 결정: ${oneLine(d.choice)} (저장소에 결정 기록 ${k.recordId}로 남김${d.replaces ? `, ${d.replaces} 대체` : ''})`);
+  }
+  for (const r of judgment.retires ?? []) if (r.confirmed) lines.push(`- 결정 기록 ${r.id}는 더 이상 맞지 않아 지움`);
   for (const c of judgment.discussions ?? []) {
     const d = (draft?.discussions ?? []).find((/** @type {any} */ x) => x.id === c.id);
     if (!c.confirmed || !d) continue;
@@ -137,8 +122,7 @@ export function renderSection({ judgment, draft, sha, rechecking = null, specDec
   }
   for (const x of draft?.inferences ?? []) lines.push(`- 실행 증거 없음: ${oneLine(x.text)} (${oneLine(x.reason)})`);
   lines.push(...specLines(specDecisions, judgment.specAfterMerge));
-  const probes = [...new Set(judgment.items.flatMap((/** @type {any} */ i) => Object.keys(i.probeHashes).filter((k) => k !== 'tests')))];
-  lines.push('', `<sub>Heirloom 판정 ${judgment.id} · 탐침 ${probes.join(', ') || '없음'} · head ${short(sha)}</sub>`, SECTION_END);
+  lines.push('', `<sub>Heirloom 판정 ${judgment.id} · 설명 단계 ${judgment.items.filter((/** @type {any} */ i) => i.kind === 'step').length}개 · head ${short(sha)}</sub>`, SECTION_END);
   return lines.join('\n');
 }
 

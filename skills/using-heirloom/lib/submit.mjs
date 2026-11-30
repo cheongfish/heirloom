@@ -4,11 +4,13 @@ import path from 'node:path';
 
 import { readConversation } from './conversation.mjs';
 import { openDashboard } from './dashboard-open.mjs';
+import { readFileDiffs } from './diff.mjs';
 import { checkDraft } from './draft-check.mjs';
 import { HeirloomError, classifyError } from './errors.mjs';
 import { appendEvent, deriveState, readEvents } from './events.mjs';
 import { readJson, writeFileAtomic, writeJsonAtomic } from './fsx.mjs';
 import { git } from './git.mjs';
+import { buildExplanation } from './explain.mjs';
 import { renderHandoff } from './handoff.mjs';
 import { taskPaths } from './paths.mjs';
 import { assertValid, inputSchema } from './schema.mjs';
@@ -64,7 +66,8 @@ export async function submitDraft({ home, taskId }) {
     const repoFiles = (await git(['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root })).split('\0').filter(Boolean);
     const conversation = await readConversation(paths.conversation);
     const probes = (await readJson(path.join(paths.probes, 'result.json'))) ?? null;
-    const result = await checkDraft({ root, input, draft, repoFiles, conversation, probes });
+    const diffs = await readFileDiffs({ root, mergeBase: current.mergeBase, files: input.source.files });
+    const result = await checkDraft({ root, input, draft, repoFiles, diffs, conversation, probes });
     // Spec lines the person said were wrong or deferred must change before the work goes
     // back to them.
     result.errors.push(...(await unchangedSpecLines({ home, taskId, root, events })));
@@ -84,8 +87,10 @@ export async function submitDraft({ home, taskId }) {
       });
     }
 
+    const explanation = await buildExplanation({ root, draft: result.draft, input, diffs });
     await writeJsonAtomic(paths.draft, result.draft);
-    await writeFileAtomic(paths.handoff, renderHandoff({ input, draft: result.draft, warnings: result.warnings }));
+    await writeJsonAtomic(paths.explain, explanation);
+    await writeFileAtomic(paths.handoff, renderHandoff({ input, draft: result.draft, explanation, warnings: result.warnings }));
     const newState = await appendEvent(paths.events, { type: 'awaiting_approval' });
 
     return {

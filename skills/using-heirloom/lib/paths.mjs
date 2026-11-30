@@ -53,7 +53,8 @@ export function taskPaths(home, taskId) {
     probes: path.join(dir, 'probes'),
     probePermitRequest: path.join(dir, 'probe-permit-request.json'),
     probePermits: path.join(dir, 'probe-permits'),
-    answers: path.join(dir, 'answers.json'),
+    // What the explanation screen shows next to the draft, computed when the draft is submitted.
+    explain: path.join(dir, 'explain.json'),
   };
 }
 
