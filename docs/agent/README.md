@@ -6,11 +6,11 @@ It is not the convention a development session follows. Inside a session, Heirlo
 
 ## What Heirloom is
 
-A plugin for Claude Code, Codex and Antigravity, with partial support for Cursor CLI. After an SDLC tool (for example Superpowers) finishes spec-based work, or when the user asks to hand off other work (for example work asked for in the chat), the agent hands it off. Heirloom freezes the state and runs the agent's probes (commands that show what the change does) on base and head itself; the agent drafts questions from the recorded output, and Heirloom checks them against that output and their sources. In a local dashboard a human first predicts the results, then sees them and judges each question. If everything is accepted, the agent opens the PR with a paragraph built from the signed judgment, Heirloom posts a `heirloom/understood` commit status on the judged commit, and the few choices later work must keep become decision records in `.heirloom/decisions/`. Otherwise the work goes back to the agent with the reasons. Later sessions recall the decision records, with their anchors checked.
+A plugin for Claude Code, Codex and Antigravity, with partial support for Cursor CLI. After an SDLC tool (for example Superpowers) finishes spec-based work, or when the user asks to hand off other work (for example work asked for in the chat), the agent hands it off. Heirloom freezes the state; the agent explains the code path the change touches (before and after, code flow, responsibility flow, and steps that point at real lines), and Heirloom checks every location, cuts the code excerpts from the real diff and lists the changed lines no step explains. Probe runs on base and head are optional evidence. In a local dashboard a human reads the explanation and judges each step: understood, question or revert. If everything is accepted, the agent opens the PR with a paragraph built from the signed judgment, Heirloom posts a `heirloom/understood` commit status on the judged commit, and the few choices later work must keep become decision records in `.heirloom/decisions/`. A question sends the explanation back to the agent; a revert sends the work back, with the reasons. Later sessions recall the decision records, with their anchors checked.
 
 ## Rules for agents using this folder
 
-- **Never predict or judge for the user.** Predictions and judgments happen only in the dashboard, by the human. Do not call the dashboard's API, do not read or copy `~/.heirloom/keys/`, do not create or edit files under `~/.heirloom/tasks/`.
+- **Never judge for the user.** Judgments happen only in the dashboard, by the human. Do not call the dashboard's API, do not read or copy `~/.heirloom/keys/`, do not create or edit files under `~/.heirloom/tasks/`.
 - **Do not edit records by hand.** `.heirloom/decisions/` changes only through an accepted judgment. Files of the old format (schema 1 decisions, `.heirloom/axioms/`) are past records; removing one is an ordinary commit the user decides on.
 - **Let the user grant trust.** Installing the plugin, trusting hooks (Codex `/hooks`) and changing permission settings are the user's decisions. Ask before running such commands, and leave trust prompts to the user.
 - **No `--dangerously-*` flags** unless the user asks for them.
@@ -24,7 +24,7 @@ A plugin for Claude Code, Codex and Antigravity, with partial support for Cursor
 | Install, check, update or remove Heirloom in a host | [install.md](install.md) |
 | Support level and differences per host (hooks, compaction, skills syntax) | [hosts.md](hosts.md) |
 | Something does not work: symptom → check → cause → fix | [troubleshooting.md](troubleshooting.md) |
-| How handoff, probes, judgment, PR, records, recheck and recall work | [workflow.md](workflow.md) |
+| How handoff, explanation, judgment, PR, records, recheck and recall work | [workflow.md](workflow.md) |
 | The dashboard screens and server | [dashboard.md](dashboard.md) |
 | Settings files, keys, defaults, environment variables | [configuration.md](configuration.md) |
 | Where data lives, what may be deleted, usage numbers | [data.md](data.md) |

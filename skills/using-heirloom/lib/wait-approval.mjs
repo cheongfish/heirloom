@@ -14,7 +14,7 @@ const ANSWERED = new Set(['approved', 'applied', 'pr_created', 'stale', 'returne
 
 /**
  * @param {{ home: string, taskId: string, timeoutMs: number, pollMs?: number }} options
- * @returns {Promise<{ taskId: string, state: string, approvalId: string | null, timedOut: boolean, returned?: { id: string, verdict: string, reason: string, timesReturned: number }[] }>}
+ * @returns {Promise<{ taskId: string, state: string, approvalId: string | null, timedOut: boolean, outcome?: 'asked' | 'returned', returned?: { id: string, verdict: string, reason?: string, timesReturned: number }[] }>}
  */
 export async function waitForApproval({ home, taskId, timeoutMs, pollMs = 2000 }) {
   const file = taskPaths(home, taskId).events;
@@ -30,8 +30,8 @@ export async function waitForApproval({ home, taskId, timeoutMs, pollMs = 2000 }
     if (state === 'returned') {
       const event = /** @type {any} */ (events.filter((e) => e.type === 'returned').at(-1));
       const times = returnsByQuestion(events);
-      const returned = (event.items ?? []).map((/** @type {any} */ i) => ({ ...i, timesReturned: times.get(i.id)?.length ?? 1 }));
-      return { taskId, state, approvalId: event.approvalId, timedOut: false, returned };
+      const returned = (event.items ?? []).map((/** @type {any} */ i) => ({ ...i, timesReturned: times.get(i.id)?.length ?? 0 }));
+      return { taskId, state, approvalId: event.approvalId, timedOut: false, outcome: event.outcome === 'asked' ? 'asked' : 'returned', returned };
     }
     if (state !== null && ANSWERED.has(state)) {
       const approved = events.filter((e) => e.type === 'approved').at(-1);

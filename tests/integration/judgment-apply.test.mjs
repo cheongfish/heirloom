@@ -71,13 +71,12 @@ test('github: apply a judgment, write the paragraph into the body, record the PR
   assert.equal(written.status, 0, written.stderr);
   const text = await readFile(body, 'utf8');
   assert.ok(text.startsWith('## 요약\n\n템플릿 내용\n\n<!-- heirloom:understood:start -->'), text);
-  assert.match(text, /### 사람이 확인한 동작/);
-  assert.match(text, /- 12개 구매 결제액이 108에서 120이 된다/);
-  assert.match(text, /- 단가 10원으로 12개를 사면 결제액은\? 예측 108\(틀림\) → 예측과 달랐지만 의도대로 확인함/);
-  assert.match(text, /- 테스트 `bulk discount for 12`\(12개 구매에 대량 할인이 붙는지 본다\): 이 변경의 동작을 막는다고 예측 → 예상대로 확인함/);
-  assert.match(text, /- 결정: 경계를 100으로 할까요, 50으로 할까요\? — "100으로 한다"/);
+  assert.match(text, /### 사람이 이해한 변경/);
+  assert.match(text, /\n대량 할인 경계를 10개에서 100개로 올림\n/);
+  assert.match(text, /- 할인 경계가 10개에서 100개로 바뀜 \(`src\/cart\.mjs:3`\) · 실행 확인: 12개 구매 결제액 108 → 120 → 이해함/);
+  assert.match(text, /- 합계 계산은 그대로 \(`src\/cart\.mjs:1`\) → 이해함/);
   assert.match(text, /- 실행 증거 없음: 다른 통화에서도 같다/);
-  assert.match(text, new RegExp(`<sub>Heirloom 판정 ${t.judgment.id} · 탐침 p1 · head ${head.slice(0, 7)}</sub>`));
+  assert.match(text, new RegExp(`<sub>Heirloom 판정 ${t.judgment.id} · 설명 단계 2개 · head ${head.slice(0, 7)}</sub>`));
   // Running it again replaces the paragraph instead of adding a second one.
   assert.equal(t.run('pr-body', ['--task', t.taskId, '--body-file', body]).status, 0);
   assert.equal((await readFile(body, 'utf8')).split(SECTION_START).length, 2);
@@ -141,7 +140,7 @@ test('a status that cannot be posted is reported; the PR is still recorded', asy
 });
 
 test('a returned judgment has nothing to apply and no paragraph', async () => {
-  const t = await setup({ verdicts: { q1: { verdict: 'revert', reason: '할인이 붙어야 한다' } } });
+  const t = await setup({ verdicts: { s2: { verdict: 'revert', reason: '할인이 붙어야 한다' } } });
   const r = t.run('apply', ['--task', t.taskId]);
   assert.equal(r.status, 3);
   assert.match(r.out.error.message, /반영할 승인이 없음 \(현재 상태: returned\)/);
@@ -179,7 +178,7 @@ test('after the PR: a later code change shows at session start, the paragraph sa
 
   const prepared = /** @type {any} */ (await prepareHandoff({ cwd: t.repo.dir, home: t.home, specs: [SPEC] }));
   assert.deepEqual(prepared.openPr, { url, statusSha: judged });
-  assert.equal(prepared.recheck.kind, 'probes');
+  assert.equal(prepared.recheck.kind, 'explanation');
 });
 
 test('a merged PR is not reported as changed at session start', async () => {

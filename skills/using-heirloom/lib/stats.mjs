@@ -1,6 +1,7 @@
 // Usage numbers over the local task store: how far handoffs got, how the person judged each
-// question, how often a prediction was wrong, and how long handoffs and judging took.
-// Read-only. Judgment files are counted, not verified: the numbers approve nothing.
+// explanation step and each unexplained change, and how long handoffs and judging took.
+// Read-only. Judgment files are counted, not verified: the numbers approve nothing. Judgments
+// from before 0.6 (predictions) are left out.
 
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -8,10 +9,10 @@ import path from 'node:path';
 import { deriveState, readEvents } from './events.mjs';
 import { readJson } from './fsx.mjs';
 import { homePaths, taskPaths } from './paths.mjs';
-import { VERDICTS } from './schema.mjs';
+import { STEP_VERDICTS, UNEXPLAINED_VERDICTS } from './schema.mjs';
 
 /** @typedef {import('./events.mjs').TaskEvent} TaskEvent */
-/** @typedef {{ outcome: string, items: { kind: string, verdict: string, correct: boolean | null }[] }} JudgmentFacts */
+/** @typedef {{ outcome: string, items: { kind: string, verdict: string, carried: boolean }[] }} JudgmentFacts */
 /** @typedef {{ taskId: string, events: TaskEvent[], judgments: JudgmentFacts[] }} TaskFacts */
 
 /** Steps of a handoff in order, each with the events that show a task reached it. */
@@ -86,11 +87,10 @@ export function summarizeStats(tasks) {
   const funnel = Object.fromEntries(FUNNEL.map(([step]) => [step, 0]));
   /** @type {Record<string, number>} */
   const states = {};
-  const byVerdict = Object.fromEntries(VERDICTS.map((v) => [v, 0]));
-  /** @type {Record<string, Record<string, number>>} */
-  const byKind = {};
-  const judgments = { total: 0, accepted: 0, returned: 0 };
-  const predictions = { total: 0, correct: 0, wrong: 0 };
+  const steps = Object.fromEntries(STEP_VERDICTS.map((v) => [v, 0]));
+  const unexplained = Object.fromEntries(UNEXPLAINED_VERDICTS.map((v) => [v, 0]));
+  const judgments = { total: 0, accepted: 0, asked: 0, returned: 0 };
+  let carried = 0;
   /** @type {number[]} */
   const handoff = [];
   /** @type {number[]} */
@@ -108,38 +108,41 @@ export function summarizeStats(tasks) {
     for (const j of task.judgments) {
       judgments.total += 1;
       if (j.outcome === 'accepted') judgments.accepted += 1;
+      else if (j.outcome === 'asked') judgments.asked += 1;
       else if (j.outcome === 'returned') judgments.returned += 1;
       for (const item of j.items) {
-        byVerdict[item.verdict] = (byVerdict[item.verdict] ?? 0) + 1;
-        const kind = (byKind[item.kind] ??= {});
-        kind[item.verdict] = (kind[item.verdict] ?? 0) + 1;
-        if (item.kind === 'predict' && typeof item.correct === 'boolean') {
-          predictions.total += 1;
-          predictions[item.correct ? 'correct' : 'wrong'] += 1;
+        // A carried verdict was given in an earlier round; it is counted there.
+        if (item.carried) {
+          carried += 1;
+          continue;
         }
+        const into = item.kind === 'unexplained' ? unexplained : steps;
+        into[item.verdict] = (into[item.verdict] ?? 0) + 1;
       }
     }
   }
 
-  const questions = Object.values(byVerdict).reduce((a, b) => a + b, 0);
+  const stepTotal = Object.values(steps).reduce((x, y) => x + y, 0);
+  const unexplainedTotal = Object.values(unexplained).reduce((x, y) => x + y, 0);
   return {
     tasks: tasks.length,
     funnel,
     states,
     judgments,
-    questions: { total: questions, byVerdict, byKind },
+    steps: { total: stepTotal, byVerdict: steps },
+    unexplained: { total: unexplainedTotal, byVerdict: unexplained, perJudgment: judgments.total ? Math.round((unexplainedTotal / judgments.total) * 10) / 10 : null },
+    carried,
     rates: {
-      wrongPrediction: rate(predictions.wrong, predictions.total),
-      myMisunderstanding: rate(byVerdict['my-misunderstanding'], questions),
-      sentBack: rate(byVerdict.revert + byVerdict.split, questions),
+      question: rate(steps.question, stepTotal),
+      revert: rate(steps.revert, stepTotal),
+      askUnexplained: rate(unexplained.ask, unexplainedTotal),
     },
-    predictions,
     minutes: { handoffToPr: spread(handoff), judging: spread(judging) },
   };
 }
 
 /**
- * Judgment files of one task (schema 2 only), reduced to what the stats count.
+ * Judgment files of one task (schema 3 only), reduced to what the stats count.
  * @param {string} dir approvals directory
  * @returns {Promise<JudgmentFacts[]>}
  */
@@ -155,13 +158,13 @@ async function readJudgments(dir) {
   for (const name of names.filter((n) => /^ap-[0-9a-z]+\.json$/.test(n)).sort()) {
     /** @type {any} */
     const a = await readJson(path.join(dir, name)).catch(() => undefined);
-    if (a?.kind !== 'judgment' || a.schemaVersion !== 2 || !Array.isArray(a.items)) continue;
+    if (a?.kind !== 'judgment' || a.schemaVersion !== 3 || !Array.isArray(a.items)) continue;
     out.push({
       outcome: String(a.outcome),
       items: a.items.map((/** @type {any} */ i) => ({
         kind: String(i.kind),
         verdict: String(i.verdict),
-        correct: typeof i.correct === 'boolean' ? i.correct : null,
+        carried: i.carried === true,
       })),
     });
   }

@@ -204,7 +204,7 @@ async function judgmentChangesOf(home, taskId, decisions, checked) {
  */
 async function judgmentChanges(home, taskId, judgment, decisions, checked) {
   const draft = /** @type {any} */ (await readJson(path.join(taskPaths(home, taskId).approvals, `${judgment.id}.draft.json`)));
-  const { writes, removes } = planDecisions({ judgment, draft: draft ?? { questions: [] } });
+  const { writes, removes } = planDecisions({ judgment, draft: draft ?? {} });
   /** @type {PendingChange[]} */
   const out = [];
   for (const w of writes) {

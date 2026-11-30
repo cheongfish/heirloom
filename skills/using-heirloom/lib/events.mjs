@@ -52,7 +52,8 @@ export function nextState(state, event) {
       require(state, event, ['awaiting_approval']);
       return 'approved';
     case 'returned':
-      // The human judged and sent the work back: the agent changes the code and prepares again.
+      // The human judged and sent the work back: the agent changes the code (a revert) or the
+      // explanation (only questions, `outcome: 'asked'`) and prepares again.
       require(state, event, ['awaiting_approval']);
       return 'returned';
     case 'approval_received':
@@ -125,20 +126,21 @@ export async function appendEvent(file, event) {
   });
 }
 
-/** Times one question may be sent back before the dashboard recommends agreeing on the design again. */
+/** Times one explanation step may be reverted before the dashboard recommends agreeing on the design again. */
 export const REDESIGN_AFTER = 2;
 
 /**
  * @typedef {object} PastReturn
  * @property {string} approvalId
- * @property {string} verdict `revert` or `split`
+ * @property {string} verdict `revert` (`split` in judgments before 0.6)
  * @property {string} reason
  * @property {string} at
  */
 
 /**
- * Every time the person sent a question back, by question id, oldest first. A question is the
- * same across rounds when it keeps its id.
+ * Every time the person reverted an explanation step (a question before 0.6), by id, oldest
+ * first. A step is the same across rounds when it keeps its id. Questions about a step are not
+ * counted: they ask for a better explanation, not for other code.
  * @param {TaskEvent[]} events
  * @returns {Map<string, PastReturn[]>}
  */
@@ -148,7 +150,7 @@ export function returnsByQuestion(events) {
   for (const e of events) {
     if (e.type !== 'returned' || !Array.isArray(e.items)) continue;
     for (const i of /** @type {any[]} */ (e.items)) {
-      if (typeof i?.id !== 'string') continue;
+      if (typeof i?.id !== 'string' || (i.verdict !== 'revert' && i.verdict !== 'split')) continue;
       const list = out.get(i.id) ?? [];
       list.push({ approvalId: String(e.approvalId), verdict: String(i.verdict), reason: String(i.reason ?? ''), at: e.at });
       out.set(i.id, list);

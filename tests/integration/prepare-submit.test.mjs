@@ -33,8 +33,8 @@ async function setup() {
 }
 
 /**
- * Run the task's one probe (the value of `a` on base and head) and return a schema 2 draft
- * for it.
+ * Run the task's one probe (the value of `a` on base and head) and return a schema 3 draft
+ * whose evidence cites it.
  * @param {string} home
  * @param {string} taskId
  * @param {string} sourceHash
@@ -45,14 +45,23 @@ async function validDraft(home, taskId, sourceHash) {
   );
   const [base, head] = [probes.probes[0].base.stdout.trim(), probes.probes[0].head.stdout.trim()];
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     taskId,
     inputSourceHash: sourceHash,
     probeSetHash: probes.probeSetHash,
-    behaviorDiffs: [{ text: `a의 값이 ${base}에서 ${head}가 된다`, probes: ['p1'], codePaths: ['src/a.mjs'] }],
-    questions: [
-      { id: 'q1', kind: 'predict', probe: 'p1', prompt: '이제 a의 값은?', answerType: 'choice', choices: [base, '30', head, '40'] },
-      { id: 'q2', kind: 'intent', probe: 'p1', sources: [{ ref: SPEC, lines: [4, 4], quote: '변환 결과는 반올림하지 않는다.' }], prompt: 'spec의 의도와 같나요?' },
+    summary: 'a의 값을 바꿈',
+    compare: { type: 'text', before: base, after: head },
+    flow: [{ id: 'a', label: '값 a', file: 'src/a.mjs', lines: [1, 1], symbol: 'a', explain: '내보내는 값' }],
+    lanes: { modules: [{ name: 'a', role: '값 제공', files: ['src/a.mjs'] }], notes: [] },
+    steps: [
+      {
+        id: 's1',
+        title: 'a의 값이 바뀜',
+        body: ['내보내는 상수 a의 값이 바뀌었다.'],
+        locs: [{ file: 'src/a.mjs', lines: [1, 1], symbol: 'a' }],
+        evidence: { probe: 'p1', text: `a의 값 ${base} → ${head}` },
+        sources: [{ ref: SPEC, lines: [4, 4], quote: '변환 결과는 반올림하지 않는다.' }],
+      },
     ],
     inferences: [{ text: '다른 모듈은 a를 읽지 않는다', reason: '호출부를 실행해 보지 않았다' }],
     notes: '',
@@ -112,7 +121,7 @@ test('a held task lock means the same work is in progress (E_CONFLICT)', async (
   await assert.rejects(prepareHandoff({ cwd: repo.dir, home, specs: [SPEC] }), (err) => /** @type {any} */ (err).code === 'E_CONFLICT');
 });
 
-test('submit: valid draft → awaiting approval and a handoff.md without observed values', async () => {
+test('submit: valid draft → awaiting approval, the computed explanation and a readable handoff.md', async () => {
   const { repo, home } = await setup();
   const { taskId, source } = await prepareHandoff({ cwd: repo.dir, home, specs: [SPEC] });
   await writeDraft(home, taskId, await validDraft(home, taskId, source.hash));
@@ -123,11 +132,15 @@ test('submit: valid draft → awaiting approval and a handoff.md without observe
 
   const paths = taskPaths(home, taskId);
   const handoff = await readFile(paths.handoff, 'utf8');
-  assert.match(handoff, /## 질문 \(2\)/);
-  assert.match(handoff, /이제 a의 값은\?/);
+  assert.match(handoff, /## 설명 단계 \(1\)/);
+  assert.match(handoff, /### 1\. a의 값이 바뀜/);
+  assert.match(handoff, /- 위치: src\/a\.mjs:1/);
+  assert.match(handoff, /## 설명되지 않은 변경 \(0\)/);
   assert.match(handoff, /다른 모듈은 a를 읽지 않는다/);
-  assert.doesNotMatch(handoff, /1에서 2가 된다/, 'behavior descriptions are revealed in the dashboard only');
   assert.equal(/** @type {any} */ (await readJson(paths.check)).ok, true);
+  const explain = /** @type {any} */ (await readJson(paths.explain));
+  assert.deepEqual(explain.steps[0].code[0].code.map((/** @type {any} */ l) => `${l.kind} ${l.text}`), ['del export const a = 1;', 'add export const a = 2;']);
+  assert.deepEqual(explain.unexplained, []);
 });
 
 test('submit: a schema 1 draft is refused (E_VERIFY)', async () => {
@@ -136,7 +149,7 @@ test('submit: a schema 1 draft is refused (E_VERIFY)', async () => {
   await writeDraft(home, taskId, { schemaVersion: 1, taskId, inputSourceHash: source.hash, summary: [], records: [], missing: [], conflicts: [], notes: '' });
   await assert.rejects(submitDraft({ home, taskId }), (err) => {
     const e = /** @type {any} */ (err);
-    return e.code === 'E_VERIFY' && /\$\.schemaVersion: 2여야 함/.test(e.message);
+    return e.code === 'E_VERIFY' && /\$\.schemaVersion: 3이어야 함/.test(e.message);
   });
 });
 
@@ -144,7 +157,7 @@ test('submit: errors keep the task in prepared and are written to check.json (E_
   const { repo, home } = await setup();
   const { taskId, source } = await prepareHandoff({ cwd: repo.dir, home, specs: [SPEC] });
   const bad = await validDraft(home, taskId, source.hash);
-  bad.behaviorDiffs[0].codePaths = [SPEC];
+  /** @type {any} */ (bad.steps[0]).locs = [{ file: SPEC, lines: [1, 1] }];
   await writeDraft(home, taskId, bad);
 
   await assert.rejects(submitDraft({ home, taskId }), (err) => {

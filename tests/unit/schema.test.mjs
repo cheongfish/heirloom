@@ -9,7 +9,8 @@ import {
   eventSchema,
   indexSchema,
   projectConfigSchema,
-  draftV2Schema,
+  draftV3Schema,
+  judgmentSchema,
   decisionSchema,
 } from '../../skills/using-heirloom/lib/schema.mjs';
 
@@ -96,51 +97,79 @@ test('assertValid throws E_INPUT with all errors', () => {
   );
 });
 
-/** A schema 2 draft with a fork decision proposal and a discussion, each anchored by a test. */
+/** A schema 3 draft with a decision proposal and a discussion, each anchored by a test. */
 function draft() {
   const anchors = [
     { file: 'src/cart.mjs', symbol: 'total' },
     { file: 'test/cart.test.mjs', test: 'small orders pay full price', plain: '5개 구매는 정가로 결제된다' },
   ];
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     taskId: 't-20261112-3h7k2p9m',
     inputSourceHash: `sha256:${H}`,
-    probeSetHash: `sha256:${H}`,
     summary: '대량 할인 경계를 10개에서 100개로 올림',
-    behaviorDiffs: [],
-    questions: [
-      { id: 'q1', kind: 'fork', probes: ['p1'], codePaths: ['src/cart.mjs'], prompt: '경계는?', whyOpen: '이유가 없다', decision: { scope: ['src/cart.mjs'], anchors } },
-    ],
-    inferences: [],
-    notes: '',
+    compare: { type: 'text', before: '10개 이상 할인', after: '100개 이상 할인' },
+    flow: [{ id: 'total', label: '결제액 계산', file: 'src/cart.mjs', lines: [1, 4], explain: '할인을 계산한다' }],
+    lanes: { modules: [{ name: '장바구니', role: '결제액 계산', files: ['src/cart.mjs'] }], notes: [] },
+    steps: [{ id: 's1', title: '경계가 바뀜', body: ['비교 기준이 100이 되었다.'], locs: [{ file: 'src/cart.mjs', lines: [3, 3] }] }],
+    decisions: [{ id: 'k1', choice: '100개부터 할인', question: '할인 경계', scope: ['src/cart.mjs'], anchors }],
     discussions: [{ id: 'x1', url: 'https://example.com/pull/1', quote: 'q', choice: 'c', scope: ['src/cart.mjs'], anchors }],
-    testNotes: [{ test: 'bulk discount for 12', plain: '12개 구매에 대량 할인이 붙는다' }],
   };
 }
 
-test('draft v2: summary, plain words on test anchors and testNotes are accepted, and all three are optional', () => {
-  assert.deepEqual(validate(draftV2Schema, draft()), []);
+test('draft v3: the required parts; probes, decisions, retires, discussions, inferences and notes are optional', () => {
+  assert.deepEqual(validate(draftV3Schema, draft()), []);
   const bare = /** @type {any} */ (draft());
-  delete bare.summary;
-  delete bare.testNotes;
-  for (const a of [...bare.questions[0].decision.anchors, ...bare.discussions[0].anchors]) delete a.plain;
-  assert.deepEqual(validate(draftV2Schema, bare), [], 'drafts written before these fields still read');
+  delete bare.decisions;
+  delete bare.discussions;
+  assert.deepEqual(validate(draftV3Schema, bare), []);
+  for (const key of ['summary', 'compare', 'flow', 'lanes', 'steps']) {
+    const d = /** @type {any} */ (draft());
+    delete d[key];
+    assert.ok(validate(draftV3Schema, d).includes(`$.${key}: 필수 필드가 없음`), key);
+  }
 });
 
-test('draft v2: an empty or multi-line summary, plain words on a symbol anchor and a malformed test note are refused', () => {
+test('draft v3: a multi-line summary, a step without locations, plain words on a symbol anchor and markdown locations are refused', () => {
   const d = /** @type {any} */ (draft());
   d.summary = '할인 경계를 올림\n그리고 테스트를 고침';
-  d.questions[0].decision.anchors[0].plain = 'total이 결제액을 계산한다';
+  d.steps[0].locs = [];
+  d.flow[0].file = 'docs/x.md';
+  d.decisions[0].anchors[0].plain = 'total이 결제액을 계산한다';
   d.discussions[0].anchors[1].plain = '';
-  d.testNotes = [{ test: 'bulk discount for 12' }, { test: 'x', plain: 'y', extra: 1 }];
-  const errors = validate(draftV2Schema, d);
+  const errors = validate(draftV3Schema, d);
   assert.ok(errors.includes('$.summary: 한 줄로 쓴다'), errors.join('\n'));
-  assert.ok(errors.includes('$.questions[0].decision.anchors[0]: plain은 테스트 앵커에만 쓴다'), errors.join('\n'));
+  assert.ok(errors.includes('$.steps[0].locs: 항목이 1개 이상이어야 함'), errors.join('\n'));
+  assert.ok(errors.some((e) => e.startsWith('$.flow[0].file: 마크다운 문서는')), errors.join('\n'));
+  assert.ok(errors.includes('$.decisions[0].anchors[0]: plain은 테스트 앵커에만 쓴다'), errors.join('\n'));
   assert.ok(errors.includes('$.discussions[0].anchors[1].plain: 비어 있으면 안 됨'), errors.join('\n'));
-  assert.ok(errors.includes('$.testNotes[0].plain: 필수 필드가 없음'), errors.join('\n'));
-  assert.ok(errors.includes('$.testNotes[1].extra: 허용되지 않는 필드'), errors.join('\n'));
-  assert.ok(validate(draftV2Schema, { ...draft(), summary: ' ' }).includes('$.summary: 비어 있으면 안 됨'));
+});
+
+test('judgment v3: step and unexplained items take their own verdicts', () => {
+  const judgment = {
+    schemaVersion: 3,
+    id: 'ap-000000000000',
+    taskId: 't-20261112-3h7k2p9m',
+    kind: 'judgment',
+    target: { sourceHash: `sha256:${H}`, headSha: null, draftSha256: H, probeSetHash: null, materials: {} },
+    items: [
+      { id: 's1', kind: 'step', title: '경계가 바뀜', fingerprint: H, verdict: 'understood' },
+      { id: 'u-0123456789', kind: 'unexplained', title: 'src/a.mjs:3', fingerprint: H, verdict: 'checked', loc: { file: 'src/a.mjs', lines: [3, 3] } },
+    ],
+    outcome: 'accepted',
+    decisions: [{ id: 'k1', keep: true, recordId: 'd-7k3q9m2x' }],
+    judgedAt: '2026-11-30T00:00:00Z',
+    approver: { fingerprint: 'SHA256:x', gitUser: null },
+    signature: 's',
+  };
+  assert.deepEqual(validate(judgmentSchema, judgment), []);
+  const bad = structuredClone(judgment);
+  bad.items[0].verdict = 'checked';
+  bad.items[1].verdict = 'understood';
+  assert.deepEqual(validate(judgmentSchema, bad), [
+    '$.items[0].verdict: "understood", "question", "revert" 중 하나여야 함',
+    '$.items[1].verdict: "checked", "ask" 중 하나여야 함',
+  ]);
 });
 
 test('decision record: the plain words of a draft anchor do not belong in the record', () => {

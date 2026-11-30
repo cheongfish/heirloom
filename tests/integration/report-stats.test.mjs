@@ -11,7 +11,7 @@ import { tempDir } from '../helpers/git-fixture.mjs';
 const run = promisify(execFile);
 const SCRIPT = fileURLToPath(new URL('../../skills/using-heirloom/scripts/report-stats.mjs', import.meta.url));
 
-test('report-stats reads task logs and schema-2 judgments under HEIRLOOM_HOME', async () => {
+test('report-stats reads task logs and schema-3 judgments under HEIRLOOM_HOME', async () => {
   const home = await tempDir('heirloom-stats-');
   const dir = path.join(home, 'tasks', 't-20261126-aaaaaaaa');
   await mkdir(path.join(dir, 'approvals'), { recursive: true });
@@ -23,22 +23,23 @@ test('report-stats reads task logs and schema-2 judgments under HEIRLOOM_HOME', 
   ];
   await writeFile(path.join(dir, 'events.jsonl'), events.map((e) => JSON.stringify(e)).join('\n') + '\n');
   const judgment = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     kind: 'judgment',
     outcome: 'accepted',
-    items: [{ kind: 'predict', verdict: 'my-misunderstanding', correct: false }],
+    items: [{ id: 's1', kind: 'step', verdict: 'understood' }],
   };
   await writeFile(path.join(dir, 'approvals', 'ap-2.json'), JSON.stringify(judgment));
-  // Snapshots kept next to a judgment and pre-0.4 approvals are not judgments of this format.
+  // Snapshots kept next to a judgment, pre-0.4 approvals and pre-0.6 prediction judgments are not judgments of this format.
   await writeFile(path.join(dir, 'approvals', 'ap-2.draft.json'), JSON.stringify({ items: [{}] }));
   await writeFile(path.join(dir, 'approvals', 'ap-1.json'), JSON.stringify({ schemaVersion: 1, kind: 'judgment', items: [] }));
+  await writeFile(path.join(dir, 'approvals', 'ap-0.json'), JSON.stringify({ schemaVersion: 2, kind: 'judgment', outcome: 'accepted', items: [{ kind: 'predict', verdict: 'as-expected' }] }));
 
   const { stdout } = await run(process.execPath, [SCRIPT], { env: { ...process.env, HEIRLOOM_HOME: home } });
   const out = JSON.parse(stdout);
   assert.equal(out.ok, true);
   assert.equal(out.data.tasks, 1);
-  assert.deepEqual(out.data.judgments, { total: 1, accepted: 1, returned: 0 });
-  assert.deepEqual(out.data.predictions, { total: 1, correct: 0, wrong: 1 });
+  assert.deepEqual(out.data.judgments, { total: 1, accepted: 1, asked: 0, returned: 0 });
+  assert.deepEqual(out.data.steps, { total: 1, byVerdict: { understood: 1, question: 0, revert: 0 } });
   assert.deepEqual(out.data.minutes.judging, { count: 1, median: 4, max: 4 });
 });
 

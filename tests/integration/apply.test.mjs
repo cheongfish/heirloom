@@ -150,7 +150,7 @@ test('a forged or altered judgment is rejected (E_VERIFY) and nothing is done', 
   const t = await approvedTask();
   const file = path.join(t.paths.approvals, `${t.approval.id}.json`);
   const record = JSON.parse(await readFile(file, 'utf8'));
-  record.behaviorDiffs.final = ['에이전트가 바꾼 설명'];
+  record.items[0].title = '에이전트가 바꾼 설명';
   await writeFile(file, JSON.stringify(record));
   await rejectsWith(applyAny({ home: t.home, taskId: t.taskId }), 'E_VERIFY');
 

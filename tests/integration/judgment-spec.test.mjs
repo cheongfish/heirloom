@@ -1,13 +1,13 @@
-// Spec handling of a judgment (pivot 5.6): what the spec becomes when a question citing it is
-// sent back, the refusal of a handoff that left those lines as they were, and the spec's
-// lifetime once every question is accepted.
+// Spec handling of a judgment (pivot 5.6): what the spec becomes when an explanation step
+// citing it is reverted, the refusal of a handoff that left those lines as they were, and the
+// spec's lifetime once every step is understood.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { SPEC, judge, judgedTask } from '../helpers/judge-fixture.mjs';
+import { SPEC, STEPS, judge, judgedTask } from '../helpers/judge-fixture.mjs';
 import { applyApproval } from '../../skills/using-heirloom/lib/apply.mjs';
 import { judgeView } from '../../skills/using-heirloom/dashboard/judge.mjs';
 import { readEvents } from '../../skills/using-heirloom/lib/events.mjs';
@@ -18,20 +18,20 @@ import { runProbes } from '../../skills/using-heirloom/lib/probe.mjs';
 import { submitDraft } from '../../skills/using-heirloom/lib/submit.mjs';
 import { tempDir } from '../helpers/git-fixture.mjs';
 
-const REVERT_Q3 = { q3: { verdict: 'revert', reason: '경계는 10개로 둔다' } };
+const REVERT_S1 = { s1: { verdict: 'revert', reason: '경계는 10개로 둔다' } };
 
 /** @param {string} p */
 const exists = (p) => access(p).then(() => true, () => false);
 
 /**
- * Send the fixture's work back with q3 (which cites the spec) reverted, then hand off again
+ * Send the fixture's work back with s1 (which cites the spec) reverted, then hand off again
  * after `change`: the same probes and draft, its spec quote following the spec.
  * @param {string | null} choice
  * @param {(t: Awaited<ReturnType<typeof judgedTask>>) => Promise<void>} change
  */
 async function returnedThenAgain(choice, change) {
   const t = await judgedTask();
-  const returned = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: { q3: { ...REVERT_Q3.q3, ...(choice ? { spec: choice } : {}) } } });
+  const returned = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: { s1: { ...REVERT_S1.s1, ...(choice ? { spec: choice } : {}) } } });
   const paths = taskPaths(t.home, t.taskId);
   const oldDraft = JSON.parse(await readFile(path.join(paths.approvals, `${returned.id}.draft.json`), 'utf8'));
   const probeSpec = JSON.parse(await readFile(path.join(paths.probes, 'spec.json'), 'utf8'));
@@ -40,7 +40,7 @@ async function returnedThenAgain(choice, change) {
   const probes = /** @type {any} */ (await runProbes({ home: t.home, taskId: t.taskId, spec: probeSpec }));
   const specLine = (await readFile(path.join(t.repo.dir, SPEC), 'utf8')).split('\n')[2];
   const draft = { ...oldDraft, inputSourceHash: prepared.source.hash, probeSetHash: probes.probeSetHash };
-  for (const q of draft.questions) for (const s of q.sources ?? []) {
+  for (const q of draft.steps) for (const s of q.sources ?? []) {
     delete s.sha256;
     s.quote = specLine;
   }
@@ -49,26 +49,28 @@ async function returnedThenAgain(choice, change) {
   return { ...t, returned, prepared, submitted, paths, sourceHash: prepared.source.hash };
 }
 
-test('a sent-back question citing the spec needs a spec choice; the choice and the cited lines are signed and passed on', async () => {
+test('a reverted step citing the spec needs a spec choice; the choice and the cited lines are signed and passed on', async () => {
   const t = await judgedTask();
   const view = /** @type {any} */ (await judgeView({ home: t.home, taskId: t.taskId }));
   assert.deepEqual(view.specs, [SPEC]);
   assert.equal(view.specAfterMergeDefault, 'delete');
-  assert.deepEqual(view.questions.map((/** @type {any} */ q) => [q.id, q.citesSpec]), [['q1', false], ['q2', false], ['q3', true], ['q4', false]]);
+  assert.deepEqual(view.steps.map((/** @type {any} */ q) => [q.id, q.citesSpec]), [['s1', true], ['s2', false]]);
 
-  const missing = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: REVERT_Q3 }).catch((e) => e.message);
-  assert.match(missing, /q3: spec을 인용한 질문을 되돌리거나 분리할 때는 spec 처리\(spec-wrong, defer, snapshot\)를 골라야 함/);
-  const misplaced = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: { ...REVERT_Q3, q3: { verdict: 'as-expected', spec: 'defer' } } }).catch((e) => e.message);
-  assert.match(misplaced, /q3: spec 처리는 spec을 인용한 질문을 되돌리거나 분리할 때만 고름/);
+  const missing = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: REVERT_S1 }).catch((e) => e.message);
+  assert.match(missing, /s1: spec을 인용한 단계를 되돌릴 때는 spec 처리\(spec-wrong, defer, snapshot\)를 골라야 함/);
+  const misplaced = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: { s1: { verdict: 'understood', spec: 'defer' } } }).catch((e) => e.message);
+  assert.match(misplaced, /s1: spec 처리는 spec을 인용한 단계를 되돌릴 때만 고름/);
+  const onQuestion = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: { s1: { verdict: 'question', reason: '왜?', spec: 'defer' } } }).catch((e) => e.message);
+  assert.match(onQuestion, /s1: spec 처리는 spec을 인용한 단계를 되돌릴 때만 고름/);
 
-  const returned = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: { q3: { ...REVERT_Q3.q3, spec: 'spec-wrong' } } });
+  const returned = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: { s1: { ...REVERT_S1.s1, spec: 'spec-wrong' } } });
   assert.equal(returned.outcome, 'returned');
   assert.equal(returned.specAfterMerge, undefined);
-  const q3 = returned.items.find((/** @type {any} */ i) => i.id === 'q3');
-  assert.equal(q3.spec.choice, 'spec-wrong');
-  assert.deepEqual(q3.spec.parts.map((/** @type {any} */ p) => [p.ref, p.lines, p.block]), [[SPEC, [3, 3], '할인 경계를 100개로 바꾼다.']]);
+  const s1 = returned.items.find((/** @type {any} */ i) => i.id === 's1');
+  assert.equal(s1.spec.choice, 'spec-wrong');
+  assert.deepEqual(s1.spec.parts.map((/** @type {any} */ p) => [p.ref, p.lines, p.block]), [[SPEC, [3, 3], '할인 경계를 100개로 바꾼다.']]);
   const event = (await readEvents(taskPaths(t.home, t.taskId).events)).filter((e) => e.type === 'returned').at(-1);
-  assert.deepEqual(/** @type {any} */ (event).items, [{ id: 'q3', verdict: 'revert', reason: '경계는 10개로 둔다', spec: 'spec-wrong' }]);
+  assert.deepEqual(/** @type {any} */ (event).items, [{ id: 's1', kind: 'step', title: STEPS[0].title, verdict: 'revert', reason: '경계는 10개로 둔다', spec: 'spec-wrong' }]);
 
   await t.repo.write('src/cart.mjs', 'export const total = ({ qty, unit }) => (qty >= 10 ? qty * unit * 0.9 : qty * unit);\n');
   const prepared = /** @type {any} */ (await prepareHandoff({ cwd: t.repo.dir, home: t.home, specs: [SPEC] }));
@@ -80,7 +82,7 @@ test("'spec이 틀렸다' with the cited line left as it was: the next handoff i
     await t.repo.write('src/cart.mjs', 'export const total = ({ qty, unit }) => qty * unit;\n');
   });
   assert.equal(r.submitted.code, 'E_VERIFY');
-  assert.match(r.submitted.message, new RegExp(`spec ${SPEC}:3-3: 판정 ${r.returned.id}에서 q3을\\(를\\) 되돌리며 'spec이 틀렸다'를 골랐는데 인용한 줄이 그대로임`));
+  assert.match(r.submitted.message, new RegExp(`spec ${SPEC}:3-3: 판정 ${r.returned.id}에서 s1을\\(를\\) 되돌리며 'spec이 틀렸다'를 골랐는데 인용한 줄이 그대로임`));
 });
 
 test("'미룬다' with text added to the cited line itself: the line counts as changed", async () => {
@@ -145,8 +147,8 @@ test('lifetime: keep needs an owner; a returned judgment takes no lifetime; the 
   const t = await judgedTask();
   const noOwner = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, lifetime: { action: 'keep' } }).catch((e) => e.message);
   assert.match(noOwner, /spec을 유지하려면 소유자\(owner\)를 적어야 함/);
-  const onReturn = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: { q1: { verdict: 'revert', reason: '틀림' } }, lifetime: { action: 'delete' } }).catch((e) => e.message);
-  assert.match(onReturn, /spec 수명은 모든 질문을 수용할 때만 고름/);
+  const onReturn = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: { s2: { verdict: 'revert', reason: '틀림' } }, lifetime: { action: 'delete' } }).catch((e) => e.message);
+  assert.match(onReturn, /spec 수명은 모든 단계를 이해했을 때만 고름/);
   const kept = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, lifetime: { action: 'keep', owner: '결제팀' } });
   assert.deepEqual(kept.specAfterMerge, { action: 'keep', specs: [SPEC], owner: '결제팀' });
   const applied = /** @type {any} */ (await applyApproval({ home: t.home, taskId: t.taskId }));

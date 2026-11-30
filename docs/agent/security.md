@@ -6,14 +6,14 @@ The development agent has shell and file write access. Heirloom therefore does n
 
 - The dashboard signs each judgment with a per-user ed25519 key.
 - The signature covers:
-  - the judged source state, head commit, material hashes, draft digest and probe run hash,
-  - per question: the prediction or answer, what was revealed, the hashes of the probe outputs it rests on, the verdict, the reason, spec choices and records kept,
-  - the behavior descriptions as edited, the spec lifetime and the confirmed discussions,
-  - the prediction and judgment times and the approver (key fingerprint and git user).
+  - the judged source state, head commit, material hashes, draft digest and probe run hash (when the draft cites probes),
+  - per explanation step and per unexplained change: a fingerprint of what was shown (the step's words and the code at its locations), the verdict, the note and spec choices,
+  - the decision records kept or removed, the spec lifetime and the confirmed discussions,
+  - the judgment time and the approver (key fingerprint and git user).
 - The signature is verified before records are written, the PR paragraph is built or the commit status is posted. In these cases the handoff is treated as not judged, and nothing is written:
   - the signature is missing or wrong,
   - the draft changed after the judgment.
-- Predictions are saved before anything is revealed, and the server does not send observed values until then.
+- The code excerpts the person reads are cut by Heirloom from the files and the diff when the draft is submitted, never copied from the draft, and the judgment is refused if the source changed since.
 - The private key is kept in the first available of:
   1. the macOS keychain,
   2. Linux `secret-tool` (when a D-Bus session is available),
@@ -24,7 +24,7 @@ The development agent has shell and file write access. Heirloom therefore does n
 
 - Binds to `127.0.0.1` only. Other computers cannot connect.
 - Rejects requests whose `Host` or `Origin` is not the dashboard address. It sends no CORS headers and rejects cross-site requests (`Sec-Fetch-Site: cross-site`).
-- Requests that change state (probe permit, predict, judge, discard) need a session token. The server creates the token in memory at start and never writes it to disk.
+- Requests that change state (probe permit, judge, discard) need a session token. The server creates the token in memory at start and never writes it to disk.
 - The page uses a strict Content Security Policy that blocks inline scripts.
 
 ## Probe runs
@@ -43,9 +43,9 @@ A probe run executes the commands of the agent's probes file, the test command a
 A program running as the same OS user, such as the development agent itself, can bypass this:
 
 - **Reading the key file.** When the private key is kept in a file, a program running as the same user can read it and forge approvals. A keychain reduces this risk but does not remove it.
-- **Judging through the dashboard.** A program running as the same user can load the dashboard page, take the session token, and call the prediction, judgment and probe permit API.
+- **Judging through the dashboard.** A program running as the same user can load the dashboard page, take the session token, and call the judgment and probe permit API.
 - **Running commands directly.** The probe permit governs what Heirloom runs. The agent can still run commands itself with whatever permissions its host gives it.
-- **Reading outputs before predicting.** Probe outputs are on disk under `~/.heirloom/tasks/<taskId>/probes/` from the moment they run. Hiding them in the dashboard keeps a human honest, not a program.
+- **Writing a misleading explanation.** Heirloom checks that every location exists and shows the real code, but not that the agent's sentences are true. Unexplained changes are listed so that nothing changes silently; reading the code next to each step is still the person's job.
 
 These limits concern deliberate bypasses. For detection, Heirloom keeps:
 

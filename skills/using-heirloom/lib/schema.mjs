@@ -282,6 +282,8 @@ export const decisionSchema = object({
   source: arrayOf(
     tagged('kind', {
       'fork-answer': object({ kind: oneOf('fork-answer'), approval: approvalId, question: str({ pattern: /^[a-z][a-z0-9-]{0,31}$/ }) }),
+      // A choice the agent proposed in the handoff and the person kept (since 0.6).
+      proposal: object({ kind: oneOf('proposal'), approval: approvalId, proposal: str({ pattern: /^[a-z][a-z0-9-]{0,31}$/ }) }),
       discussion: object({ kind: oneOf('discussion'), approval: approvalId, url: nonEmpty, quote: nonEmpty, author: nullable(nonEmpty) }),
     }),
     { min: 1 },
@@ -295,9 +297,12 @@ export const decisionSchema = object({
 
 const fileStatus = oneOf('A', 'M', 'D');
 
-/** `input.recheck` after a judgment: the probes run again and unchanged outputs keep their verdict. */
-const probeRecheckSchema = object({
-  kind: oneOf('probes'),
+/**
+ * `input.recheck` after an accepted judgment: what changed since. Explanation steps whose code
+ * did not change keep their verdict. `probes` is the kind written before 0.6.
+ */
+const recheckSchema = object({
+  kind: oneOf('explanation', 'probes'),
   basedOn: approvalId,
   mergeBaseChanged: bool,
   changes: arrayOf(object({ path: nonEmpty, reason: oneOf('edited', 'base_updated', 'added', 'removed') })),
@@ -329,53 +334,113 @@ export const inputSchema = object({
 }, {
   optional: {
     // Recheck after a judgment.
-    recheck: probeRecheckSchema,
+    recheck: recheckSchema,
   },
 });
 
-// ---------------------------------------------------------------- draft v2
+// ---------------------------------------------------------------- draft v3
 
-/** Probe and question ids: lower case, digits and hyphens. */
+/** Ids of steps, flow nodes, states, probes and proposals: lower case, digits and hyphens. */
 export const SHORT_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const shortId = str({ pattern: SHORT_ID });
-/** A spec line range or a conversation message the question rests on. */
-const questionSources = arrayOf(draftSource);
+const oneLine = str({ nonEmpty: true, check: (s) => (/[\r\n]/.test(s.trim()) ? '한 줄로 쓴다' : null) });
+
+/** Sentences of one explanation step at most, and characters of one sentence at most. */
+export const STEP_SENTENCES_MAX = 3;
+export const SENTENCE_CHARS_MAX = 160;
+
+/** @type {Validator} */
+const num = (v, at, errors) => {
+  if (typeof v !== 'number' || !Number.isFinite(v)) errors.push(`${at}: 숫자여야 함`);
+};
+
+/** @type {Validator} */
+const cellValue = (v, at, errors) => {
+  if (typeof v !== 'boolean' && (typeof v !== 'string' || !v.trim())) errors.push(`${at}: true/false 또는 비어 있지 않은 문자열이어야 함`);
+};
 
 /**
- * The draft of the agent since 0.4: what the change does, backed by probe runs, and the
- * questions the human answers before seeing the observed results.
+ * A place in the handed-off code: a line range of a file at head, optionally naming the symbol
+ * found there. A deleted file is named without lines.
  */
-export const draftV2Schema = object(
+export const codeLoc = object({ file: codePath }, { optional: { lines: lineRange, symbol: nonEmpty } });
+
+/** A probe output that backs a claim: the claim's values must appear in the probe's run. */
+const evidence = object({ probe: shortId, text: oneLine });
+
+const beforeAfter = { before: nonEmpty, after: nonEmpty };
+const segments = arrayOf(object({ to: num, label: nonEmpty }), { min: 1 });
+
+/** The before and after of the change, in the form that shows it best. */
+export const compareSchema = tagged('type', {
+  table: object({ type: oneOf('table'), rows: arrayOf(object({ situation: nonEmpty, ...beforeAfter }), { min: 1 }) }, { optional: { evidence } }),
+  numberline: object(
+    { type: oneOf('numberline'), min: num, max: num, before: segments, after: segments },
+    { optional: { unit: nonEmpty, marks: arrayOf(object({ at: num, label: nonEmpty })), highlight: object({ label: nonEmpty, ...beforeAfter }), evidence } },
+  ),
+  matrix: object(
+    { type: oneOf('matrix'), cols: arrayOf(nonEmpty, { min: 1 }), rows: arrayOf(object({ label: nonEmpty, cells: arrayOf(arrayOf(cellValue, { min: 2, max: 2 }), { min: 1 }) }), { min: 1 }) },
+    { optional: { evidence } },
+  ),
+  states: object(
+    {
+      type: oneOf('states'),
+      states: arrayOf(object({ id: shortId, label: nonEmpty }, { optional: { end: bool } }), { min: 2 }),
+      transitions: arrayOf(object({ from: shortId, to: shortId, change: oneOf('same', 'added', 'removed') }), { min: 1 }),
+    },
+    { optional: { evidence } },
+  ),
+  cases: object({ type: oneOf('cases'), cases: arrayOf(object({ title: nonEmpty, ...beforeAfter }), { min: 1 }) }, { optional: { evidence } }),
+  record: object({ type: oneOf('record'), fields: arrayOf(object({ name: nonEmpty, before: nullable(text), after: nullable(text) }), { min: 1 }) }, { optional: { evidence } }),
+  ranking: object({ type: oneOf('ranking'), before: arrayOf(nonEmpty, { min: 1 }), after: arrayOf(nonEmpty, { min: 1 }) }, { optional: { evidence } }),
+  timeline: object({ type: oneOf('timeline'), before: arrayOf(nonEmpty, { min: 1 }), after: arrayOf(nonEmpty, { min: 1 }) }, { optional: { evidence } }),
+  text: object({ type: oneOf('text'), ...beforeAfter }, { optional: { evidence } }),
+});
+
+/** A function on the code path, in call order. */
+const flowNode = object({ id: shortId, label: nonEmpty, file: codePath, lines: lineRange, explain: nonEmpty }, { optional: { symbol: nonEmpty } });
+
+/** A module and what it is responsible for; `delta` says how that responsibility changed. */
+const lane = object(
+  { name: nonEmpty, role: nonEmpty, files: arrayOf(codePath, { min: 1 }) },
+  { optional: { delta: arrayOf(object({ after: nonEmpty }, { optional: { before: nonEmpty, subject: nonEmpty } }), { min: 1 }) } },
+);
+
+const sentence = str({ nonEmpty: true, check: (s) => (s.length > SENTENCE_CHARS_MAX ? `한 문장은 ${SENTENCE_CHARS_MAX}자 이하로 쓴다 (${s.length}자)` : null) });
+
+/** One step of the explanation the person reads and judges. */
+const step = object(
+  { id: shortId, title: oneLine, body: arrayOf(sentence, { min: 1, max: STEP_SENTENCES_MAX }), locs: arrayOf(codeLoc, { min: 1 }) },
+  // `reply`: the agent's answer to the question the person asked about this step last round.
+  { optional: { evidence, sources: arrayOf(draftSource), reply: nonEmpty } },
+);
+
+/**
+ * The draft of the agent since 0.6: an explanation of the code path the change touches, in
+ * steps that point at real lines, with the before and after, the call flow and the modules'
+ * responsibilities. Probe runs are optional evidence.
+ */
+export const draftV3Schema = object(
   {
-    schemaVersion: oneOf(2),
+    schemaVersion: oneOf(3),
     taskId,
     inputSourceHash: stateHash,
-    probeSetHash: stateHash,
-    behaviorDiffs: arrayOf(object({ text: nonEmpty, probes: arrayOf(shortId, { min: 1 }), codePaths: arrayOf(codePath) })),
-    questions: arrayOf(
-      tagged('kind', {
-        predict: object(
-          { id: shortId, kind: oneOf('predict'), probe: shortId, prompt: nonEmpty, answerType: oneOf('choice'), choices: arrayOf(nonEmpty, { min: 4, max: 4 }) },
-          { optional: { sources: questionSources } },
-        ),
-        'test-lock': object(
-          { id: shortId, kind: oneOf('test-lock'), test: nonEmpty, plain: nonEmpty, prompt: nonEmpty },
-          { optional: { sources: questionSources } },
-        ),
-        intent: object({ id: shortId, kind: oneOf('intent'), probe: shortId, sources: arrayOf(draftSource, { min: 1 }), prompt: nonEmpty }),
-        fork: object(
-          { id: shortId, kind: oneOf('fork'), probes: arrayOf(shortId, { min: 1 }), codePaths: arrayOf(codePath, { min: 1 }), prompt: nonEmpty, whyOpen: nonEmpty },
-          // `decision`: what to keep if the person keeps the answer in the repository;
-          // `retires`: a decision record this question asks whether it still holds.
-          { optional: { sources: questionSources, decision: decisionProposal, retires: decisionId } },
-        ),
-      }),
-    ),
-    inferences: arrayOf(object({ text: nonEmpty, reason: nonEmpty })),
-    notes: text,
+    summary: oneLine,
+    compare: compareSchema,
+    flow: arrayOf(flowNode, { min: 1 }),
+    lanes: object({ modules: arrayOf(lane, { min: 1 }), notes: arrayOf(nonEmpty) }),
+    steps: arrayOf(step, { min: 1 }),
   },
   {
     optional: {
+      // The last probe run, required when any evidence cites a probe.
+      probeSetHash: stateHash,
+      // Choices later work on this code must keep, for the person to keep in the repository.
+      decisions: arrayOf(
+        object({ id: shortId, choice: nonEmpty, question: nonEmpty, scope: arrayOf(codePath, { min: 1 }), anchors: draftAnchors }, { optional: { replaces: decisionId, sources: arrayOf(draftSource) } }),
+      ),
+      // Decision records that may no longer hold, for the person to remove.
+      retires: arrayOf(object({ id: decisionId, reason: nonEmpty })),
       // Decisions settled in a PR or issue discussion, for the person to confirm.
       // `fetched` is filled by the check: who wrote the comment and a hash of its text.
       discussions: arrayOf(
@@ -384,26 +449,23 @@ export const draftV2Schema = object(
           { optional: { replaces: decisionId, fetched: object({ author: nullable(nonEmpty), bodySha256: sha256 }) } },
         ),
       ),
-      // What this work did, in one plain line: the title the person sees in the dashboard.
-      summary: str({ nonEmpty: true, check: (s) => (/[\r\n]/.test(s.trim()) ? '한 줄로 쓴다' : null) }),
-      // What a test whose result changed in the probe run asserts, in plain words.
-      testNotes: arrayOf(object({ test: nonEmpty, plain: nonEmpty })),
+      inferences: arrayOf(object({ text: nonEmpty, reason: nonEmpty })),
+      notes: text,
     },
   },
 );
 
 // ---------------------------------------------------------------- judgment
 
-/** What the person concluded about one question. */
-export const VERDICTS = /** @type {const} */ (['as-expected', 'my-misunderstanding', 'answered', 'revert', 'split']);
-/** Verdicts that accept the behavior; the others send the work back. */
-export const ACCEPTING = new Set(['as-expected', 'my-misunderstanding', 'answered']);
-
-const probeHash = object({ base: sha256, head: sha256 });
+/** What the person concluded about one explanation step or one unexplained change. */
+export const STEP_VERDICTS = /** @type {const} */ (['understood', 'question', 'revert']);
+export const UNEXPLAINED_VERDICTS = /** @type {const} */ (['checked', 'ask']);
+/** Verdicts that accept; a question or an ask sends the explanation back, a revert the work. */
+export const ACCEPTING = new Set(['understood', 'checked']);
 
 /**
- * What the spec becomes when a question citing it is sent back, with the cited
- * parts as they were, so the next handoff can tell whether they changed.
+ * What the spec becomes when a step citing it is reverted, with the cited parts as they were,
+ * so the next handoff can tell whether they changed.
  */
 const specChoice = object({
   choice: oneOf('spec-wrong', 'defer', 'snapshot'),
@@ -413,44 +475,49 @@ const specChoice = object({
   ),
 });
 
-/** The spec's lifetime once every question is accepted. */
+/** The spec's lifetime once everything is understood. */
 const specAfterMerge = object(
   { action: oneOf('delete', 'archive', 'keep'), specs: arrayOf(nonEmpty, { min: 1 }) },
   { optional: { owner: nonEmpty }, check: (o) => (o.action === 'keep') === (typeof o.owner === 'string') ? [] : ['owner는 keep일 때만, 그리고 반드시 쓴다'] },
 );
 
 /**
- * The signed judgment of a schema 2 draft, kept where approvals are kept. One item per
- * question: the person's prediction or answer, what was revealed and the verdict.
+ * The signed judgment of a schema 3 draft, kept where approvals are kept. One item per
+ * explanation step and per unexplained change, each with a fingerprint of what it showed
+ * (the step and the code at its locations) so a later round can keep the verdict.
  */
 export const judgmentSchema = object({
-  schemaVersion: oneOf(2),
+  schemaVersion: oneOf(3),
   id: approvalId,
   taskId,
   kind: oneOf('judgment'),
-  target: object({ sourceHash: stateHash, headSha: nullable(str({ pattern: PATTERNS.commit })), draftSha256: sha256, probeSetHash: stateHash, materials: recordOf(nullable(sha256)) }),
-  behaviorDiffs: object({ initial: arrayOf(nonEmpty), final: arrayOf(nonEmpty) }),
+  target: object({ sourceHash: stateHash, headSha: nullable(str({ pattern: PATTERNS.commit })), draftSha256: sha256, probeSetHash: nullable(stateHash), materials: recordOf(nullable(sha256)) }),
   items: arrayOf(
-    object(
-      {
-        id: str({ pattern: SHORT_ID }),
-        kind: oneOf('predict', 'test-lock', 'intent', 'fork'),
-        prompt: nonEmpty,
-        answer: nullable(text),
-        correct: nullable(bool),
-        revealed: object({}, { extra: true }),
-        probeHashes: recordOf(probeHash),
-        verdict: oneOf(...VERDICTS),
-      },
-      { optional: { reason: nonEmpty, carried: bool, spec: specChoice, keep: object({ action: oneOf('record', 'retire'), id: decisionId }) } },
-    ),
+    tagged('kind', {
+      step: object(
+        { id: shortId, kind: oneOf('step'), title: nonEmpty, fingerprint: sha256, verdict: oneOf(...STEP_VERDICTS) },
+        { optional: { reason: nonEmpty, carried: bool, spec: specChoice } },
+      ),
+      unexplained: object(
+        { id: str({ pattern: /^u-[0-9a-f]{10}$/ }), kind: oneOf('unexplained'), title: nonEmpty, fingerprint: sha256, verdict: oneOf(...UNEXPLAINED_VERDICTS) },
+        { optional: { reason: nonEmpty, carried: bool, loc: codeLoc } },
+      ),
+    }),
   ),
-  outcome: oneOf('accepted', 'returned'),
-  predictedAt: timestamp,
+  outcome: oneOf('accepted', 'asked', 'returned'),
   judgedAt: timestamp,
   approver: object({ fingerprint: nonEmpty, gitUser: nullable(nonEmpty) }),
   signature: nonEmpty,
-}, { optional: { basedOn: approvalId, specAfterMerge, discussions: arrayOf(object({ id: str({ pattern: SHORT_ID }), confirmed: bool }, { optional: { recordId: decisionId } })) } });
+}, {
+  optional: {
+    basedOn: approvalId,
+    specAfterMerge,
+    decisions: arrayOf(object({ id: shortId, keep: bool }, { optional: { recordId: decisionId } })),
+    retires: arrayOf(object({ id: decisionId, confirmed: bool })),
+    discussions: arrayOf(object({ id: shortId, confirmed: bool }, { optional: { recordId: decisionId } })),
+  },
+});
+
 
 // ---------------------------------------------------------------- events (5.6)
 

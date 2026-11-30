@@ -1,4 +1,4 @@
-// A node project with a prepared handoff, a probe run and a submitted schema 2 draft
+// A node project with a prepared handoff, a probe run and a submitted schema 3 draft
 // (state awaiting_approval): the discount threshold moves from 10 to 100.
 
 import { writeFile } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 import { runProbes } from '../../skills/using-heirloom/lib/probe.mjs';
 import { submitDraft } from '../../skills/using-heirloom/lib/submit.mjs';
-import { judgeTask, recordPredictions } from '../../skills/using-heirloom/dashboard/judge.mjs';
+import { judgeTask, judgeView } from '../../skills/using-heirloom/dashboard/judge.mjs';
 import { draftDigest } from '../../skills/using-heirloom/lib/canonical.mjs';
 import { readJson } from '../../skills/using-heirloom/lib/fsx.mjs';
 
@@ -57,50 +57,91 @@ export const PROBE_SPEC = {
   tests: { command: ['node', '--test', '--test-reporter=tap'], parser: 'node-tap' },
 };
 
+/** Explanation steps of the fixture's draft. */
+export const STEPS = [
+  {
+    id: 's1',
+    title: '할인 경계가 10개에서 100개로 바뀜',
+    body: ['total()의 비교 기준이 10에서 100으로 바뀌었습니다.', '12개를 사면 이제 할인 없이 정가를 냅니다.'],
+    locs: [{ file: 'src/cart.mjs', lines: [3, 3], symbol: 'qty' }],
+    evidence: { probe: 'p1', text: '12개 구매 결제액 108 → 120' },
+    sources: [{ ref: SPEC, lines: [3, 3], quote: '할인 경계를 100개로 바꾼다.' }],
+  },
+  { id: 's2', title: '합계 계산은 그대로', body: ['수량과 단가를 곱하는 부분은 바뀌지 않았습니다.'], locs: [{ file: 'src/cart.mjs', lines: [1, 2], symbol: 'total' }] },
+];
+
 /**
- * Run the fixture's probes for a prepared task, write the fixture's draft and submit it.
- * @param {{ home: string, taskId: string, sourceHash: string, editDraft?: (draft: any) => void }} options
+ * The fixture's schema 3 draft.
+ * @param {{ taskId: string, sourceHash: string, probeSetHash: string | null }} o
+ * @returns {any}
  */
-export async function handIn({ home, taskId, sourceHash, editDraft = () => {} }) {
-  const probes = /** @type {any} */ (await runProbes({ home, taskId, spec: PROBE_SPEC }));
-  const draft = {
-    schemaVersion: 2,
+export function fixtureDraft({ taskId, sourceHash, probeSetHash }) {
+  return {
+    schemaVersion: 3,
     taskId,
     inputSourceHash: sourceHash,
-    probeSetHash: probes.probeSetHash,
-    behaviorDiffs: [{ text: '12개 구매 결제액이 108에서 120이 된다', probes: ['p1'], codePaths: ['src/cart.mjs'] }],
-    questions: [
-      { id: 'q1', kind: 'predict', probe: 'p1', prompt: '단가 10원으로 12개를 사면 결제액은?', answerType: 'choice', choices: ['108', '96', '120', '132'] },
-      { id: 'q2', kind: 'test-lock', test: 'bulk discount for 12', plain: '12개 구매에 대량 할인이 붙는지 본다', prompt: '이 테스트는 이번 변경의 동작을 막나요?' },
-      { id: 'q3', kind: 'intent', probe: 'p1', sources: [{ ref: SPEC, lines: [3, 3], quote: '할인 경계를 100개로 바꾼다.' }], prompt: 'spec의 의도와 같나요?' },
-      { id: 'q4', kind: 'fork', probes: ['p1'], codePaths: ['src/cart.mjs'], prompt: '경계를 100으로 할까요, 50으로 할까요?', whyOpen: '경계를 정한 이유가 코드와 커밋에 없다' },
-    ],
+    ...(probeSetHash ? { probeSetHash } : {}),
+    summary: '대량 할인 경계를 10개에서 100개로 올림',
+    compare: {
+      type: 'numberline',
+      min: 0,
+      max: 200,
+      unit: '개',
+      before: [{ to: 10, label: '정가' }, { to: 200, label: '10% 할인' }],
+      after: [{ to: 100, label: '정가' }, { to: 200, label: '10% 할인' }],
+      highlight: { label: '12개 구매', before: '108원', after: '120원' },
+    },
+    flow: [{ id: 'total', label: '결제액 계산', file: 'src/cart.mjs', symbol: 'total', lines: [1, 4], explain: '수량이 경계 이상이면 10% 할인합니다.' }],
+    lanes: { modules: [{ name: '장바구니', role: '결제액 계산', files: ['src/cart.mjs'], delta: [{ before: '10개 이상 할인', after: '100개 이상 할인' }] }], notes: ['책임 이동 없음'] },
+    steps: structuredClone(STEPS).map((s) => (probeSetHash ? s : (delete s.evidence, s))),
     inferences: [{ text: '다른 통화에서도 같다', reason: '통화별 탐침이 없다' }],
     notes: '',
   };
-  editDraft(draft);
-  await writeFile(taskPaths(home, taskId).draft, JSON.stringify(draft));
-  await submitDraft({ home, taskId });
-  return { probeSetHash: probes.probeSetHash };
 }
 
 /**
- * Predict and judge the fixture's questions as the dashboard would, every verdict accepting
- * unless `verdicts` says otherwise. `lifetime` is the spec lifetime sent with the judgment.
- * Predictions already saved for the draft are kept, so a refused judgment can be sent again.
- * @param {{ home: string, taskId: string, sourceHash: string, verdicts?: Record<string, { verdict: string, reason?: string, answer?: string, spec?: string, keep?: string }>, lifetime?: { action: string, owner?: string } }} options
+ * Run the fixture's probes for a prepared task, write the fixture's draft and submit it.
+ * `probes: false` hands in without probes (and without the evidence that cites them).
+ * @param {{ home: string, taskId: string, sourceHash: string, editDraft?: (draft: any) => void, probes?: boolean }} options
  */
-export async function judge({ home, taskId, sourceHash, verdicts = {}, lifetime }) {
+export async function handIn({ home, taskId, sourceHash, editDraft = () => {}, probes = true }) {
+  const run = probes ? /** @type {any} */ (await runProbes({ home, taskId, spec: PROBE_SPEC })) : null;
+  const draft = fixtureDraft({ taskId, sourceHash, probeSetHash: run?.probeSetHash ?? null });
+  editDraft(draft);
+  await writeFile(taskPaths(home, taskId).draft, JSON.stringify(draft));
+  await submitDraft({ home, taskId });
+  return { probeSetHash: run?.probeSetHash ?? null };
+}
+
+/**
+ * Judge the fixture's explanation as the dashboard would: every step understood and every
+ * unexplained change checked unless `verdicts` says otherwise. Steps whose verdict carries over
+ * from an earlier round are not sent. `decisions` answers the draft's proposals (default: keep
+ * all), `lifetime` is the spec lifetime sent with the judgment.
+ * @param {{ home: string, taskId: string, sourceHash: string, verdicts?: Record<string, { verdict: string, reason?: string, spec?: string }>, decisions?: Record<string, boolean>, retires?: Record<string, boolean>, discussions?: Record<string, boolean>, lifetime?: { action: string, owner?: string } }} options
+ */
+export async function judge({ home, taskId, sourceHash, verdicts = {}, decisions = {}, retires = {}, discussions = {}, lifetime }) {
   const draft = /** @type {any} */ (await readJson(taskPaths(home, taskId).draft));
+  const view = /** @type {any} */ (await judgeView({ home, taskId }));
   const draftSha256 = draftDigest(draft);
-  const predicted = draft.questions.filter((/** @type {any} */ q) => q.kind === 'predict' || q.kind === 'test-lock');
-  /** @type {Record<string, string>} */
-  const answers = Object.fromEntries(predicted.map((/** @type {any} */ q) => [q.id, q.kind === 'predict' ? '108' : 'yes']));
-  await recordPredictions({ home, taskId, request: { draftSha256, answers } }).catch((/** @type {any} */ e) => {
-    if (!/이미 저장/.test(e.message)) throw e;
+  const items = [
+    ...view.steps.filter((/** @type {any} */ s) => !s.carried).map((/** @type {any} */ s) => ({ id: s.id, ...(verdicts[s.id] ?? { verdict: 'understood' }) })),
+    ...view.unexplained.filter((/** @type {any} */ u) => !u.carried).map((/** @type {any} */ u) => ({ id: u.id, ...(verdicts[u.id] ?? { verdict: 'checked' }) })),
+  ];
+  /** @param {any[] | undefined} list @param {Record<string, boolean>} answers @param {string} field */
+  const answer = (list, answers, field) => (list?.length ? { [field === 'keep' ? 'decisions' : field]: list.map((x) => ({ id: x.id, [field === 'keep' ? 'keep' : 'confirmed']: answers[x.id] ?? true })) } : {});
+  return judgeTask({
+    home,
+    taskId,
+    keystore: 'file',
+    request: {
+      draftSha256,
+      sourceHash,
+      items,
+      ...answer(draft.decisions, decisions, 'keep'),
+      ...(draft.retires?.length ? { retires: draft.retires.map((/** @type {any} */ r) => ({ id: r.id, confirmed: retires[r.id] ?? true })) } : {}),
+      ...(draft.discussions?.length ? { discussions: draft.discussions.map((/** @type {any} */ d) => ({ id: d.id, confirmed: discussions[d.id] ?? true })) } : {}),
+      ...(lifetime ? { specAfterMerge: lifetime } : {}),
+    },
   });
-  /** @type {Record<string, any>} */
-  const defaults = { predict: { verdict: 'my-misunderstanding' }, 'test-lock': { verdict: 'as-expected' }, intent: { verdict: 'as-expected' }, fork: { verdict: 'answered', answer: '100으로 한다' } };
-  const items = draft.questions.map((/** @type {any} */ q) => ({ id: q.id, ...(verdicts[q.id] ?? defaults[q.kind]) }));
-  return judgeTask({ home, taskId, keystore: 'file', request: { draftSha256, sourceHash, items, ...(lifetime ? { specAfterMerge: lifetime } : {}) } });
 }
