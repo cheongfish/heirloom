@@ -742,17 +742,17 @@ const AFTER_MERGE_HELP = {
   keep: '그 자리에 둡니다. 외부 API 계약처럼 코드 밖 약속이 있을 때 씁니다. 소유자가 PR 본문에 남습니다.',
 };
 
-/** @typedef {'compare' | 'flow' | 'lanes' | 'steps' | 'extra' | 'decision' | 'info'} ExplainTab */
+/** @typedef {'compare' | 'steps' | 'decision' | 'info'} ExplainTab */
 
 /** The explanation screen's sections, in reading order (prev/next walk them). @type {[ExplainTab, string][]} */
 const EXPLAIN_TABS = [
-  ['compare', '변경 전후'],
-  ['flow', '코드 흐름'],
-  ['lanes', '책임 흐름'],
+  ['compare', '달라진 동작'],
   ['steps', '설명 단계'],
-  ['extra', '설명되지 않은 변경'],
   ['decision', '결정 기록'],
 ];
+
+/** Sections that became part of another tab, for links made before they were merged. @type {Record<string, ExplainTab>} */
+const MERGED_TABS = { flow: 'compare', lanes: 'compare', extra: 'steps' };
 
 /** Verdicts per item kind as the server takes them, with their label and pill tone. @type {Record<'step' | 'unexplained', [string, string, string][]>} */
 const VERDICT_OPTIONS = {
@@ -769,8 +769,10 @@ const NEEDS_TEXT = new Set(['question', 'revert']);
  * @typedef {object} JudgeForm
  * @property {any} task
  * @property {ExplainTab} tab
+ * @property {'before' | 'after'} side the code shown in 달라진 동작: before or after the change
  * @property {string | null} node selected flow node
- * @property {number} step step shown
+ * @property {string | null} row selected row of the behavior view
+ * @property {number} step item shown in 설명 단계: a step, then the unexplained changes
  * @property {Map<string, string>} verdicts
  * @property {Map<string, string>} reasons
  * @property {Map<string, string>} specChoices what the spec becomes, per reverted step citing it
@@ -780,7 +782,7 @@ const NEEDS_TEXT = new Set(['question', 'revert']);
  * @property {string} afterMerge the spec's lifetime when everything is accepted
  * @property {string} owner who owns a kept spec
  * @property {Set<string>} openProbes evidence opened on the screen
- * @property {{ nav: HTMLElement, panel: HTMLElement, scroller: HTMLElement, progress: HTMLElement, footText: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, stepnav: HTMLElement | null }} el
+ * @property {{ nav: HTMLElement, panel: HTMLElement, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, stepnav: HTMLElement | null }} el
  * @property {boolean} dirty
  * @property {boolean} busy
  */
@@ -895,15 +897,134 @@ function evidenceBlock(f, ev, key) {
   return details;
 }
 
-// ---------------------------------------------- 변경 전후
+// ---------------------------------------------- 달라진 동작
+
+/** @typedef {'before' | 'after'} Side */
+
+/** Header of the column that shows one side. @type {Record<Side, string>} */
+const SIDE_LABEL = { before: '수정 전', after: '수정 후' };
 
 const SEG_TONES = ['informative', 'positive', 'warning', 'critical', 'neutral'];
 
 /** @param {number} v @param {string | undefined} unit */
 const numText = (v, unit) => `${v.toLocaleString('ko-KR')}${unit ?? ''}`;
 
-/** @param {any} c */
-function compareNumberline(c) {
+/**
+ * The part of `before` and `after` that differs: the common head and tail are kept, the middle
+ * is marked. `words` compares whole words (values people read), otherwise characters (code).
+ * @param {string} before
+ * @param {string} after
+ * @param {Side} side which string to show
+ * @param {boolean} [words]
+ * @returns {Child[]}
+ */
+function diffMarked(before, after, side, words = true) {
+  const split = (/** @type {string} */ s) => (words ? s.split(/(\s+)/) : [...s]);
+  const b = split(before);
+  const a = split(after);
+  let head = 0;
+  while (head < b.length && head < a.length && b[head] === a[head]) head += 1;
+  let tail = 0;
+  while (tail < b.length - head && tail < a.length - head && b[b.length - 1 - tail] === a[a.length - 1 - tail]) tail += 1;
+  const shown = side === 'after' ? a : b;
+  const mid = shown.slice(head, shown.length - tail).join('');
+  return [shown.slice(0, head).join(''), mid ? h('mark', { class: `hl-x-mk hl-x-mk--${side}` }, mid) : null, shown.slice(shown.length - tail).join('')];
+}
+
+/**
+ * One side of a value that may have changed. Before the change, a changed value is marked as
+ * one that will change; after it, the old value is struck through next to the new one.
+ * @param {string | null} before
+ * @param {string | null} after
+ * @param {Side} side
+ */
+function sideValue(before, after, side) {
+  /** @param {string | null} v */
+  const plain = (v) => (v === null ? h('span', { class: 'hl-muted' }, '없음') : v);
+  if (before === after) return plain(side === 'after' ? after : before);
+  if (before === null || after === null) return side === 'after' ? [before === null ? null : h('s', { class: 'hl-x-was' }, before), plain(after)] : plain(before);
+  return side === 'after' ? [h('s', { class: 'hl-x-was' }, before), diffMarked(before, after, 'after')] : diffMarked(before, after, 'before');
+}
+
+/** The note beside a changed row. @param {Side} side */
+const changeNote = (side) => h('span', { class: `hl-x-note hl-x-note--${side}` }, side === 'after' ? '바뀜' : '수정 후 달라짐');
+
+/**
+ * Select the flow node a row of the view names; rows without one fall back to the view's node.
+ * @param {JudgeForm} f
+ * @param {any} c
+ * @param {string} key
+ * @param {string | undefined} node
+ */
+function selectRow(f, c, key, node) {
+  f.row = key;
+  const id = node ?? c.node;
+  if (id && f.task.judge.flow.some((/** @type {any} */ n) => n.id === id)) f.node = id;
+  redraw(f);
+}
+
+/**
+ * Rows of a table showing one side: a label, the value and a note when it changed. Each row
+ * selects the flow node behind it.
+ * @param {JudgeForm} f
+ * @param {any} c
+ * @param {string} labelHead
+ * @param {{ label: string, before: string | null, after: string | null, node?: string }[]} rows
+ */
+function sideTable(f, c, labelHead, rows) {
+  const side = f.side;
+  return h(
+    'table',
+    { class: 'hl-x-table hl-x-rows' },
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, labelHead), h('th', { scope: 'col' }, SIDE_LABEL[side]), h('td', {}))),
+    h(
+      'tbody',
+      {},
+      rows.map((r, i) => {
+        const changed = r.before !== r.after;
+        const key = `row:${i}`;
+        return h(
+          'tr',
+          { class: f.row === key ? 'hl-x-row--sel' : undefined, 'data-key': key, onclick: () => selectRow(f, c, key, r.node) },
+          h('th', { scope: 'row' }, r.label),
+          h('td', { class: changed ? `hl-x-val hl-x-val--${side}` : 'hl-x-val' }, sideValue(r.before, r.after, side)),
+          h('td', { class: 'hl-x-note-cell' }, changed ? changeNote(side) : null),
+        );
+      }),
+    ),
+  );
+}
+
+/** @param {JudgeForm} f @param {any} c */
+const compareTable = (f, c) => sideTable(f, c, '상황', c.rows.map((/** @type {any} */ r) => ({ label: r.situation, before: r.before, after: r.after, node: r.node })));
+
+/** @param {JudgeForm} f @param {any} c */
+const compareRecord = (f, c) => sideTable(f, c, '항목', c.fields.map((/** @type {any} */ x) => ({ label: x.name, before: x.before, after: x.after, node: x.node })));
+
+/** @param {JudgeForm} f @param {any} c */
+const compareCases = (f, c) =>
+  h(
+    'div',
+    { class: 'hl-x-cases' },
+    c.cases.map((/** @type {any} */ x, /** @type {number} */ i) => {
+      const changed = x.before !== x.after;
+      const key = `row:${i}`;
+      return h(
+        'div',
+        { class: `hl-x-case${changed ? ` hl-x-case--${f.side}` : ''}${f.row === key ? ' hl-x-row--sel' : ''}`, 'data-key': key, onclick: () => selectRow(f, c, key, x.node) },
+        h('div', { class: 'hl-x-case-head' }, h('strong', {}, x.title), changed ? changeNote(f.side) : null),
+        h('div', { class: 'hl-x-case-value' }, sideValue(x.before, x.after, f.side)),
+      );
+    }),
+  );
+
+/** @param {JudgeForm} f @param {any} c */
+const compareText = (f, c) =>
+  h('div', { class: `hl-x-case${c.before !== c.after ? ` hl-x-case--${f.side}` : ''}` }, h('div', { class: 'hl-x-case-value' }, sideValue(c.before, c.after, f.side)));
+
+/** One side of a number line, with the boundaries that move marked. @param {JudgeForm} f @param {any} c */
+function compareNumberline(f, c) {
+  const side = f.side;
   const span = c.max - c.min || 1;
   /** @param {number} v */
   const at = (v) => ((Math.min(Math.max(v, c.min), c.max) - c.min) / span) * 100;
@@ -911,24 +1032,23 @@ function compareNumberline(c) {
   /** @param {string} label */
   const tone = (label) => SEG_TONES[labels.indexOf(label) % SEG_TONES.length];
   const marks = c.marks ?? [];
-  /** @param {{ to: number, label: string }[]} segs */
-  const bar = (segs) => {
-    let from = c.min;
-    return h(
-      'div',
-      { class: 'hl-x-bar' },
-      segs.map((s) => {
-        const w = Math.max(at(s.to) - at(from), 0);
-        from = s.to;
-        return h('div', { class: 'hl-x-seg', 'data-tone': tone(s.label), style: `width:${w}%`, title: s.label }, w >= 12 ? s.label : null);
-      }),
-      marks.map((/** @type {any} */ m) => h('span', { class: 'hl-x-mark', style: `left:${at(m.at)}%`, 'aria-hidden': 'true' })),
-    );
-  };
   const ends = (/** @type {any[]} */ segs) => new Set(segs.map((s) => s.to).filter((v) => v < c.max && v > c.min));
-  const before = ends(c.before);
-  const after = ends(c.after);
-  const moved = new Set([...before, ...after].filter((v) => before.has(v) !== after.has(v)));
+  const mine = ends(c[side]);
+  const other = ends(c[side === 'after' ? 'before' : 'after']);
+  // Boundaries only this side has: where the range moves from (before) or to (after).
+  const moved = new Set([...mine].filter((v) => !other.has(v)));
+  let from = c.min;
+  const bar = h(
+    'div',
+    { class: 'hl-x-bar' },
+    c[side].map((/** @type {any} */ s) => {
+      const w = Math.max(at(s.to) - at(from), 0);
+      from = s.to;
+      return h('div', { class: 'hl-x-seg', 'data-tone': tone(s.label), style: `width:${w}%`, title: s.label }, w >= 12 ? s.label : null);
+    }),
+    [...moved].map((v) => h('span', { class: `hl-x-edge-mark hl-x-edge-mark--${side}`, style: `left:${at(v)}%`, 'aria-hidden': 'true' })),
+    marks.map((/** @type {any} */ m) => h('span', { class: 'hl-x-mark', style: `left:${at(m.at)}%`, 'aria-hidden': 'true' })),
+  );
   // Ticks by importance; one too close to a placed tick is left out.
   /** @type {{ v: number, label: string, strong: boolean }[]} */
   const wanted = [
@@ -936,69 +1056,71 @@ function compareNumberline(c) {
     ...marks.map((/** @type {any} */ m) => ({ v: m.at, label: `${m.label} ${numText(m.at, c.unit)}`, strong: true })),
     { v: c.min, label: numText(c.min, c.unit), strong: false },
     { v: c.max, label: numText(c.max, c.unit), strong: false },
-    ...[...before, ...after].filter((v) => !moved.has(v)).map((v) => ({ v, label: numText(v, c.unit), strong: false })),
+    ...[...mine].filter((v) => !moved.has(v)).map((v) => ({ v, label: numText(v, c.unit), strong: false })),
   ];
   /** @type {{ v: number, label: string, strong: boolean }[]} */
   const ticks = [];
-  for (const t of wanted) if (!ticks.some((p) => p.v === t.v || Math.abs(at(p.v) - at(t.v)) < 4)) ticks.push(t);
+  for (const t of wanted) if (!ticks.some((p) => p.v === t.v || Math.abs(at(p.v) - at(t.v)) < 8)) ticks.push(t);
   const axis = h(
     'div',
     { class: 'hl-x-axis' },
     ticks.map((t) =>
-      h('span', { class: `hl-x-tick${t.strong ? ' hl-x-tick--strong' : ''}`, style: t.v <= c.min ? 'left:0' : t.v >= c.max ? 'right:0' : `left:${at(t.v)}%;transform:translateX(-50%)` }, t.label),
+      h('span', { class: `hl-x-tick${t.strong ? ` hl-x-tick--strong hl-x-tick--${side}` : ''}`, style: t.v <= c.min ? 'left:0' : t.v >= c.max ? 'right:0' : `left:${at(t.v)}%;transform:translateX(-50%)` }, t.label),
     ),
   );
+  const hl = c.highlight;
   return h(
     'div',
     { class: 'hl-stack' },
-    h(
-      'div',
-      { class: 'hl-x-bars' },
-      h('div', { class: 'hl-x-bar-row' }, h('span', { class: 'hl-x-bar-label' }, '변경 전'), bar(c.before)),
-      h('div', { class: 'hl-x-bar-row' }, h('span', { class: 'hl-x-bar-label hl-x-strong' }, '변경 후'), bar(c.after)),
-      h('div', { class: 'hl-x-bar-row' }, h('span', { class: 'hl-x-bar-label' }), axis),
-    ),
+    h('div', { class: 'hl-x-bars' }, h('div', { class: 'hl-x-bar-row' }, bar), h('div', { class: 'hl-x-bar-row' }, axis)),
     h('div', { class: 'hl-x-legend' }, labels.map((l) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: 'hl-x-swatch', 'data-tone': tone(l) }), l))),
-    c.highlight ? h('div', { class: 'hl-x-callout' }, h('b', {}, c.highlight.label), h('span', {}, c.highlight.before), arrow(), h('b', { class: 'hl-x-after' }, c.highlight.after)) : null,
+    hl ? h('div', { class: `hl-x-callout hl-x-callout--${side}` }, h('b', {}, hl.label), h('span', {}, sideValue(hl.before, hl.after, side))) : null,
   );
 }
 
 /** @param {boolean | string} v */
 const cellText = (v) => (v === true ? h('span', { class: 'hl-x-yes' }, '✓ 허용') : v === false ? h('span', { class: 'hl-x-no' }, '✗ 불가') : h('span', {}, v));
 
-/** @param {any} c */
-function compareMatrix(c) {
+/** Who may do what on one side; cells that change are marked. @param {JudgeForm} f @param {any} c */
+function compareMatrix(f, c) {
+  const side = f.side;
   let changed = 0;
-  const rows = c.rows.map((/** @type {any} */ r) =>
-    h(
+  const rows = c.rows.map((/** @type {any} */ r, /** @type {number} */ i) => {
+    const key = `row:${i}`;
+    return h(
       'tr',
-      {},
+      { class: f.row === key ? 'hl-x-row--sel' : undefined, 'data-key': key, onclick: () => selectRow(f, c, key, r.node) },
       h('th', { scope: 'row' }, r.label),
       r.cells.map((/** @type {[boolean | string, boolean | string]} */ [b, a]) => {
         if (b === a) return h('td', {}, cellText(a));
         changed += 1;
-        return h('td', { class: 'hl-x-chg' }, h('span', { class: 'hl-x-change' }, cellText(b), arrow(), cellText(a)));
+        return h('td', { class: `hl-x-cell--${side}` }, side === 'after' ? [h('s', { class: 'hl-x-was' }, cellText(b)), cellText(a)] : cellText(b));
       }),
-    ),
-  );
+    );
+  });
   return h(
     'div',
     { class: 'hl-stack' },
     h('div', { class: 'hl-x-scroll' }, h('table', { class: 'hl-x-matrix' }, h('thead', {}, h('tr', {}, h('td', {}), c.cols.map((/** @type {string} */ col) => h('th', { scope: 'col' }, col)))), h('tbody', {}, rows))),
-    h('div', { class: 'hl-x-legend' }, h('span', { class: 'hl-x-legend-item' }, h('span', { class: 'hl-x-swatch', 'data-tone': 'chg' }), `바뀐 칸 ${changed}개`)),
+    h('div', { class: 'hl-x-legend' }, h('span', { class: 'hl-x-legend-item' }, h('span', { class: 'hl-x-swatch', 'data-tone': side === 'after' ? 'new' : 'chg' }), side === 'after' ? `바뀐 칸 ${changed}개` : `수정 후 달라지는 칸 ${changed}개`)),
   );
 }
 
-/** @type {Record<string, string>} */
-const TRANSITION_LABEL = { same: '기존 전이', added: '새로 생긴 전이', removed: '사라진 전이' };
+/** Transitions one side has, and how each is marked there. @type {Record<Side, Record<string, string>>} */
+const TRANSITION_LABEL = {
+  before: { same: '그대로인 전이', removed: '수정 후 사라지는 전이' },
+  after: { same: '그대로인 전이', added: '새로 생긴 전이' },
+};
 
-/** States in a row, in the given order; adjacent forward transitions straight, others as arcs. @param {any} c */
-function compareStates(c) {
+/** States in a row, in the given order; adjacent forward transitions straight, others as arcs. @param {JudgeForm} f @param {any} c */
+function compareStates(f, c) {
+  const side = f.side;
   /** @type {any[]} */
   const states = c.states;
   const idx = new Map(states.map((s, i) => [s.id, i]));
+  const shown = side === 'after' ? ['same', 'added'] : ['same', 'removed'];
   /** @type {any[]} */
-  const ts = c.transitions.filter((/** @type {any} */ t) => idx.has(t.from) && idx.has(t.to));
+  const ts = c.transitions.filter((/** @type {any} */ t) => idx.has(t.from) && idx.has(t.to) && shown.includes(t.change));
   const W = Math.min(220, Math.max(112, ...states.map((s) => [...s.label].length * 15 + 28)));
   const H = 48;
   const GAP = 60;
@@ -1022,9 +1144,9 @@ function compareStates(c) {
   // Arc ends on the same side of a box are spread over its width.
   /** @type {Map<string, any[]>} */
   const ports = new Map();
-  /** @param {number} i @param {string} side @param {any} key */
-  const claim = (i, side, key) => {
-    const k = `${i}:${side}`;
+  /** @param {number} i @param {string} edge @param {any} key */
+  const claim = (i, edge, key) => {
+    const k = `${i}:${edge}`;
     ports.set(k, [...(ports.get(k) ?? []), key]);
   };
   for (const t of up) {
@@ -1035,9 +1157,9 @@ function compareStates(c) {
     claim(from(t), 'bottom', [t, 'from']);
     claim(to(t), 'bottom', [t, 'to']);
   }
-  /** @param {number} i @param {string} side @param {any} t @param {string} end */
-  const portX = (i, side, t, end) => {
-    const list = ports.get(`${i}:${side}`) ?? [];
+  /** @param {number} i @param {string} edge @param {any} t @param {string} end */
+  const portX = (i, edge, t, end) => {
+    const list = ports.get(`${i}:${edge}`) ?? [];
     const k = list.findIndex(([x, e]) => x === t && e === end);
     const step = Math.min(22, (W - 24) / Math.max(list.length - 1, 1));
     return left(i) + W / 2 + (k - (list.length - 1) / 2) * step;
@@ -1045,12 +1167,12 @@ function compareStates(c) {
   /** @param {any} t */
   const path = (t) => {
     if (straight(t)) return `M${left(from(t)) + W} ${y + H / 2} H${left(to(t)) - 3}`;
-    const side = to(t) > from(t) ? 'top' : 'bottom';
-    const x1 = portX(from(t), side, t, 'from');
-    const x2 = portX(to(t), side, t, 'to');
-    const y0 = side === 'top' ? y : y + H;
-    const dy = (side === 'top' ? -1 : 1) * lift(t) * 1.33;
-    const tip = side === 'top' ? -3 : 3;
+    const edge = to(t) > from(t) ? 'top' : 'bottom';
+    const x1 = portX(from(t), edge, t, 'from');
+    const x2 = portX(to(t), edge, t, 'to');
+    const y0 = edge === 'top' ? y : y + H;
+    const dy = (edge === 'top' ? -1 : 1) * lift(t) * 1.33;
+    const tip = edge === 'top' ? -3 : 3;
     return `M${x1} ${y0} C${x1} ${y0 + dy}, ${x2} ${y0 + dy}, ${x2} ${y0 + tip}`;
   };
   const kinds = [...new Set(ts.map((t) => t.change))];
@@ -1063,7 +1185,7 @@ function compareStates(c) {
       viewBox: `0 0 ${width} ${height}`,
       width,
       height,
-      'aria-label': `상태 전이도. ${ts.map((t) => `${name(t.from)} → ${name(t.to)}${t.change === 'same' ? '' : ` (${TRANSITION_LABEL[t.change]})`}`).join(', ')}`,
+      'aria-label': `${SIDE_LABEL[side]} 상태 전이도. ${ts.map((t) => `${name(t.from)} → ${name(t.to)}${t.change === 'same' ? '' : ` (${TRANSITION_LABEL[side][t.change]})`}`).join(', ')}`,
     },
     svgEl('defs', {}, ...['same', 'added', 'removed'].map((k) => svgEl('marker', { id: `hl-x-head-${k}`, orient: 'auto', markerUnits: 'userSpaceOnUse', markerWidth: 10, markerHeight: 10, refX: 8, refY: 5 }, svgEl('path', { d: 'M0 0 L10 5 L0 10 Z', class: `hl-x-head hl-x-head--${k}` })))),
     ...ts.map((t) => svgEl('path', { d: path(t), class: `hl-x-edge hl-x-edge--${t.change}`, 'marker-end': `url(#hl-x-head-${t.change})` })),
@@ -1080,94 +1202,44 @@ function compareStates(c) {
     'div',
     { class: 'hl-stack' },
     h('div', { class: 'hl-x-scroll' }, svg),
-    h('div', { class: 'hl-x-legend' }, kinds.map((k) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: `hl-x-line hl-x-line--${k}` }), TRANSITION_LABEL[k] ?? k))),
+    h('div', { class: 'hl-x-legend' }, kinds.map((k) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: `hl-x-line hl-x-line--${k}` }), TRANSITION_LABEL[side][k] ?? k))),
   );
 }
 
-/** A before and after pair in two columns. @param {Child} before @param {Child} after @param {boolean} [changed] */
-const pair = (before, after, changed = true) =>
-  h(
-    'div',
-    { class: 'hl-x-pair' },
-    h('div', { class: 'hl-x-side' }, h('span', { class: 'hl-x-side-label' }, '변경 전'), h('div', {}, before)),
-    h('div', { class: `hl-x-side${changed ? ' hl-x-side--after' : ''}` }, h('span', { class: 'hl-x-side-label' }, '변경 후'), h('div', {}, after)),
-  );
-
-/** @param {any} c */
-function compareTable(c) {
-  return h(
-    'div',
-    { class: 'hl-x-scroll' },
-    h(
-      'table',
-      { class: 'hl-x-table' },
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '상황'), h('th', { scope: 'col' }, '변경 전'), h('th', { scope: 'col' }, '변경 후'))),
-      h(
-        'tbody',
-        {},
-        c.rows.map((/** @type {any} */ r) => h('tr', {}, h('th', { scope: 'row' }, r.situation), h('td', {}, r.before), h('td', { class: r.before !== r.after ? 'hl-x-chg' : undefined }, r.after))),
-      ),
-    ),
-  );
-}
-
-/** @param {any} c */
-function compareRecord(c) {
-  /** @param {string | null} v */
-  const value = (v) => (v === null ? h('span', { class: 'hl-muted' }, '없음') : v);
-  return h(
-    'div',
-    { class: 'hl-x-scroll' },
-    h(
-      'table',
-      { class: 'hl-x-table' },
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '항목'), h('th', { scope: 'col' }, '변경 전'), h('th', { scope: 'col' }, '변경 후'))),
-      h('tbody', {}, c.fields.map((/** @type {any} */ x) => h('tr', {}, h('th', { scope: 'row' }, x.name), h('td', {}, value(x.before)), h('td', { class: x.before !== x.after ? 'hl-x-chg' : undefined }, value(x.after))))),
-    ),
-  );
-}
-
-/** Two ordered lists; each item after the change says how far it moved. @param {any} c */
-function compareRanking(c) {
+/** One ordered list; before the change items that drop out are marked, after it how far each moved. @param {JudgeForm} f @param {any} c */
+function compareRanking(f, c) {
   /** @type {string[]} */
   const before = c.before;
   /** @type {string[]} */
   const after = c.after;
+  if (f.side === 'before') {
+    return h('ol', { class: 'hl-x-rank' }, before.map((item, i) => h('li', {}, item, after.includes(item) ? (after.indexOf(item) === i ? null : chip('순위 바뀜', 'chg')) : chip('수정 후 빠짐', 'chg'))));
+  }
   /** @param {string} item @param {number} i */
   const move = (item, i) => {
     const was = before.indexOf(item);
-    if (was < 0) return chip('새로', 'ok');
-    if (was === i) return chip('그대로', 'gray');
-    return was > i ? chip(`▲ ${was - i}`, 'chg') : chip(`▼ ${i - was}`, 'chg');
+    if (was < 0) return chip('새로', 'new');
+    if (was === i) return null;
+    return chip(was > i ? `▲ ${was - i}` : `▼ ${i - was}`, 'new');
   };
-  return pair(
-    h('ol', { class: 'hl-x-rank' }, before.map((item) => h('li', { class: after.includes(item) ? undefined : 'hl-x-gone' }, item, after.includes(item) ? null : chip('빠짐', 'bad')))),
-    h('ol', { class: 'hl-x-rank' }, after.map((item, i) => h('li', {}, item, move(item, i)))),
-  );
+  return h('ol', { class: 'hl-x-rank' }, after.map((item, i) => h('li', {}, item, move(item, i))));
 }
 
-/** Two sequences; steps only one of them has are marked. @param {any} c */
-function compareTimeline(c) {
-  /** @param {string[]} list @param {string[]} other @param {'gone' | 'new'} mark */
-  const row = (list, other, mark) =>
-    h('div', { class: 'hl-x-seq' }, list.map((item, i) => [i ? chevron() : null, h('span', { class: `hl-x-seq-item${other.includes(item) ? '' : ` hl-x-seq-item--${mark}`}` }, item)]));
+/** One sequence; steps the other side lacks are marked. @param {JudgeForm} f @param {any} c */
+function compareTimeline(f, c) {
+  const side = f.side;
+  /** @type {string[]} */
+  const list = c[side];
+  /** @type {string[]} */
+  const other = c[side === 'after' ? 'before' : 'after'];
   return h(
     'div',
-    { class: 'hl-x-bars' },
-    h('div', { class: 'hl-x-bar-row' }, h('span', { class: 'hl-x-bar-label' }, '변경 전'), row(c.before, c.after, 'gone')),
-    h('div', { class: 'hl-x-bar-row' }, h('span', { class: 'hl-x-bar-label hl-x-strong' }, '변경 후'), row(c.after, c.before, 'new')),
+    { class: 'hl-x-seq' },
+    list.map((item, i) => [i ? chevron() : null, h('span', { class: `hl-x-seq-item${other.includes(item) ? '' : ` hl-x-seq-item--${side}`}` }, item)]),
   );
 }
 
-/** @param {any} c */
-const compareCases = (c) =>
-  h(
-    'div',
-    { class: 'hl-x-cases' },
-    c.cases.map((/** @type {any} */ x) => h('div', { class: 'hl-x-case' }, h('strong', {}, x.title), pair(x.before, x.after, x.before !== x.after))),
-  );
-
-/** @type {Record<string, (c: any) => HTMLElement>} */
+/** @type {Record<string, (f: JudgeForm, c: any) => Child>} */
 const COMPARE = {
   table: compareTable,
   numberline: compareNumberline,
@@ -1177,67 +1249,98 @@ const COMPARE = {
   record: compareRecord,
   ranking: compareRanking,
   timeline: compareTimeline,
-  text: (c) => pair(c.before, c.after),
+  text: compareText,
 };
 
-/** @param {JudgeForm} f */
-function panelCompare(f) {
-  const j = f.task.judge;
-  const c = j.compare;
-  const draw = COMPARE[c?.type];
-  return [
-    h('h2', { class: 'hl-x-h2' }, '변경 전후'),
-    draw ? draw(c) : callout('warning', `알 수 없는 형식: ${c?.type}`),
-    evidenceBlock(f, c?.evidence, 'compare'),
-    j.inferences.length
-      ? h(
-          'div',
-          { class: 'hl-stack-tight' },
-          h('h3', { class: 'hl-x-h3' }, '실행으로 확인하지 못한 것'),
-          h('ul', { class: 'hl-x-list' }, j.inferences.map((/** @type {any} */ x) => h('li', {}, x.text, h('span', { class: 'hl-muted' }, ` · ${x.reason}`)))),
-        )
-      : null,
-    j.notes ? h('div', { class: 'hl-stack-tight' }, h('h3', { class: 'hl-x-h3' }, '에이전트 메모'), h('p', { class: 'hl-x-prose' }, j.notes)) : null,
-  ];
+/**
+ * The flow node's code on one side: before the change the context and deleted lines with their
+ * merge-base numbers, after it the context and added lines with their head numbers. A changed
+ * line is marked inside, against the line it replaced.
+ * @param {{ kind: string, text: string, n?: number, o?: number }[]} code
+ * @param {Side} side
+ */
+function sideCode(code, side) {
+  const mine = side === 'after' ? 'add' : 'del';
+  // A run of deleted lines followed by added lines pairs them up in order.
+  /** @type {Map<number, string>} */
+  const partner = new Map();
+  for (let i = 0; i < code.length; ) {
+    if (code[i].kind === 'ctx') {
+      i += 1;
+      continue;
+    }
+    const dels = [];
+    const adds = [];
+    while (i < code.length && code[i].kind === 'del') dels.push(i++);
+    while (i < code.length && code[i].kind === 'add') adds.push(i++);
+    for (let k = 0; k < Math.min(dels.length, adds.length); k += 1) {
+      partner.set(dels[k], code[adds[k]].text);
+      partner.set(adds[k], code[dels[k]].text);
+    }
+  }
+  const lines = code.map((l, i) => ({ ...l, i })).filter((l) => l.kind === 'ctx' || l.kind === mine);
+  if (!lines.length) return h('div', { class: 'hl-x-code-body' }, h('div', { class: 'hl-x-ln hl-muted' }, side === 'before' ? '(수정 전에는 없던 코드)' : '(수정 후에는 없는 코드)'));
+  return h(
+    'div',
+    { class: 'hl-x-code-body' },
+    lines.map((l) => {
+      const other = partner.get(l.i);
+      const text = l.kind === 'ctx' || other === undefined ? l.text : side === 'after' ? diffMarked(other, l.text, 'after', false) : diffMarked(l.text, other, 'before', false);
+      const n = side === 'after' ? l.n : l.o;
+      return h('div', { class: `hl-x-ln${l.kind === 'ctx' ? '' : ` hl-x-ln--${side}`}` }, h('span', { class: 'hl-x-ln-n', 'aria-hidden': 'true' }, n ?? ''), h('span', {}, text));
+    }),
+  );
 }
 
-// ---------------------------------------------- 코드 흐름, 책임 흐름
-
-/** @param {JudgeForm} f */
-function panelFlow(f) {
+/**
+ * The modules in order, each holding its flow nodes; nodes no module holds come last. A module
+ * whose responsibility changed shows how.
+ * @param {JudgeForm} f
+ */
+function moduleStrip(f) {
+  const j = f.task.judge;
   /** @type {any[]} */
-  const nodes = f.task.judge.flow;
-  const sel = nodes.find((n) => n.id === f.node) ?? nodes[0];
-  return [
-    h('h2', { class: 'hl-x-h2' }, '코드 흐름'),
+  const flow = j.flow;
+  /** @type {any[]} */
+  const modules = j.lanes.modules;
+  const side = f.side;
+  /** @param {any} n */
+  const nodeButton = (n) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: `hl-x-node${n.changed ? ` hl-x-node--changed hl-x-node--${side}` : ''}`,
+        'aria-pressed': String(n.id === f.node),
+        'data-key': `node:${n.id}`,
+        onclick: () => {
+          f.node = n.id;
+          f.row = null;
+          redraw(f);
+        },
+      },
+      h('b', {}, n.label),
+      n.symbol ? h('span', { class: 'hl-x-fn' }, n.symbol) : null,
+      n.changed ? h('span', { class: 'hl-x-tag' }, '바뀜') : null,
+    );
+  const groups = modules.map((/** @type {any} */ m, /** @type {number} */ i) => ({ m, nodes: flow.filter((n) => n.module === i) }));
+  const loose = flow.filter((n) => !(n.module >= 0 && n.module < modules.length));
+  /** @type {Child[]} */
+  const parts = groups.map(({ m, nodes }) =>
     h(
       'div',
-      { class: 'hl-x-flow' },
-      nodes.map((n, i) =>
-        h(
-          'div',
-          { class: 'hl-x-flow-item' },
-          h(
-            'button',
-            { type: 'button', class: `hl-x-node${n.changed ? ' hl-x-node--changed' : ''}`, 'aria-pressed': String(n === sel), 'data-key': `node:${n.id}`, onclick: () => { f.node = n.id; redraw(f); } },
-            h('b', {}, n.label),
-            n.symbol ? h('span', { class: 'hl-x-fn' }, n.symbol) : null,
-            h('span', { class: 'hl-x-file' }, n.file),
-            n.changed ? h('span', { class: 'hl-x-tag' }, '바뀜') : null,
-          ),
-          i < nodes.length - 1 ? chevron() : null,
-        ),
-      ),
+      { class: `hl-x-lane${m.changed || m.delta?.length ? ` hl-x-lane--changed hl-x-lane--${side}` : ''}` },
+      h('div', { class: 'hl-x-lane-head' }, h('b', {}, m.name), h('span', { class: 'hl-muted' }, m.role), (m.delta ?? []).map(deltaLine)),
+      nodes.length ? h('div', { class: 'hl-x-lane-nodes' }, nodes.map(nodeButton)) : null,
     ),
-    sel
-      ? codeBox(
-          h('div', { class: 'hl-x-code-head-row' }, h('span', {}, `${sel.file}:${sel.lines[0]}`), h('span', { class: 'hl-x-chips' }, chip('위치 확인됨', 'ok'), chip('diff 원문', 'ok'))),
-          sel.code,
-          h('p', { class: 'hl-x-prose' }, sel.explain),
-          true,
-        )
-      : null,
-  ];
+  );
+  if (loose.length) parts.push(h('div', { class: 'hl-x-lane hl-x-lane--loose' }, h('div', { class: 'hl-x-lane-nodes' }, loose.map(nodeButton))));
+  return h(
+    'div',
+    { class: 'hl-stack-tight' },
+    h('div', { class: 'hl-x-lanes' }, parts.map((p, i) => [i ? chevron() : null, p])),
+    j.lanes.notes.length ? h('div', { class: 'hl-x-chips' }, j.lanes.notes.map((/** @type {string} */ n) => chip(n, 'gray'))) : null,
+  );
 }
 
 /** @param {{ subject?: string, before?: string, after: string }} d */
@@ -1249,27 +1352,51 @@ const deltaLine = (d) =>
     d.before ? [h('s', { class: 'hl-muted' }, d.before), arrow(), h('b', {}, d.after)] : h('span', {}, d.after),
   );
 
+/** The 수정 전 / 수정 후 switch: the behavior and the code both follow it. @param {JudgeForm} f */
+const sideSwitch = (f) =>
+  h(
+    'div',
+    { class: 'hl-x-side-switch', role: 'group', 'aria-label': '코드 시점' },
+    /** @type {Side[]} */ (['before', 'after']).map((s) =>
+      h('button', { type: 'button', class: `hl-x-side-btn hl-x-side-btn--${s}`, 'aria-pressed': String(f.side === s), 'data-key': `side:${s}`, onclick: () => { f.side = s; redraw(f); } }, SIDE_LABEL[s]),
+    ),
+  );
+
 /** @param {JudgeForm} f */
-function panelLanes(f) {
-  const { modules, notes } = f.task.judge.lanes;
+function panelCompare(f) {
+  const j = f.task.judge;
+  const c = j.compare;
+  const draw = COMPARE[c?.type];
+  /** @type {any} */
+  const sel = j.flow.find((/** @type {any} */ n) => n.id === f.node) ?? j.flow[0];
+  const code = sel
+    ? h(
+        'div',
+        { class: 'hl-x-code' },
+        h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, '이렇게 동작한 코드'), h('span', {}, `${locText(sel)} · ${f.side === 'after' ? 'head' : '기준 커밋'}`)),
+        sideCode(sel.code, f.side),
+        h('div', { class: 'hl-x-code-foot hl-x-prose' }, sel.explain),
+      )
+    : null;
   return [
-    h('h2', { class: 'hl-x-h2' }, '책임 흐름'),
+    panelHead(f, '달라진 동작', sideSwitch(f)),
+    moduleStrip(f),
     h(
       'div',
-      { class: 'hl-x-lanes' },
-      modules.map((/** @type {any} */ m, /** @type {number} */ i) => [
-        i ? chevron() : null,
-        h(
-          'div',
-          { class: `hl-x-lane${m.changed ? ' hl-x-lane--changed' : ''}` },
-          h('small', {}, m.name),
-          h('strong', {}, m.role),
-          m.delta?.length ? h('div', { class: 'hl-x-delta' }, m.delta.map(deltaLine)) : null,
-          h('small', { class: 'hl-x-lane-files' }, m.files.join(', ')),
-        ),
-      ]),
+      { class: 'hl-x-split' },
+      h('div', { class: 'hl-x-code' }, h('div', { class: 'hl-x-code-head hl-x-code-title' }, '동작'), h('div', { class: 'hl-x-behave' }, draw ? draw(f, c) : callout('warning', `알 수 없는 형식: ${c?.type}`))),
+      code,
     ),
-    notes.length ? h('div', { class: 'hl-x-chips' }, notes.map((/** @type {string} */ n) => chip(n, 'gray'))) : null,
+    evidenceBlock(f, c?.evidence, 'compare'),
+    j.inferences.length
+      ? h(
+          'div',
+          { class: 'hl-stack-tight' },
+          h('h3', { class: 'hl-x-h3' }, '실행으로 확인하지 못한 것'),
+          h('ul', { class: 'hl-x-list' }, j.inferences.map((/** @type {any} */ x) => h('li', {}, x.text, h('span', { class: 'hl-muted' }, ` · ${x.reason}`)))),
+        )
+      : null,
+    j.notes ? h('div', { class: 'hl-stack-tight' }, h('h3', { class: 'hl-x-h3' }, '에이전트 메모'), h('p', { class: 'hl-x-prose' }, j.notes)) : null,
   ];
 }
 
@@ -1421,71 +1548,89 @@ const sourceList = (sources) =>
       )
     : null;
 
-/** The step-number buttons. @param {JudgeForm} f */
+/**
+ * The buttons that pick a step, then after a divider the changed lines no step explains.
+ * @param {JudgeForm} f
+ */
 function drawStepNav(f) {
   const nav = f.el.stepnav;
   if (!nav) return;
   /** @type {Record<string, string>} */
-  const tone = { understood: 'ok', question: 'ask', revert: 'back' };
+  const tone = { understood: 'ok', question: 'ask', revert: 'back', checked: 'ok', ask: 'ask' };
+  const items = allItems(f);
+  const steps = f.task.judge.steps.length;
+  /** @param {JudgedItem} item @param {number} i */
+  const button = (item, i) => {
+    const v = verdictOf(f, item);
+    const done = !itemMissing(f, item);
+    const step = item.kind === 'step';
+    const name = step ? `${i + 1}단계` : `설명 안 된 줄 ${i - steps + 1}`;
+    return h(
+      'button',
+      {
+        type: 'button',
+        class: `hl-x-stepbtn${step ? '' : ' hl-x-stepbtn--extra'}${v ? ` hl-x-stepbtn--${tone[v]}` : ''}`,
+        'aria-current': i === f.step ? 'step' : 'false',
+        'aria-label': `${name}${v ? ` ${VERDICT_LABEL[v]}` : ''}`,
+        'data-key': `stepnav:${i}`,
+        onclick: () => { f.step = i; redraw(f); },
+      },
+      ACCEPTING.has(v ?? '') && done ? '✓' : step ? String(i + 1) : `!${i - steps + 1}`,
+    );
+  };
   replace(
     nav,
-    f.task.judge.steps.map((/** @type {any} */ s, /** @type {number} */ i) => {
-      const item = { id: s.id, kind: /** @type {const} */ ('step'), data: s };
-      const v = verdictOf(f, item);
-      const done = !itemMissing(f, item);
-      return h(
-        'button',
-        {
-          type: 'button',
-          class: `hl-x-stepbtn${v ? ` hl-x-stepbtn--${tone[v]}` : ''}`,
-          'aria-current': i === f.step ? 'step' : 'false',
-          'aria-label': `${i + 1}단계${v ? ` ${VERDICT_LABEL[v]}` : ''}`,
-          'data-key': `stepnav:${i}`,
-          onclick: () => { f.step = i; redraw(f); },
-        },
-        v === 'understood' && done ? '✓' : String(i + 1),
-      );
-    }),
+    items.slice(0, steps).map(button),
+    items.length > steps ? [h('span', { class: 'hl-x-stepnav-sep', 'aria-hidden': 'true' }), h('span', { class: 'hl-x-stepnav-label' }, '설명 안 된 줄'), items.slice(steps).map((item, k) => button(item, steps + k))] : null,
   );
 }
 
-/** @param {JudgeForm} f */
-function panelSteps(f) {
+/** A step: the feature it is about, how that feature behaved before and after, and why. @param {JudgeForm} f @param {JudgedItem} item @param {number} i */
+function stepArticle(f, item, i) {
+  const s = item.data;
   const j = f.task.judge;
-  const i = Math.min(f.step, j.steps.length - 1);
-  const s = j.steps[i];
-  const item = { id: s.id, kind: /** @type {const} */ ('step'), data: s };
-  f.el.stepnav = h('div', { class: 'hl-x-stepnav', role: 'group', 'aria-label': '설명 단계 이동' });
-  drawStepNav(f);
-  return [
-    h('div', { class: 'hl-x-panel-head' }, h('h2', { class: 'hl-x-h2' }, '설명 단계'), f.el.stepnav),
-    h(
-      'article',
-      { class: 'hl-x-step', 'aria-label': `${i + 1}단계` },
-      h('h3', { class: 'hl-x-step-title' }, `${i + 1}. ${s.title}`),
-      stepRedesign(s, j.redesignAfter, verdictOf(f, item)),
-      lastRound(s),
-      h('ul', { class: 'hl-x-body' }, s.body.map((/** @type {string} */ t) => h('li', {}, t))),
-      h('div', { class: 'hl-x-chips' }, s.locs.map((/** @type {any} */ l) => chip(locText(l), 'mono'))),
-      evidenceBlock(f, s.evidence, `step:${s.id}`),
-      sourceList(s.sources),
-      s.code.map((/** @type {any} */ c) => codeBox(locText(c), c.code)),
-      verdictBlock(f, item),
-    ),
-  ];
+  return h(
+    'article',
+    { class: 'hl-x-step', 'aria-label': `${i + 1}단계` },
+    s.unit ? h('span', { class: 'hl-x-unit' }, s.unit) : null,
+    h('h3', { class: 'hl-x-step-title' }, `${i + 1}. ${s.title}`),
+    stepRedesign(s, j.redesignAfter, verdictOf(f, item)),
+    lastRound(s),
+    s.before || s.after
+      ? h(
+          'dl',
+          { class: 'hl-x-ba' },
+          s.before ? [h('dt', {}, '수정 전'), h('dd', {}, s.before)] : null,
+          s.after ? [h('dt', {}, '수정 후'), h('dd', { class: 'hl-x-ba-after' }, s.after)] : null,
+        )
+      : null,
+    h('ul', { class: 'hl-x-body' }, s.body.map((/** @type {string} */ t) => h('li', {}, t))),
+    h('div', { class: 'hl-x-chips' }, s.locs.map((/** @type {any} */ l) => chip(locText(l), 'mono'))),
+    evidenceBlock(f, s.evidence, `step:${s.id}`),
+    sourceList(s.sources),
+    verdictBlock(f, item),
+  );
 }
 
+/** A changed line no step explains: the code itself, to check. @param {JudgeForm} f @param {JudgedItem} item */
+const extraArticle = (f, item) =>
+  h(
+    'article',
+    { class: 'hl-x-step hl-x-extra', 'aria-label': item.data.title },
+    h('span', { class: 'hl-x-unit hl-x-unit--extra' }, '설명되지 않은 변경'),
+    codeBox(item.data.title, item.data.code),
+    lastRound(item.data),
+    verdictBlock(f, item),
+  );
+
 /** @param {JudgeForm} f */
-function panelExtra(f) {
-  /** @type {any[]} */
-  const list = f.task.judge.unexplained;
-  if (!list.length) return [h('h2', { class: 'hl-x-h2' }, '설명되지 않은 변경'), h('div', { class: 'hl-x-empty' }, chip('모든 바뀐 줄이 설명 단계에 연결됨', 'ok'))];
-  return [
-    h('h2', { class: 'hl-x-h2' }, '설명되지 않은 변경'),
-    list.map((u) =>
-      h('section', { class: 'hl-x-extra', 'aria-label': u.title }, codeBox(u.title, u.code), lastRound(u), verdictBlock(f, { id: u.id, kind: 'unexplained', data: u })),
-    ),
-  ];
+function panelSteps(f) {
+  const items = allItems(f);
+  const i = Math.min(f.step, items.length - 1);
+  const item = items[i];
+  f.el.stepnav = h('div', { class: 'hl-x-stepnav', role: 'group', 'aria-label': '설명 단계 이동' });
+  drawStepNav(f);
+  return [panelHead(f, '설명 단계', f.el.stepnav), item.kind === 'step' ? stepArticle(f, item, i) : extraArticle(f, item)];
 }
 
 // ---------------------------------------------- 결정 기록
@@ -1569,7 +1714,7 @@ function panelDecision(f) {
   }
   if (j.specs.length) parts.push(lifetimeBlock(f, accept));
   return [
-    h('div', { class: 'hl-x-panel-head' }, h('h2', { class: 'hl-x-h2' }, '결정 기록'), parts.length && !accept ? badge('warning', '질문이나 되돌림이 있어 이번에는 남기지 않음') : null),
+    panelHead(f, '결정 기록', parts.length && !accept ? badge('warning', '질문이나 되돌림이 있어 이번에는 남기지 않음') : null),
     parts.length ? parts : h('div', { class: 'hl-x-empty' }, chip('남길 결정 기록 없음', 'gray')),
   ];
 }
@@ -1621,8 +1766,18 @@ function lifetimeBlock(f, accept) {
 function panelInfo(f) {
   const task = latest ?? f.task;
   const j = f.task.judge;
+  const carried = allItems(f).filter((i) => i.data.carried).length;
   return [
-    h('h2', { class: 'hl-x-h2' }, '작업 정보'),
+    panelHead(f, '작업 정보', null),
+    h(
+      'div',
+      { class: 'hl-x-chips' },
+      chip(`바뀐 파일 ${j.files}개`),
+      chip(`설명 단계 ${j.steps.length}개`),
+      j.unexplained.length ? chip(`설명되지 않은 변경 ${j.unexplained.length}개`, 'bad') : chip('설명되지 않은 변경 없음', 'ok'),
+      carried ? chip(`이전 판정 유지 ${carried}개`, 'gray') : null,
+      j.basedOn ? chip('이전 판정 이후 다시 인계됨', 'gray', { title: j.basedOn }) : null,
+    ),
     j.basedOn && j.unlinked.length ? callout('warning', '설명에 연결되지 않은 파일', j.unlinked.join(', ')) : null,
     noticesBlock(task, { notes: false }),
     boundaryCard(task),
@@ -1631,19 +1786,23 @@ function panelInfo(f) {
 }
 
 /** @type {Record<ExplainTab, (f: JudgeForm) => Child>} */
-const PANELS = { compare: panelCompare, flow: panelFlow, lanes: panelLanes, steps: panelSteps, extra: panelExtra, decision: panelDecision, info: panelInfo };
+const PANELS = { compare: panelCompare, steps: panelSteps, decision: panelDecision, info: panelInfo };
 
 // ---------------------------------------------- screen frame
 
 /** @param {any} task @returns {JudgeForm} */
 function newJudgeForm(task) {
   const j = task.judge;
-  const hash = /** @type {ExplainTab} */ (window.location.hash.slice(1));
+  const raw = window.location.hash.slice(1);
+  const hash = /** @type {ExplainTab} */ (MERGED_TABS[raw] ?? raw);
   return {
     task,
     tab: [...EXPLAIN_TABS.map(([id]) => id), 'info'].includes(hash) ? hash : 'compare',
+    side: 'before',
     node: (j.flow.find((/** @type {any} */ n) => n.changed) ?? j.flow[0])?.id ?? null,
-    step: 0,
+    row: null,
+    // A link to the old 설명되지 않은 변경 tab opens the first unexplained change.
+    step: raw === 'extra' ? j.steps.length : 0,
     verdicts: new Map(),
     reasons: new Map(),
     specChoices: new Map(),
@@ -1657,8 +1816,6 @@ function newJudgeForm(task) {
       nav: h('nav', { class: 'hl-x-nav', 'aria-label': '인계 섹션' }),
       panel: h('section', { class: 'hl-x-panel', id: 'explain-panel' }),
       scroller: h('div', { class: 'hl-x-scroller' }),
-      progress: h('div', { class: 'hl-x-progress-fill' }),
-      footText: h('span', { class: 'hl-x-foot-text', role: 'status' }),
       prev: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'prev' })),
       next: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'next' })),
       save: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.primary, id: 'judge-submit', 'data-key': 'save' })),
@@ -1697,18 +1854,37 @@ function tabPosition(f) {
   return EXPLAIN_TABS.findIndex(([id]) => id === f.tab);
 }
 
-/** Where prev and next go: the neighbouring step inside 설명 단계, otherwise the neighbouring tab. @param {JudgeForm} f @param {1 | -1} dir */
+/** Where prev and next go: the neighbouring tab. 작업 정보 is outside the order. @param {JudgeForm} f @param {1 | -1} dir */
 function neighbour(f, dir) {
-  const steps = f.task.judge.steps.length;
-  if (f.tab === 'steps') {
-    const n = f.step + dir;
-    if (n >= 0 && n < steps) return { tab: /** @type {ExplainTab} */ ('steps'), step: n, label: `${n + 1}단계` };
-  }
-  if (f.tab === 'info') return dir < 0 ? { tab: /** @type {ExplainTab} */ ('decision'), step: f.step, label: '결정 기록' } : null;
+  if (f.tab === 'info') return null;
   const t = tabPosition(f) + dir;
   if (t < 0 || t >= EXPLAIN_TABS.length) return null;
   const [tab, label] = EXPLAIN_TABS[t];
-  return { tab, step: tab === 'steps' ? (dir > 0 ? 0 : steps - 1) : f.step, label };
+  return { tab, label };
+}
+
+/**
+ * A panel's head: the title with its control below, and on the right the buttons that move
+ * between tabs and save.
+ * @param {JudgeForm} f
+ * @param {string} title
+ * @param {Child} under
+ */
+const panelHead = (f, title, under) =>
+  h(
+    'div',
+    { class: 'hl-x-panel-head' },
+    h('div', { class: 'hl-x-panel-title' }, h('h2', { class: 'hl-x-h2' }, title), under),
+    h('div', { class: 'hl-x-actions' }, f.el.prev, f.el.next, f.el.save),
+  );
+
+/**
+ * The judgment screen is used with a pointer only: its controls take no keyboard focus. Text
+ * fields keep it, since typing needs it.
+ * @param {ParentNode} root
+ */
+function noKeyboard(root) {
+  for (const el of root.querySelectorAll('button, a[href], summary, input[type="checkbox"], [role="radio"]')) /** @type {HTMLElement} */ (el).tabIndex = -1;
 }
 
 /** @param {JudgeForm} f @param {ExplainTab} tab */
@@ -1722,28 +1898,24 @@ function goTab(f, tab) {
 
 /** Tab badges, progress, prev/next and the save button: everything that follows the form. @param {JudgeForm} f */
 function refreshChrome(f) {
-  const steps = progressOf(f, 'step');
-  const extra = progressOf(f, 'unexplained');
-  /** @param {{ done: number, total: number }} p */
-  const count = (p) => h('span', { class: `hl-x-count${p.done === p.total ? ' hl-x-count--done' : ''}` }, p.done === p.total ? '✓' : `${p.done}/${p.total}`);
+  const all = progressOf(f);
+  const count = h('span', { class: `hl-x-count${all.done === all.total ? ' hl-x-count--done' : ''}` }, all.done === all.total ? '✓' : `${all.done}/${all.total}`);
   const attention = attentionCount(latest);
+  /** @param {ExplainTab} id @param {string} label */
+  const tabButton = (id, label) =>
+    h(
+      'button',
+      { type: 'button', class: 'hl-x-tab', 'aria-current': f.tab === id ? 'page' : 'false', 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) },
+      label,
+      id === 'steps' ? count : id === 'info' && attention ? badge('warning', `확인 ${attention}`) : null,
+    );
   replace(
     f.el.nav,
-    [...EXPLAIN_TABS, /** @type {[ExplainTab, string]} */ (['info', '작업 정보'])].map(([id, label]) =>
-      h(
-        'button',
-        { type: 'button', class: `hl-x-tab${id === 'info' ? ' hl-x-tab--aside' : ''}`, 'aria-current': f.tab === id ? 'page' : 'false', 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) },
-        label,
-        id === 'steps' ? count(steps) : id === 'extra' ? count(extra) : id === 'info' && attention ? badge('warning', `확인 ${attention}`) : null,
-      ),
-    ),
+    h('h1', { class: 'hl-x-h1', title: f.task.judge.summary }, f.task.judge.summary),
+    h('div', { class: 'hl-x-tabs' }, EXPLAIN_TABS.map(([id, label]) => tabButton(id, label)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info', '작업 정보')),
   );
   drawStepNav(f);
-  const all = progressOf(f);
-  f.el.progress.style.width = `${all.total ? Math.round((all.done / all.total) * 100) : 100}%`;
   const why = judgeBlockers(f);
-  const more = why.filter((w) => !w.startsWith('판정하지 않은'));
-  f.el.footText.textContent = `${all.total}개 중 ${all.done}개 확인${more.length ? ` · ${more.join(' · ')}` : ''}`;
   const outcome = outcomeOf(f);
   const save = f.el.save;
   const label = outcome === 'returned' ? '되돌림으로 저장' : outcome === 'asked' ? '질문 보내기' : '서명하고 저장';
@@ -1759,6 +1931,8 @@ function refreshChrome(f) {
   f.el.next.textContent = next ? `${next.label} →` : '다음';
   f.el.next.disabled = !next;
   discardButton.disabled = f.busy;
+  noKeyboard(f.el.nav);
+  noKeyboard(f.el.panel);
 }
 
 /** Redraw the panel and everything around it, keeping focus on the control that had it. @param {JudgeForm} f */
@@ -1777,17 +1951,10 @@ function explainScreen(f) {
   const j = task.judge;
   const input = task.input;
   document.title = `${j.summary} · Heirloom`;
-  const carried = allItems(f).filter((i) => i.data.carried).length;
   /** @param {1 | -1} dir */
   const move = (dir) => {
     const to = neighbour(f, dir);
-    if (!to) return;
-    f.step = to.step;
-    if (to.tab !== f.tab) goTab(f, to.tab);
-    else {
-      redraw(f);
-      f.el.scroller.scrollTop = 0;
-    }
+    if (to) goTab(f, to.tab);
   };
   f.el.prev.addEventListener('click', () => move(-1));
   f.el.next.addEventListener('click', () => move(1));
@@ -1806,29 +1973,9 @@ function explainScreen(f) {
         h('span', { class: 'hl-muted hl-small hl-x-where' }, repoName(input.repo.root), ' · ', h('code', {}, input.branch ?? '(분리된 HEAD)'), ' → ', h('code', {}, input.base.ref)),
         h('span', { class: 'hl-x-head-state' }, stateBadge(task.state)),
       ),
-      h(
-        'div',
-        { class: 'hl-x-summary' },
-        h('h1', { class: 'hl-x-h1' }, j.summary),
-        h(
-          'div',
-          { class: 'hl-x-chips' },
-          chip(`바뀐 파일 ${j.files}개`),
-          chip(`설명 단계 ${j.steps.length}개`),
-          j.unexplained.length ? chip(`설명되지 않은 변경 ${j.unexplained.length}개`, 'bad') : chip('설명되지 않은 변경 없음', 'ok'),
-          carried ? chip(`이전 판정 유지 ${carried}개`, 'gray') : null,
-          j.basedOn ? chip('이전 판정 이후 다시 인계됨', 'gray', { title: j.basedOn }) : null,
-        ),
-      ),
     ),
     f.el.nav,
     f.el.scroller,
-    h(
-      'div',
-      { class: 'hl-x-foot' },
-      h('div', { class: 'hl-x-foot-status' }, h('div', { class: 'hl-x-progress', 'aria-hidden': 'true' }, f.el.progress), f.el.footText),
-      h('div', { class: 'hl-x-foot-actions' }, f.el.prev, f.el.next, f.el.save),
-    ),
   );
 }
 
@@ -1990,17 +2137,12 @@ function positionIndicator() {
 }
 window.addEventListener('resize', positionIndicator);
 
-/**
- * @param {TabId} id
- * @param {{ focus?: boolean }} [options]
- */
-function selectTab(id, { focus = false } = {}) {
+/** Tabs are picked with a pointer only; they take no keyboard focus. @param {TabId} id */
+function selectTab(id) {
   activeTab = id;
   for (const trigger of /** @type {NodeListOf<HTMLButtonElement>} */ (tabList.querySelectorAll('[role="tab"]'))) {
-    const on = trigger.dataset.tab === id;
-    trigger.setAttribute('aria-selected', String(on));
-    trigger.tabIndex = on ? 0 : -1;
-    if (on && focus) trigger.focus();
+    trigger.setAttribute('aria-selected', String(trigger.dataset.tab === id));
+    trigger.tabIndex = -1;
   }
   for (const [key, panel] of Object.entries(panels)) panel.setAttribute('aria-selected', String(key === id));
   if (window.location.hash.slice(1) !== id) window.history.replaceState(null, '', `#${id}`);
@@ -2010,15 +2152,9 @@ function selectTab(id, { focus = false } = {}) {
 /** @param {TabId[]} ids */
 function drawTabs(ids) {
   tabIds = ids;
-  const triggers = ids.map((id, i) => {
+  const triggers = ids.map((id) => {
     const trigger = h('button', { type: 'button', role: 'tab', class: TABS.trigger, id: `tab-${id}`, 'aria-controls': `panel-${id}`, 'data-tab': id }, tabLabel(id));
     trigger.addEventListener('click', () => selectTab(id));
-    trigger.addEventListener('keydown', (ev) => {
-      const next = ev.key === 'ArrowRight' ? i + 1 : ev.key === 'ArrowLeft' ? i - 1 : ev.key === 'Home' ? 0 : ev.key === 'End' ? ids.length - 1 : null;
-      if (next === null) return;
-      ev.preventDefault();
-      selectTab(ids[(next + ids.length) % ids.length], { focus: true });
-    });
     return trigger;
   });
   replace(tabList, triggers, tabIndicator);

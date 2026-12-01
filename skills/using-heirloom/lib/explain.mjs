@@ -75,14 +75,15 @@ export const stepFingerprint = (step, code) => sha256Hex(canonicalJson({ step, c
  */
 export async function buildExplanation({ root, draft, input, diffs }) {
   const head = headReader(root, diffs);
-  /** @param {{ file: string, lines?: [number, number] }} loc */
-  const codeAt = async (loc) => {
+  /** @param {{ file: string, lines?: [number, number] }} loc @param {{ base?: boolean }} [options] */
+  const codeAt = async (loc, options) => {
     const lines = (await head(loc.file)) ?? [];
-    return { file: loc.file, lines: loc.lines ?? null, code: excerpt(diffs.get(loc.file), lines, loc.lines) };
+    return { file: loc.file, lines: loc.lines ?? null, code: excerpt(diffs.get(loc.file), lines, loc.lines, options) };
   };
+  // Flow nodes are shown before and after the change, so their lines carry merge-base numbers too.
   const flow = [];
   for (const n of draft.flow) {
-    const { code } = await codeAt(n);
+    const { code } = await codeAt(n, { base: true });
     flow.push({ id: n.id, changed: touchesChange(code), code });
   }
   const steps = [];

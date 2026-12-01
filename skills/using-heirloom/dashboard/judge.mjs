@@ -7,6 +7,7 @@
 import path from 'node:path';
 
 import { draftDigest } from '../lib/canonical.mjs';
+import { globToRegExp } from '../lib/glob.mjs';
 import { verifiedApprovalRecord } from '../lib/baseline.mjs';
 import { loadProjectConfig } from '../lib/config.mjs';
 import { HeirloomError } from '../lib/errors.mjs';
@@ -132,7 +133,13 @@ export async function judgeView({ home, taskId }) {
     summary: draft.summary,
     files: input.source.files.length,
     compare: draft.compare,
-    flow: draft.flow.map((/** @type {any} */ n, /** @type {number} */ i) => ({ ...n, changed: explanation.flow[i].changed, code: explanation.flow[i].code })),
+    // `module`: the index of the first module whose files hold the node, or -1.
+    flow: draft.flow.map((/** @type {any} */ n, /** @type {number} */ i) => ({
+      ...n,
+      changed: explanation.flow[i].changed,
+      code: explanation.flow[i].code,
+      module: draft.lanes.modules.findIndex((/** @type {any} */ m) => m.files.some((/** @type {string} */ g) => g === n.file || globToRegExp(g).test(n.file))),
+    })),
     lanes: { modules: draft.lanes.modules.map((/** @type {any} */ m, /** @type {number} */ i) => ({ ...m, changed: explanation.lanes[i].changed })), notes: draft.lanes.notes },
     steps: draft.steps.map((/** @type {any} */ s, /** @type {number} */ i) => ({
       ...s,
