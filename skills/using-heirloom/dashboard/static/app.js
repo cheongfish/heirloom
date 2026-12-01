@@ -747,8 +747,8 @@ const AFTER_MERGE_HELP = {
 
 /** The explanation screen's sections, in reading order (prev/next walk them). @type {[ExplainTab, string][]} */
 const EXPLAIN_TABS = [
-  ['compare', '달라진 동작'],
-  ['steps', '설명 단계'],
+  ['compare', '수정 전·후'],
+  ['steps', '이해 점검'],
   ['decision', '결정 기록'],
 ];
 
@@ -770,10 +770,10 @@ const NEEDS_TEXT = new Set(['question', 'revert']);
  * @typedef {object} JudgeForm
  * @property {any} task
  * @property {ExplainTab} tab
- * @property {'before' | 'after'} side the code shown in 달라진 동작: before or after the change
+ * @property {'before' | 'after'} side the code shown in 수정 전·후: before or after the change
  * @property {string | null} node selected flow node
  * @property {string | null} row selected row of the behavior view
- * @property {number} step item shown in 설명 단계: a step, then the unexplained changes
+ * @property {number} step item shown in 이해 점검: a step, then the unexplained changes
  * @property {Map<string, string>} verdicts
  * @property {Map<string, string>} reasons
  * @property {Map<string, string>} specChoices what the spec becomes, per reverted step citing it
@@ -898,7 +898,7 @@ function evidenceBlock(f, ev, key) {
   return details;
 }
 
-// ---------------------------------------------- 달라진 동작
+// ---------------------------------------------- 수정 전·후
 
 /** @typedef {'before' | 'after'} Side */
 
@@ -1380,7 +1380,7 @@ function panelCompare(f) {
       )
     : null;
   return [
-    panelHead(f, '달라진 동작', sideSwitch(f)),
+    panelHead(f, '수정 전·후', sideSwitch(f)),
     moduleStrip(f),
     h(
       'div',
@@ -1401,7 +1401,7 @@ function panelCompare(f) {
   ];
 }
 
-// ---------------------------------------------- 설명 단계, 설명되지 않은 변경
+// ---------------------------------------------- 이해 점검, 설명되지 않은 변경
 
 /**
  * @typedef {object} JudgedItem
@@ -1631,7 +1631,7 @@ function panelSteps(f) {
   const item = items[i];
   f.el.stepnav = h('div', { class: 'hl-x-stepnav', role: 'group', 'aria-label': '설명 단계 이동' });
   drawStepNav(f);
-  return [panelHead(f, '설명 단계', f.el.stepnav), item.kind === 'step' ? stepArticle(f, item, i) : extraArticle(f, item)];
+  return [panelHead(f, '이해 점검', f.el.stepnav), item.kind === 'step' ? stepArticle(f, item, i) : extraArticle(f, item)];
 }
 
 // ---------------------------------------------- 결정 기록
