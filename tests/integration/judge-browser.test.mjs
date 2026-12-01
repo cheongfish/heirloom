@@ -79,15 +79,15 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), '대량 할인 경계를 10개에서 100개로 올림');
   assert.deepEqual(
     (await page.locator('.hl-x-nav button').allInnerTexts()).map((/** @type {string} */ s) => s.replace(/\s+/g, ' ').trim()),
-    ['달라진 동작', '설명 단계 0/2', '결정 기록', '작업 정보'],
+    ['수정 전·후', '이해 점검 0/2', '결정 기록', '작업 정보'],
   );
-  assert.equal(await tab(page, '달라진 동작').getAttribute('aria-current'), 'page');
+  assert.equal(await tab(page, '수정 전·후').getAttribute('aria-current'), 'page');
 
   // Every section renders, the page never scrolls, and no test file path shows anywhere.
   /** @type {Record<string, RegExp>} */
   const expected = {
-    '달라진 동작': /수정 전\s*수정 후[\s\S]*장바구니\s*결제액 계산\s*10개 이상 할인\s*100개 이상 할인[\s\S]*결제액 계산[\s\S]*바뀜[\s\S]*책임 이동 없음[\s\S]*10개[\s\S]*12개 구매\s*108원[\s\S]*src\/cart\.mjs:1-4 · 기준 커밋[\s\S]*return qty >= 10 \?[\s\S]*수량이 경계 이상이면 10% 할인합니다\.[\s\S]*다른 통화에서도 같다/,
-    '설명 단계': /1\. 할인 경계가 10개에서 100개로 바뀜/,
+    '수정 전·후': /수정 전\s*수정 후[\s\S]*장바구니\s*결제액 계산\s*10개 이상 할인\s*100개 이상 할인[\s\S]*결제액 계산[\s\S]*바뀜[\s\S]*책임 이동 없음[\s\S]*10개[\s\S]*12개 구매\s*108원[\s\S]*src\/cart\.mjs:1-4 · 기준 커밋[\s\S]*return qty >= 10 \?[\s\S]*수량이 경계 이상이면 10% 할인합니다\.[\s\S]*다른 통화에서도 같다/,
+    '이해 점검': /1\. 할인 경계가 10개에서 100개로 바뀜/,
     '결정 기록': /100개 이상만 할인\s*할인은 몇 개부터인가\?\s*total\s*지키는 테스트 1개\s*저장소에 계속 유지[\s\S]*머지할 때 spec 처리/,
     '작업 정보': /바뀐 파일 2개[\s\S]*설명되지 않은 변경 없음[\s\S]*작업 경계[\s\S]*작업 폐기/,
   };
@@ -101,7 +101,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   }
 
   // 수정 후 shows the new behavior and the new code, the old value struck through beside it.
-  await tab(page, '달라진 동작').click();
+  await tab(page, '수정 전·후').click();
   assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /결제액 계산/, 'the changed node is selected first');
   assert.doesNotMatch(await page.locator('.hl-x-code-body').innerText(), /return qty >= 100/, 'before the change the new line is not there');
   await page.getByRole('button', { name: '수정 후', exact: true }).click();
@@ -112,14 +112,14 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await page.locator('.hl-x-callout s').innerText(), '108원', 'the old value is struck through');
   assert.equal(await page.locator('.hl-x-code-body mark').innerText(), '0', 'inside the changed line only what changed is marked');
 
-  // Prev and next only move between tabs; inside 설명 단계 the step buttons pick a step.
+  // Prev and next only move between tabs; inside 이해 점검 the step buttons pick a step.
   const prev = prevButton(page);
   const next = nextButton(page);
   assert.equal(await prev.isDisabled(), true);
-  assert.equal(await next.innerText(), '설명 단계 →');
+  assert.equal(await next.innerText(), '이해 점검 →');
   await next.click();
   assert.equal(await page.locator('.hl-x-step h3').innerText(), '1. 할인 경계가 10개에서 100개로 바뀜');
-  assert.equal(await prevButton(page).innerText(), '← 달라진 동작');
+  assert.equal(await prevButton(page).innerText(), '← 수정 전·후');
   assert.equal(await nextButton(page).innerText(), '결정 기록 →');
   const stepText = await page.locator('.hl-x-step').innerText();
   assert.match(stepText, /src\/cart\.mjs:3/);
@@ -156,7 +156,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   await page.getByRole('button', { name: /^1단계/ }).click();
   await page.getByLabel('에이전트에게 물어볼 내용', { exact: true }).fill('12개는 왜 정가인가?');
   assert.equal(await save(page).isDisabled(), false);
-  assert.equal(await tab(page, '설명 단계').innerText().then((/** @type {string} */ s) => s.replace(/\s+/g, ' ').trim()), '설명 단계 ✓');
+  assert.equal(await tab(page, '이해 점검').innerText().then((/** @type {string} */ s) => s.replace(/\s+/g, ' ').trim()), '이해 점검 ✓');
 
   // A revert outweighs a question; this step cites the spec, so the spec choice is required.
   await pill(page, '되돌림').click();
@@ -172,7 +172,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await page.getByText('질문이나 되돌림이 있어 이번에는 남기지 않음').isVisible(), true);
 
   // Everything understood: sign, keeping the decision and choosing the spec lifetime.
-  await tab(page, '설명 단계').click();
+  await tab(page, '이해 점검').click();
   await page.getByRole('button', { name: /^1단계/ }).click();
   await pill(page, '이해함').click();
   assert.equal(await save(page).innerText(), '서명하고 저장');
@@ -215,8 +215,8 @@ test('browser: an unexplained change can be asked about; questions go back witho
     },
   });
   await page.locator('.hl-x-nav').waitFor();
-  assert.match(await tab(page, '설명 단계').innerText(), /0\/3/);
-  await tab(page, '설명 단계').click();
+  assert.match(await tab(page, '이해 점검').innerText(), /0\/3/);
+  await tab(page, '이해 점검').click();
   // The changed lines no step explains follow the steps, after a divider.
   assert.match(await page.locator('.hl-x-stepnav').innerText(), /1\s*2\s*설명 안 된 줄\s*!1/);
   await page.getByRole('button', { name: '설명 안 된 줄 1', exact: true }).click();
@@ -226,12 +226,12 @@ test('browser: an unexplained change can be asked about; questions go back witho
   assert.equal(await save(page).innerText(), '질문 보내기');
   // The question about an unexplained change is optional.
   await page.getByLabel('에이전트에게 물어볼 내용 (선택)').fill('이 줄은 왜 바뀌었나?');
-  assert.match(await tab(page, '설명 단계').innerText(), /1\/3/);
+  assert.match(await tab(page, '이해 점검').innerText(), /1\/3/);
   await page.getByRole('button', { name: /^1단계/ }).click();
   await pill(page, '이해함').click();
   await page.getByRole('button', { name: '2단계', exact: true }).click();
   await pill(page, '이해함').click();
-  assert.match(await tab(page, '설명 단계').innerText(), /✓/);
+  assert.match(await tab(page, '이해 점검').innerText(), /✓/);
   assert.equal(await save(page).isDisabled(), false);
   assert.equal(await save(page).innerText(), '질문 보내기');
   await save(page).click();
@@ -281,7 +281,7 @@ test('browser: a row of the behavior shows the code behind it, before and after 
 
 test('browser: a revert asks first in the page, then sends the work back', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors, home, taskId } = await openTask(t);
-  await tab(page, '설명 단계').click();
+  await tab(page, '이해 점검').click();
   await pill(page, '이해함').click();
   await page.getByRole('button', { name: /^2단계/ }).click();
   await pill(page, '되돌림').click();
