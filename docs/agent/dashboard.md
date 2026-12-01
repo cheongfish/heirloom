@@ -27,27 +27,28 @@ When the overview is shown, tasks whose PR or MR was created are checked with `g
 
 ## Task screen
 
-While a task waits for judgment, the screen fits the window and does not scroll; only the panel in the middle scrolls. At the top are ← 전체 목록, the repository and `branch → base`, the state, the work summary (`summary`) as the title, and chips for the changed file count, the step count, and the unexplained changes (red when there are some). A bottom bar shows the progress, **← / →** buttons that name where they go (step by step inside 설명 단계), and the save button.
+While a task waits for judgment, the screen fits the window and does not scroll; only the panel in the middle scrolls. At the top are ← 전체 목록, the repository and `branch → base`, and the state. Below them, the work summary (`summary`) is the title on the left of the tab row, and the tabs are on the right. Each panel's head has its title on the left and on the right **← / →** buttons that name the tab they go to (they move between tabs only; 작업 정보 is outside that order) and the save button.
+
+The screen is used with a pointer only: buttons, tabs and checkboxes take no keyboard focus and there are no key shortcuts. Text fields still take focus for typing.
 
 | Tab | Content |
 | --- | --- |
-| 변경 전후 (before and after) | The view the agent chose: number line, roles × actions matrix, state diagram, cases, record, ranking, timeline, text, or a situation → before → after table. Changed parts are highlighted. Below it, claims no run confirmed (실행으로 확인하지 못한 것) and the agent's notes. |
-| 코드 흐름 (code flow) | The functions on the code path in call order; changed ones are marked 바뀜. Selecting one shows `file:line`, the code with the diff marked (cut by Heirloom from the files, chips 위치 확인됨 and diff 원문) and the agent's one-line explanation. |
-| 책임 흐름 (responsibility flow) | The modules involved, what each is responsible for and how that changed; changed modules are highlighted. Badges such as 책임 이동 없음. |
-| 설명 단계 n/N (explanation steps) | One step at a time; see below. ✓ when every step is judged. |
-| 설명되지 않은 변경 n/N (unexplained changes) | Each changed line no step points at, as code: 확인함 (checked) or 설명 요청 (ask, with an optional note). With none, "모든 바뀐 줄이 설명 단계에 연결됨". |
+| 달라진 동작 (changed behavior) | A **수정 전 / 수정 후** switch under the title. The modules involved, each holding its flow nodes in a strip (a changed module shows how its responsibility changed; changed nodes are marked 바뀜), then side by side the behavior and **이렇게 동작한 코드** (the code that behaves this way). The behavior is the view the agent chose (number line, roles × actions matrix, state diagram, cases, record, ranking, timeline, text, or a situation table) drawn for one side: on 수정 전 what will change is marked in orange with "수정 후 달라짐"; on 수정 후 it is green, the old value struck through beside the new one and the changed words marked. The code is the selected node's lines cut by Heirloom from the merge-base (수정 전, with merge-base line numbers) or head (수정 후), the changed characters marked, with the agent's one-line explanation. Selecting a row selects the node its `node` names. Below, claims no run confirmed (실행으로 확인하지 못한 것) and the agent's notes. |
+| 설명 단계 n/N (explanation steps) | Step buttons under the title, then after a divider 설명 안 된 줄 with one button per unexplained change. One item at a time; see below. ✓ when every step and unexplained change is judged. |
 | 결정 기록 (decision records) | Decisions the agent proposed (the choice, the open question, symbol chips, "지키는 테스트 N개" without test paths), records it proposes to remove (with the recalled choice and anchor check), decisions found in discussions (quote, link, author), and the spec lifetime. See below. |
-| 작업 정보 (task info) | Notices (warnings, missing review or materials, for a recheck the judgment it builds on), 작업 경계 (changed files as 신규/수정/삭제, repository path, reviewed source state, trigger, materials) and the discard button. A badge counts notices that need attention. |
+| 작업 정보 (task info) | Chips for the changed file count, the step count and the unexplained changes (red when there are some), notices (warnings, missing review or materials, for a recheck the judgment it builds on), 작업 경계 (changed files as 신규/수정/삭제, repository path, reviewed source state, trigger, materials) and the discard button. A badge counts notices that need attention. |
 
 ### Explanation steps
 
-Each step shows its title, up to three sentences, location chips (`file:line`), the code at those lines with the diff marked, the spec lines or your own words it rests on, and a "실행 확인 · …" chip when a probe backs it (opening it shows the base and head output). Choose:
+Each step is one feature: its name, the title, how the feature behaved 수정 전 and 수정 후, up to three sentences, location chips (`file:line`), the spec lines or your own words it rests on, and a "실행 확인 · …" chip when a probe backs it (opening it shows the base and head output). A step shows no code; the code is in 달라진 동작. Choose:
 
 - **이해함** (understood).
 - **질문 있음** (question): write what to ask the agent (required).
 - **되돌림** (revert): write why (required). When the step cites the spec, also choose **spec 처리**: spec이 틀렸다, 미룬다, spec은 스냅샷.
 
 A step asked about in the last round shows your question and the agent's answer. A step whose words and code did not change since you understood it is locked as **이전 판정 유지** (previous judgment kept). When the same step was reverted before, the step shows that reason, and the second time **설계부터 다시 합의하세요** (agree on the design first) appears: another round of fixes is unlikely to converge. It is only a recommendation.
+
+An unexplained change (설명 안 된 줄) shows the changed lines as code. Choose **확인함** (checked) or **설명 요청** (ask, with an optional note).
 
 ### Decisions and spec at merge
 
