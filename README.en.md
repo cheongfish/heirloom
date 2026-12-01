@@ -8,9 +8,9 @@ A plugin that checks, before you merge a change an AI agent made, that you under
 
 An agent changed the "free shipping on orders of 50,000 won or more" rule. Review passed and every test is green, but you do not yet know exactly where and how it changed the code.
 
-1. The `달라진 동작` (changed behavior) tab of the Heirloom dashboard shows the shipping fee for orders of 49,999, 50,000 and 50,001 won, one side at a time: `수정 전` (before) or `수정 후` (after). On `수정 후` the one cell that changed is highlighted: only an order of exactly 50,000 won goes from a 3,000 won fee to free shipping.
+1. The `수정 전·후` (before and after) tab of the Heirloom dashboard shows the shipping fee for orders of 49,999, 50,000 and 50,001 won, one side at a time: `수정 전` (before) or `수정 후` (after). On `수정 후` the one cell that changed is highlighted: only an order of exactly 50,000 won goes from a 3,000 won fee to free shipping.
 2. Select a row and the code of the function behind it, one of `place order → shipping fee → free-shipping check → checkout total`, shows next to it: the code before the change on `수정 전`, the changed code on `수정 후`, with the changed characters highlighted. Heirloom cuts this code straight from the repository, so the agent cannot get it wrong by copying.
-3. Each explanation step is one feature and how it behaved before and after. You read them one at a time and mark each `understood`, `question` or `revert`. A question goes back to the agent, which rewrites the explanation and hands it in again; steps you already understood are not asked again.
+3. The `이해 점검` (understanding check) tab walks through each feature before and after the change. You read them one at a time and mark each `understood`, `question` or `revert`. A question goes back to the agent, which rewrites the explanation and hands it in again; steps you already understood are not asked again.
 4. Changed lines no step explains (say, a quietly deleted log line) are listed as "unexplained changes" after the steps, for you to check one by one.
 5. If you keep "exactly 50,000 also ships free" as a rule, it stays in the repository as a decision record. In later work the agent reads it before changing that code, and asks you whether to keep it when the test that locks it disappears or fails.
 
