@@ -301,6 +301,8 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-behave { padding: var(--seed-dimension-x3) var(--seed-dimension-x4); overflow-x: auto; }
 .hl-x-behave > .hl-x-rows { margin: calc(-1 * var(--seed-dimension-x3)) calc(-1 * var(--seed-dimension-x4)); width: calc(100% + 2 * var(--seed-dimension-x4)); }
 .hl-x-rows tbody tr { cursor: pointer; }
+/* Situation labels stay on one line, so the value column takes the width it needs. */
+.hl-x-rows th { white-space: nowrap; }
 .hl-x-rows tbody tr:hover > * { background: var(--seed-color-bg-neutral-weak); }
 .hl-x-row--sel > *, .hl-x-rows tbody tr.hl-x-row--sel:hover > * { background: var(--seed-color-bg-informative-weak); }
 .hl-x-rows tbody tr.hl-x-row--sel > th { box-shadow: inset 3px 0 0 var(--seed-color-stroke-informative-solid); }
