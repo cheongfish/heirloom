@@ -256,7 +256,7 @@ test('browser: a row of the behavior shows the code behind it, before and after 
         type: 'table',
         node: 'total',
         rows: [
-          { situation: '12개 구매 결제액', before: '108원', after: '120원' },
+          { situation: '12개 구매 결제액', before: '108원', after: '120원', node: 'total' },
           { situation: '합계 계산', before: '수량 × 단가', after: '수량 × 단가', node: 'sum' },
         ],
       };
@@ -271,7 +271,7 @@ test('browser: a row of the behavior shows the code behind it, before and after 
   assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /^합계/);
   assert.equal((await page.locator('.hl-x-code-body').innerText()).trim(), '2\n  const sum = qty * unit;');
   await rows.nth(0).click();
-  assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /결제액 계산/, 'a row without a node uses the view\'s node');
+  assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /결제액 계산/);
   await page.getByRole('button', { name: '수정 후', exact: true }).click();
   assert.match(await rows.nth(0).innerText(), /108원\s*120원\s*●?\s*바뀜/);
   assert.equal(await rows.nth(0).locator('s').innerText(), '108원');

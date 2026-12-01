@@ -89,9 +89,9 @@ Read the diff (`git diff <base.mergeBase>`, plus untracked files in `source.file
     "type": "table",
     "node": "judge",
     "rows": [
-      { "situation": "49,999원 주문", "before": "배송비 3,000원", "after": "배송비 3,000원" },
-      { "situation": "50,000원 주문", "before": "배송비 3,000원", "after": "무료 배송" },
-      { "situation": "50,001원 주문", "before": "무료 배송", "after": "무료 배송" },
+      { "situation": "49,999원 주문", "before": "배송비 3,000원", "after": "배송비 3,000원", "node": "judge" },
+      { "situation": "50,000원 주문", "before": "배송비 3,000원", "after": "무료 배송", "node": "judge" },
+      { "situation": "50,001원 주문", "before": "무료 배송", "after": "무료 배송", "node": "judge" },
       { "situation": "50,000원 주문 결제 금액", "before": "53,000원", "after": "50,000원", "node": "order" }
     ],
     "evidence": { "probe": "p1", "text": "50,000원 주문 배송비 3,000원 → 0원" }
@@ -142,11 +142,11 @@ Write the texts in the project's language, for a reader who knows the product bu
   | `text` | one message or value | `before`, `after` |
   | `table` | anything else | `rows` `{ situation, before, after }` |
 
-  `node`? names the `flow` node whose code makes the behavior. Put it on the view for all of it, and on a row (`table` rows, `cases`, `record` fields, `matrix` rows) whose behavior comes from another node. Selecting a row shows that node's code before and after the change. A node id that is not in `flow` is refused.
+  `node` (required) names the `flow` node whose code makes the behavior: on the view, and on every row of `table` rows, `cases`, `record` fields and `matrix` rows. Selecting a row shows its node's code before and after the change. A missing `node`, or one that is not in `flow`, is refused.
 
 - `flow`: the functions the changed behavior passes through, in call order, including unchanged ones that matter for understanding. Heirloom marks the nodes whose lines changed.
 - `lanes`: the modules involved and what each is responsible for. `delta` says how a module's responsibility changed (`before`? → `after`, or `subject` + `after` such as `{ "subject": "매니저", "after": "+ 환불 승인" }`). `notes`: short badges such as `책임 이동 없음` (no responsibility moved).
-- `steps`: the explanation the person judges, one step at a time. Split the work by feature, not by file or line: one step per feature the change touches, saying how that feature changed. Aim for 2 to 5 steps; more than 7 warns. The step screen shows no code (the code is in 달라진 동작), so the words must carry the change. Each step:
+- `steps`: the explanation the person judges, one step at a time. Split the work by feature, not by file or line: one step per feature the change touches, saying how that feature changed. Aim for 2 to 5 steps; more than 7 warns. The step screen shows no code (the code is in 달라진 동작), so the words must carry the change. Each step (`unit`, `before` and `after` are required):
   - `unit`: the feature, in a few words (`무료 배송 판단`, `장바구니 안내`).
   - `title`: one line, how that feature changed.
   - `before` / `after`: one line each, how the feature behaved before and after the change.

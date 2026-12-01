@@ -57,10 +57,10 @@ const draftOf = (prepared, probes, sources) => ({
   inputSourceHash: prepared.source.hash,
   probeSetHash: probes.probeSetHash,
   summary: '변환 결과를 반올림하지 않음',
-  compare: { type: 'text', before: '1', after: '2' },
+  compare: { type: 'text', node: 'a', before: '1', after: '2' },
   flow: [{ id: 'a', label: '값 a', file: 'src/a.mjs', lines: [1, 1], explain: '내보내는 값' }],
   lanes: { modules: [{ name: 'a', role: '값 제공', files: ['src/a.mjs'] }], notes: [] },
-  steps: [{ id: 's1', title: '반올림 없이 그대로 돌려줌', body: ['사용자가 반올림하지 말라고 했다.'], locs: [{ file: 'src/a.mjs', lines: [1, 1] }], evidence: { probe: 'p1', text: 'a의 값 1 → 2' }, sources }],
+  steps: [{ id: 's1', unit: '값 변환', title: '반올림 없이 그대로 돌려줌', before: '반올림한 값을 돌려줌', after: '받은 값을 그대로 돌려줌', body: ['사용자가 반올림하지 말라고 했다.'], locs: [{ file: 'src/a.mjs', lines: [1, 1] }], evidence: { probe: 'p1', text: 'a의 값 1 → 2' }, sources }],
 });
 
 /** @param {Promise<unknown>} p @param {string} code */

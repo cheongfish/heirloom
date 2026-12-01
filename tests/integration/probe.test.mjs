@@ -195,10 +195,10 @@ test('v3 draft: evidence is checked against the last probe run', async () => {
     inputSourceHash: sourceHash,
     probeSetHash,
     summary: '대량 할인 경계를 100개로 올림',
-    compare: { type: 'cases', cases: [{ title: '12개 구매', before: '108', after: '120' }], evidence: { probe: 'p1', text: '12개 구매 결제액 108 → 120' } },
+    compare: { type: 'cases', node: 'total', cases: [{ title: '12개 구매', before: '108', after: '120', node: 'total' }], evidence: { probe: 'p1', text: '12개 구매 결제액 108 → 120' } },
     flow: [{ id: 'total', label: '결제액', file: 'src/cart.mjs', lines: [1, 4], explain: '할인 계산' }],
     lanes: { modules: [{ name: '장바구니', role: '결제액 계산', files: ['src/cart.mjs'] }], notes: [] },
-    steps: [{ id: 's1', title: '할인 경계가 바뀜', body: ['경계가 100개가 되었다.'], locs: [{ file: 'src/cart.mjs', lines: [1, 4] }], sources: [{ ref: SPEC, lines: [3, 3], quote: '할인 경계를 100개로 바꾼다.' }] }],
+    steps: [{ id: 's1', unit: '할인 판단', title: '할인 경계가 바뀜', before: '10개 이상이면 할인', after: '100개 이상이면 할인', body: ['경계가 100개가 되었다.'], locs: [{ file: 'src/cart.mjs', lines: [1, 4] }], sources: [{ ref: SPEC, lines: [3, 3], quote: '할인 경계를 100개로 바꾼다.' }] }],
   });
   await writeFile(paths.draft, JSON.stringify(draft(`sha256:${'0'.repeat(64)}`)));
   const before = await submitDraft({ home, taskId }).then(() => 'ok', (err) => `${err.code}: ${err.message}`);

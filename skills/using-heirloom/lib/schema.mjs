@@ -371,36 +371,36 @@ const evidence = object({ probe: shortId, text: oneLine });
 const beforeAfter = { before: nonEmpty, after: nonEmpty };
 const segments = arrayOf(object({ to: num, label: nonEmpty }), { min: 1 });
 
-// `node`: the flow node whose code makes this behavior, shown next to it. On a row it names the
-// node for that row; on the view itself, the node for the rows that name none.
+// `node`: the flow node whose code makes this behavior, shown next to it: on the view for the
+// view as a whole, on each row for that row.
 const node = shortId;
-const linked = { optional: { node } };
-const view = { optional: { evidence, node } };
+const view = { optional: { evidence } };
 
 /** The before and after of the change, in the form that shows it best. */
 export const compareSchema = tagged('type', {
-  table: object({ type: oneOf('table'), rows: arrayOf(object({ situation: nonEmpty, ...beforeAfter }, linked), { min: 1 }) }, view),
+  table: object({ type: oneOf('table'), node, rows: arrayOf(object({ situation: nonEmpty, ...beforeAfter, node }), { min: 1 }) }, view),
   numberline: object(
-    { type: oneOf('numberline'), min: num, max: num, before: segments, after: segments },
-    { optional: { unit: nonEmpty, marks: arrayOf(object({ at: num, label: nonEmpty })), highlight: object({ label: nonEmpty, ...beforeAfter }), evidence, node } },
+    { type: oneOf('numberline'), node, min: num, max: num, before: segments, after: segments },
+    { optional: { unit: nonEmpty, marks: arrayOf(object({ at: num, label: nonEmpty })), highlight: object({ label: nonEmpty, ...beforeAfter }), evidence } },
   ),
   matrix: object(
-    { type: oneOf('matrix'), cols: arrayOf(nonEmpty, { min: 1 }), rows: arrayOf(object({ label: nonEmpty, cells: arrayOf(arrayOf(cellValue, { min: 2, max: 2 }), { min: 1 }) }, linked), { min: 1 }) },
+    { type: oneOf('matrix'), node, cols: arrayOf(nonEmpty, { min: 1 }), rows: arrayOf(object({ label: nonEmpty, cells: arrayOf(arrayOf(cellValue, { min: 2, max: 2 }), { min: 1 }), node }), { min: 1 }) },
     view,
   ),
   states: object(
     {
       type: oneOf('states'),
+      node,
       states: arrayOf(object({ id: shortId, label: nonEmpty }, { optional: { end: bool } }), { min: 2 }),
       transitions: arrayOf(object({ from: shortId, to: shortId, change: oneOf('same', 'added', 'removed') }), { min: 1 }),
     },
     view,
   ),
-  cases: object({ type: oneOf('cases'), cases: arrayOf(object({ title: nonEmpty, ...beforeAfter }, linked), { min: 1 }) }, view),
-  record: object({ type: oneOf('record'), fields: arrayOf(object({ name: nonEmpty, before: nullable(text), after: nullable(text) }, linked), { min: 1 }) }, view),
-  ranking: object({ type: oneOf('ranking'), before: arrayOf(nonEmpty, { min: 1 }), after: arrayOf(nonEmpty, { min: 1 }) }, view),
-  timeline: object({ type: oneOf('timeline'), before: arrayOf(nonEmpty, { min: 1 }), after: arrayOf(nonEmpty, { min: 1 }) }, view),
-  text: object({ type: oneOf('text'), ...beforeAfter }, view),
+  cases: object({ type: oneOf('cases'), node, cases: arrayOf(object({ title: nonEmpty, ...beforeAfter, node }), { min: 1 }) }, view),
+  record: object({ type: oneOf('record'), node, fields: arrayOf(object({ name: nonEmpty, before: nullable(text), after: nullable(text), node }), { min: 1 }) }, view),
+  ranking: object({ type: oneOf('ranking'), node, before: arrayOf(nonEmpty, { min: 1 }), after: arrayOf(nonEmpty, { min: 1 }) }, view),
+  timeline: object({ type: oneOf('timeline'), node, before: arrayOf(nonEmpty, { min: 1 }), after: arrayOf(nonEmpty, { min: 1 }) }, view),
+  text: object({ type: oneOf('text'), node, ...beforeAfter }, view),
 });
 
 /** A function on the code path, in call order. */
@@ -416,10 +416,10 @@ const sentence = str({ nonEmpty: true, check: (s) => (s.length > SENTENCE_CHARS_
 
 /** One step of the explanation the person reads and judges: one feature and how it changed. */
 const step = object(
-  { id: shortId, title: oneLine, body: arrayOf(sentence, { min: 1, max: STEP_SENTENCES_MAX }), locs: arrayOf(codeLoc, { min: 1 }) },
   // `unit`: the feature the step is about. `before` / `after`: how that feature behaved.
+  { id: shortId, unit: oneLine, title: oneLine, before: oneLine, after: oneLine, body: arrayOf(sentence, { min: 1, max: STEP_SENTENCES_MAX }), locs: arrayOf(codeLoc, { min: 1 }) },
   // `reply`: the agent's answer to the question the person asked about this step last round.
-  { optional: { unit: oneLine, before: oneLine, after: oneLine, evidence, sources: arrayOf(draftSource), reply: nonEmpty } },
+  { optional: { evidence, sources: arrayOf(draftSource), reply: nonEmpty } },
 );
 
 /**

@@ -82,7 +82,7 @@ function draft() {
     inputSourceHash: SOURCE_HASH,
     probeSetHash: PROBE_SET,
     summary: '대량 할인 경계를 10개에서 100개로 올림',
-    compare: { type: 'table', rows: [{ situation: '12개 구매', before: '108원', after: '120원' }], evidence: { probe: 'p1', text: '12개 구매 → 120' } },
+    compare: { type: 'table', node: 'total', rows: [{ situation: '12개 구매', before: '108원', after: '120원', node: 'total' }], evidence: { probe: 'p1', text: '12개 구매 → 120' } },
     flow: [
       { id: 'order', label: '주문', file: 'src/order.mjs', lines: [1, 1], symbol: 'order', explain: '결제액 계산을 부른다' },
       { id: 'total', label: '결제액 계산', file: 'src/cart.mjs', lines: [1, 4], symbol: 'total', explain: '경계 이상이면 할인' },
@@ -91,14 +91,17 @@ function draft() {
     steps: [
       {
         id: 's1',
+        unit: '대량 할인',
         title: '할인 경계가 100개로 바뀜',
+        before: '10개 이상이면 할인',
+        after: '100개 이상이면 할인',
         body: ['total()의 비교 기준이 10에서 100으로 바뀌었다.'],
         locs: [{ file: 'src/cart.mjs', lines: [3, 3], symbol: 'qty' }],
         evidence: { probe: 'p1', text: '12개 구매 결제액 108 → 120' },
         sources: [{ ref: 'docs/specs/cart.md', lines: [4, 5], quote: '100개 이상 구매하면 대량 할인을' }],
       },
-      { id: 's2', title: '디버그 로그를 지움', body: ['개발 중에 넣은 로그를 지웠다.'], locs: [{ file: 'src/log.mjs', lines: [1, 1] }] },
-      { id: 's3', title: '쓰지 않는 파일을 지움', body: ['gone.mjs는 어디서도 부르지 않았다.'], locs: [{ file: 'src/gone.mjs' }] },
+      { id: 's2', unit: '디버그 로그', title: '디버그 로그를 지움', before: '합계를 로그로 남김', after: '로그를 남기지 않음', body: ['개발 중에 넣은 로그를 지웠다.'], locs: [{ file: 'src/log.mjs', lines: [1, 1] }] },
+      { id: 's3', unit: '쓰지 않는 모듈', title: '쓰지 않는 파일을 지움', before: 'gone.mjs가 있음', after: 'gone.mjs가 없음', body: ['gone.mjs는 어디서도 부르지 않았다.'], locs: [{ file: 'src/gone.mjs' }] },
     ],
     inferences: [],
     notes: '',
@@ -190,10 +193,11 @@ test('v3: step text limits, one-line titles and unique ids', async () => {
 
 test('v3: the before and after view is well formed', async () => {
   const root = await fixture();
-  /** @param {any} compare */
+  /** The shape under test, pointing at the flow node `total` wherever a node is needed. @param {any} compare */
   const errorsOf = async (compare) => {
     const d = draft();
-    d.compare = compare;
+    d.compare = { node: 'total', ...compare };
+    for (const key of ['rows', 'cases', 'fields']) for (const r of compare[key] ?? []) r.node ??= 'total';
     return (await run(root, d)).errors;
   };
   assert.deepEqual(await errorsOf({ type: 'matrix', cols: ['조회', '취소'], rows: [{ label: '상담원', cells: [[true, false]] }] }), ['$.compare.rows[0].cells: 열(cols) 2개와 칸 수(1)가 다름']);
@@ -230,18 +234,18 @@ test('v3: rows of the before and after view point at flow nodes that exist', asy
   };
   for (const ok of [
     { type: 'table', node: 'total', rows: [{ situation: '12개 구매', before: '108원', after: '120원', node: 'total' }, { situation: '주문', before: 'a', after: 'a', node: 'order' }] },
-    { type: 'cases', cases: [{ title: '12개', before: '108', after: '120', node: 'total' }] },
-    { type: 'record', fields: [{ name: 'note', before: '초과', after: '이상', node: 'order' }] },
-    { type: 'matrix', cols: ['조회'], rows: [{ label: '상담원', cells: [[true, false]], node: 'total' }] },
-    { type: 'text', before: '5만 원 초과', after: '5만 원 이상', node: 'total' },
+    { type: 'cases', node: 'order', cases: [{ title: '12개', before: '108', after: '120', node: 'total' }] },
+    { type: 'record', node: 'total', fields: [{ name: 'note', before: '초과', after: '이상', node: 'order' }] },
+    { type: 'matrix', node: 'total', cols: ['조회'], rows: [{ label: '상담원', cells: [[true, false]], node: 'total' }] },
+    { type: 'text', node: 'total', before: '5만 원 초과', after: '5만 원 이상' },
   ]) assert.deepEqual(await errorsOf(ok), [], ok.type);
   assert.deepEqual(await errorsOf({ type: 'table', node: 'nope', rows: [{ situation: '12개 구매', before: '108원', after: '120원', node: 'gone' }] }), [
     '$.compare.node: flow에 없는 노드 (nope)',
     '$.compare.rows[0].node: flow에 없는 노드 (gone)',
   ]);
-  assert.deepEqual(await errorsOf({ type: 'cases', cases: [{ title: '12개', before: '108', after: '120', node: 'x' }] }), ['$.compare.cases[0].node: flow에 없는 노드 (x)']);
-  assert.deepEqual(await errorsOf({ type: 'record', fields: [{ name: 'n', before: 'a', after: 'b', node: 'x' }] }), ['$.compare.fields[0].node: flow에 없는 노드 (x)']);
-  assert.deepEqual(await errorsOf({ type: 'matrix', cols: ['조회'], rows: [{ label: '상담원', cells: [[true, false]], node: 'x' }] }), ['$.compare.rows[0].node: flow에 없는 노드 (x)']);
+  assert.deepEqual(await errorsOf({ type: 'cases', node: 'total', cases: [{ title: '12개', before: '108', after: '120', node: 'x' }] }), ['$.compare.cases[0].node: flow에 없는 노드 (x)']);
+  assert.deepEqual(await errorsOf({ type: 'record', node: 'total', fields: [{ name: 'n', before: 'a', after: 'b', node: 'x' }] }), ['$.compare.fields[0].node: flow에 없는 노드 (x)']);
+  assert.deepEqual(await errorsOf({ type: 'matrix', node: 'total', cols: ['조회'], rows: [{ label: '상담원', cells: [[true, false]], node: 'x' }] }), ['$.compare.rows[0].node: flow에 없는 노드 (x)']);
 });
 
 test('v3: lane files and decision proposals must match repository files', async () => {
