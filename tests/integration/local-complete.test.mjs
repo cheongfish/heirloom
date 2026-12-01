@@ -3,12 +3,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { approvedTask } from '../helpers/handoff-fixture.mjs';
 import { applyApproval, listPendingApprovals } from '../../skills/using-heirloom/lib/apply.mjs';
+import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { isStaleTask } from '../../skills/using-heirloom/lib/overview.mjs';
+import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { appliedTaskMerged } from '../../skills/using-heirloom/lib/record-status.mjs';
 import { buildSessionContext } from '../../skills/using-heirloom/lib/session-context.mjs';
 
@@ -50,4 +53,66 @@ test('local remote, after merge: the task is finished (session start, pending li
   const old = { state: 'applied', updatedAt: '2026-01-01T00:00:00.000Z' };
   assert.equal(isStaleTask(old, Date.parse('2026-11-12T00:00:00Z'), 7), true);
   assert.equal(isStaleTask({ ...old, merged: true }, Date.parse('2026-11-12T00:00:00Z'), 7), false);
+});
+
+/**
+ * Merge the task branch into upstream main the way a host's merge button does, then fetch.
+ * @param {Awaited<ReturnType<typeof appliedLocalTask>>} t
+ * @param {'squash' | 'rebase'} how
+ * @param {{ before?: boolean, after?: boolean }} [edits] unrelated upstream commit before, a later edit of the task's file after
+ */
+async function hostMerge(t, how, { before = false, after = false } = {}) {
+  t.repo.git('push', '-q', 'origin', 'feat');
+  if (before) {
+    await t.upstream.write('other.txt', 'other\n');
+    t.upstream.commitAll('unrelated');
+  }
+  if (how === 'squash') {
+    t.upstream.git('merge', '-q', '--squash', 'feat');
+    t.upstream.git('commit', '-q', '-m', 'feat (squash)');
+  } else {
+    t.upstream.git('cherry-pick', '--allow-empty', 'main..feat');
+  }
+  if (after) await editCartLater(t);
+  t.repo.git('fetch', '-q', 'origin');
+}
+
+/** An upstream commit that changes the task's file after the merge, far from the task's own lines. */
+async function editCartLater(/** @type {{ upstream: import('../helpers/git-fixture.mjs').Repo }} */ t) {
+  const file = path.join(t.upstream.dir, 'src', 'cart.mjs');
+  await writeFile(file, `${await readFile(file, 'utf8')}\nexport const CURRENCY = 'KRW';\n`);
+  t.upstream.commitAll('currency');
+}
+
+for (const [name, how, edits] of /** @type {const} */ ([
+  ['squash merge', 'squash', {}],
+  ['squash merge, the file changed again later', 'squash', { after: true }],
+  ['rebase merge onto a moved base', 'rebase', { before: true }],
+  ['rebase merge onto a moved base, the file changed again later', 'rebase', { before: true, after: true }],
+])) {
+  test(`local remote, ${name}: the task is finished`, async () => {
+    const t = await appliedLocalTask();
+    await hostMerge(t, how, edits);
+    assert.equal(await appliedTaskMerged({ home: t.home, taskId: t.taskId }), true);
+    assert.doesNotMatch(await context(t), new RegExp(t.taskId));
+  });
+}
+
+test('local remote, merged: session start ends the task, so deleting the branch does not bring it back', async () => {
+  const t = await appliedLocalTask();
+  await hostMerge(t, 'squash');
+  await context(t);
+  assert.equal(deriveState(await readEvents(taskPaths(t.home, t.taskId).events)), 'merged');
+  t.repo.git('checkout', '-q', '--detach');
+  t.repo.git('branch', '-q', '-D', 'feat');
+  assert.doesNotMatch(await context(t), new RegExp(t.taskId));
+  assert.deepEqual(await listPendingApprovals({ home: t.home, cwd: t.repo.dir }), []);
+});
+
+test('local remote, the target branch changed the same file another way: still waiting', async () => {
+  const t = await appliedLocalTask();
+  await editCartLater(t);
+  t.repo.git('fetch', '-q', 'origin');
+  assert.equal(await appliedTaskMerged({ home: t.home, taskId: t.taskId }), false);
+  assert.match(await context(t), new RegExp(`${t.taskId}: 기록 파일을 썼고`));
 });

@@ -69,7 +69,7 @@ Deleting finished task folders also removes them from these numbers.
 | --- | --- |
 | `server/` | Yes, while the server is stopped. It is recreated. |
 | `sessions/` | Yes. A handoff right after has no conversation to quote until the next session start or stop. |
-| `tasks/<taskId>/` of finished tasks (PR created, discarded, expired) | Yes. The record files in the repository are not affected. Recall then has fewer probe runs to tell a test anchor's last result. |
+| `tasks/<taskId>/` of finished tasks (PR created, merged, discarded, expired) | Yes. The record files in the repository are not affected. Recall then has fewer probe runs to tell a test anchor's last result. |
 | `tasks/<taskId>/` of open tasks | No: the handoff, its explanation and its judgment are lost. |
 | `tasks/<taskId>/draft.initial.json` | Yes. Left by versions before 0.4, no longer used. |
 | `keys/public/` | No: past judgments can no longer be verified. |

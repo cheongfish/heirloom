@@ -9,7 +9,7 @@ import { loadApprovalBaseline } from './baseline.mjs';
 import { freezeConversation } from './conversation.mjs';
 import { HeirloomError } from './errors.mjs';
 import { loadProjectConfig } from './config.mjs';
-import { appendEvent, countAttempts, deriveState, readEvents, returnsByQuestion } from './events.mjs';
+import { appendEvent, countAttempts, deriveState, isTerminal, readEvents, returnsByQuestion } from './events.mjs';
 import { readJson, writeJsonAtomic } from './fsx.mjs';
 import { matchesAny } from './glob.mjs';
 import { filesChangedBetween, repoInfo, resolveBase, tryGit } from './git.mjs';
@@ -107,7 +107,7 @@ export async function prepareHandoff(options) {
   const key = { worktreeId: ids.worktreeId, branch: info.branch, specRef: materials.find((m) => m.role === 'spec')?.ref ?? null };
   let taskId = /** @type {string} */ (await taskIdFor(home, key));
   const firstState = deriveState(await readEvents(taskPaths(home, taskId).events));
-  if (firstState === 'discarded' || firstState === 'expired') taskId = await replaceTaskId(home, key);
+  if (isTerminal(firstState)) taskId = await replaceTaskId(home, key);
   const paths = taskPaths(home, taskId);
 
   const remote = await tryGit(['remote', 'get-url', 'origin'], { cwd: root });

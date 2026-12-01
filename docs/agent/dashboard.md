@@ -23,7 +23,7 @@ The dashboard is a local web page where a human reads the agent's explanation of
 
 Sections after 승인 대기 are shown only when they have rows. A task row is titled with the draft's one-line work summary (`summary`), or the branch name when the draft has none; under it are the branch, the repository's folder name and the last update. The full path and the task ID are on the task screen. Clicking a task row opens its task screen; the row turns orange on hover or keyboard focus.
 
-When the overview is shown, tasks whose PR or MR was created are checked with `gh` or `glab` in the background, so the list never waits for the network. A PR or MR closed without merge marks its task as expired (만료됨), and open screens update. A merged one is not checked again; others are checked again after five minutes. Without `gh` or `glab` nothing changes.
+When the overview is shown, tasks whose PR or MR was created are checked with `gh` or `glab` in the background, so the list never waits for the network. A PR or MR closed without merge marks its task as expired (만료됨), a merged one as merged (머지됨), and open screens update. Either way the task is not checked again; others are checked again after five minutes. Without `gh` or `glab` nothing changes.
 
 ## Task screen
 

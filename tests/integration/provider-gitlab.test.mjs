@@ -121,7 +121,7 @@ test('an MR created before a failure is found on the next run (no duplicate MR)'
   assert.deepEqual(again.pr.existing, { iid: 7, url: MR_URL, base: 'main' });
 });
 
-test('an MR closed without merge expires the task; merged or unknown MRs keep it', async () => {
+test('an MR closed without merge expires the task, a merged one ends it; open or unknown MRs keep it', async () => {
   const t = await approvedTask();
   await applyAny({ home: t.home, taskId: t.taskId });
   await completePr({ home: t.home, taskId: t.taskId, prUrl: MR_URL });
@@ -129,13 +129,19 @@ test('an MR closed without merge expires the task; merged or unknown MRs keep it
   await writeFile(t.glabState, JSON.stringify({ mrs: [openMr({ state: 'closed' })], fail: 'network' }));
   assert.equal((await checkPrExpiry({ home: t.home, taskId: t.taskId })).state, 'pr_created', 'unknown keeps waiting');
 
-  await writeFile(t.glabState, JSON.stringify({ mrs: [openMr({ state: 'merged' })] }));
+  await writeFile(t.glabState, JSON.stringify({ mrs: [openMr()] }));
   assert.equal((await applyAny({ home: t.home, taskId: t.taskId })).state, 'pr_created');
 
   await writeFile(t.glabState, JSON.stringify({ mrs: [openMr({ state: 'closed' })] }));
   await rejectsWith(applyAny({ home: t.home, taskId: t.taskId }), 'E_CONFLICT');
   assert.equal(deriveState(await readEvents(t.paths.events)), 'expired');
   assert.ok((await calls(t.log)).some((a) => a[0] === 'api' && a.includes('projects/group%2Fsub%2Fwidgets/merge_requests/7')));
+
+  const m = await approvedTask();
+  await applyAny({ home: m.home, taskId: m.taskId });
+  await completePr({ home: m.home, taskId: m.taskId, prUrl: MR_URL });
+  await writeFile(m.glabState, JSON.stringify({ mrs: [openMr({ state: 'merged' })] }));
+  assert.equal((await checkPrExpiry({ home: m.home, taskId: m.taskId })).state, 'merged');
 });
 
 test('glab missing or not logged in: the judgment is applied and the reason is reported', async () => {

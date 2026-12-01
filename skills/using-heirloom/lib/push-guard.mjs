@@ -266,7 +266,7 @@ export function classifyCommand(command) {
 
 // ---------------------------------------------------------------- decision
 
-const JUDGED_STATES = new Set(['applied', 'pr_created']);
+const JUDGED_STATES = new Set(['applied', 'pr_created', 'merged']);
 
 /**
  * Whether HEAD holds exactly the code of a task of this worktree that the person judged and

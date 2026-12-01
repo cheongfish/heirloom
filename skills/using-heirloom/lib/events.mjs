@@ -9,10 +9,16 @@ import { assertValid, eventSchema } from './schema.mjs';
 /** @typedef {{ at: string, type: EventType, [key: string]: unknown }} TaskEvent */
 /**
  * @typedef {'prepared' | 'drafted' | 'awaiting_approval' | 'approved' | 'applied' | 'pr_created'
- *   | 'failed' | 'stale' | 'returned' | 'discarded' | 'expired'} TaskState
+ *   | 'failed' | 'stale' | 'returned' | 'discarded' | 'expired' | 'merged'} TaskState
  */
 
-const TERMINAL = new Set(['discarded', 'expired']);
+const TERMINAL = new Set(['discarded', 'expired', 'merged']);
+
+/**
+ * Whether the task has ended: a later handoff on the same branch starts a new task.
+ * @param {TaskState | null} state
+ */
+export const isTerminal = (state) => state !== null && TERMINAL.has(state);
 
 /**
  * @param {TaskState | null} state
@@ -26,7 +32,7 @@ function require(state, event, allowed) {
 }
 
 /** @param {TaskState | null} state */
-const live = (state) => state !== null && !TERMINAL.has(state);
+const live = (state) => state !== null && !isTerminal(state);
 
 /**
  * Apply one event to a state. Throws E_CONFLICT on an invalid transition.
@@ -37,7 +43,7 @@ const live = (state) => state !== null && !TERMINAL.has(state);
 export function nextState(state, event) {
   switch (event.type) {
     case 'prepared':
-      if (state !== null && TERMINAL.has(state)) require(state, event, []);
+      if (isTerminal(state)) require(state, event, []);
       return 'prepared';
     case 'draft_checked':
       require(state, event, ['prepared', 'drafted', 'awaiting_approval']);
@@ -65,6 +71,10 @@ export function nextState(state, event) {
     case 'pr_created':
       require(state, event, ['applied']);
       return 'pr_created';
+    case 'merged':
+      // The change reached the target branch: the PR was merged, or the branch itself when no PR could be opened.
+      require(state, event, ['applied', 'pr_created']);
+      return 'merged';
     case 'failed':
       require(state, event, ['prepared', 'drafted']);
       return 'failed';

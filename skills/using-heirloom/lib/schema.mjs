@@ -541,6 +541,7 @@ export const EVENT_TYPES = /** @type {const} */ ([
   'stale',
   'discarded',
   'expired',
+  'merged',
   'returned',
   // The person's allowance of probe commands; neither moves the task.
   'probe_permit_requested',

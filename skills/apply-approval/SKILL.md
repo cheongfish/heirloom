@@ -41,6 +41,7 @@ Failures:
   - `stale`: code changed after the judgment, even if a PR exists. Report; the judgment is retained. Once changes finish, rerun `prepare-handoff` for a recheck.
   - Wrong branch: follow the hint or ask.
   - `expired`: PR closed unmerged; records will not activate. Report; resubmission needs a new handoff.
+  - `merged`: PR already merged; the task is finished. Report; later code changes need a new handoff.
 - Exit 75: already retried; report error/hint without rerunning. If the message says `기록 파일은 이미 씀`, state is `applied`: report records written, only PR step failed, not missing records or unverified approval.
 
 Never write or edit record files yourself.

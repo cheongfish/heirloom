@@ -305,6 +305,7 @@ const STATE = {
   approved: ['positive', '승인됨'],
   applied: ['positive', '기록 반영됨'],
   pr_created: ['positive', 'PR 작성됨'],
+  merged: ['positive', '머지됨'],
   failed: ['critical', '실패'],
   stale: ['critical', '재확인 필요'],
   returned: ['warning', '되돌림'],
@@ -317,7 +318,7 @@ const stateBadge = (state) => {
   return badge(tone, label, BADGE_LARGE);
 };
 
-const FINISHED = new Set(['pr_created', 'discarded', 'expired']);
+const FINISHED = new Set(['pr_created', 'merged', 'discarded', 'expired']);
 /** Approved, waiting for the agent to write the records and open the PR. */
 const APPLYING = new Set(['approved', 'applied']);
 /** What the person does next for an approved task. */

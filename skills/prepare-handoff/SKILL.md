@@ -237,7 +237,7 @@ On completion, handle `data.state`:
 | Result | Action |
 | --- | --- |
 | `approved` | Run `apply-approval` immediately; approval authorizes it, so do not ask again. |
-| `applied`, `pr_created` | Report already applied elsewhere. |
+| `applied`, `pr_created`, `merged` | Report already applied elsewhere. |
 | `discarded`, `expired` | Report; do not apply. |
 | `stale` | Report code changed during review. After changes finish, rerun this skill for a recheck. |
 | `returned`, `outcome: "returned"` | The person reverted a step; `data.returned` lists the steps and unexplained changes with reasons. Report them, change the code, then rerun this skill. Do not open a PR. If an item's `timesReturned` is 2 or more, stop after reporting and recommend agreeing on the design first, as in step 1. |

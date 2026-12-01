@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { openBrowser } from './browser.mjs';
 import { loadUserConfig } from './config.mjs';
 import { HeirloomError } from './errors.mjs';
-import { appendEvent, deriveState, readEvents } from './events.mjs';
+import { appendEvent, deriveState, isTerminal, readEvents } from './events.mjs';
 import { readJson } from './fsx.mjs';
 import { taskPaths } from './paths.mjs';
 import { ensureServer } from './server-control.mjs';
@@ -63,7 +63,7 @@ export async function openDashboard({ home, taskId, once = false, ensure = ensur
   if (!result.opened) return { url, server: server.status, opened: false, reason: result.reason ?? 'failed' };
   if (paths && !alreadyOpened) {
     const state = deriveState(events);
-    if (state !== 'discarded' && state !== 'expired') await appendEvent(paths.events, { type: 'dashboard_opened' });
+    if (!isTerminal(state)) await appendEvent(paths.events, { type: 'dashboard_opened' });
   }
   return { url, server: server.status, opened: true, reason: null };
 }
