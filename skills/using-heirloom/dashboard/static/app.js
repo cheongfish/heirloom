@@ -305,6 +305,7 @@ const STATE = {
   approved: ['positive', '승인됨'],
   applied: ['positive', '기록 반영됨'],
   pr_created: ['positive', 'PR 작성됨'],
+  merged: ['positive', '머지됨'],
   failed: ['critical', '실패'],
   stale: ['critical', '재확인 필요'],
   returned: ['warning', '되돌림'],
@@ -317,7 +318,7 @@ const stateBadge = (state) => {
   return badge(tone, label, BADGE_LARGE);
 };
 
-const FINISHED = new Set(['pr_created', 'discarded', 'expired']);
+const FINISHED = new Set(['pr_created', 'merged', 'discarded', 'expired']);
 /** Approved, waiting for the agent to write the records and open the PR. */
 const APPLYING = new Set(['approved', 'applied']);
 /** What the person does next for an approved task. */
@@ -531,7 +532,7 @@ function boundaryCard(task) {
         h('dt', {}, '검토 대상 상태'),
         h('dd', {}, '소스 ', h('code', {}, short(input.source.hash)), ' · merge-base ', h('code', {}, input.base.mergeBase.slice(0, 12))),
         h('dt', {}, '인계 방식'),
-        h('dd', {}, input.trigger === 'manual' ? '수동 요청' : '자동(spec 기반)', input.sdlcTaskRef ? ` · ${input.sdlcTaskRef}` : ''),
+        h('dd', {}, input.trigger === 'manual' ? '수동 요청' : '자동', input.sdlcTaskRef ? ` · ${input.sdlcTaskRef}` : ''),
         h('dt', {}, '준비 시각'),
         h('dd', {}, when(input.createdAt)),
         h('dt', {}, '자료'),
@@ -557,7 +558,7 @@ function attentionCount(task) {
 
 /**
  * What prepare could not find (input.unknowns), in the person's words. A missing ticket, a
- * manual handoff without a spec and a detached HEAD are left out: nothing to act on, and the
+ * handoff without a spec and a detached HEAD are left out: nothing to act on, and the
  * branch line already shows the HEAD.
  * @type {Record<string, string | null>}
  */

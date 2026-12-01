@@ -541,6 +541,7 @@ export const EVENT_TYPES = /** @type {const} */ ([
   'stale',
   'discarded',
   'expired',
+  'merged',
   'returned',
   // The person's allowance of probe commands; neither moves the task.
   'probe_permit_requested',
@@ -561,7 +562,7 @@ export const indexSchema = object({
   tasks: recordOf(taskId),
   reminders: recordOf(object({ sourceHash: stateHash, at: timestamp })),
   lastFetch: recordOf(timestamp),
-});
+}, { optional: { mergeGateNoticed: recordOf(timestamp) } });
 
 // ---------------------------------------------------------------- probes
 

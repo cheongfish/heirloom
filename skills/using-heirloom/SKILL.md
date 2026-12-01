@@ -13,7 +13,9 @@ Before you tell the user that the implementation and final review of a **spec-ba
 
 Do not request a handoff for intermediate progress, while awaiting a user answer, after interruption or error, or again for the same state (`prepare-handoff` detects duplicates).
 
-Without a spec, hand off only on the user's request. If the stop hook reminds you once per session, mention the option in one sentence when reporting completion.
+Work without a spec is handed off too, before it leaves the machine: before any `git push` or pull/merge request, invoke `prepare-handoff` without `--spec`. A guard hook stops a push or PR creation whose code no person judged, unless it changes Markdown files only.
+
+Push and open pull/merge requests only through `apply-approval`, after the person's judgment. Code changed after a judgment needs a new handoff. If the guard stops a push you cannot hand off, tell the user; they can push themselves.
 
 `prepare-handoff` freezes the user's typed messages as possible decision sources. Your suggestion is not a decision unless the user's message states it.
 

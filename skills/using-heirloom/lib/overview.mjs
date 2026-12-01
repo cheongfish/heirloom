@@ -12,7 +12,7 @@ import { computeSourceState } from './state.mjs';
 import { readIndex, tasksForWorktree } from './store.mjs';
 
 /** States in which a task needs nothing more from anyone. */
-const FINISHED = new Set(['pr_created', 'discarded', 'expired']);
+const FINISHED = new Set(['pr_created', 'merged', 'discarded', 'expired']);
 
 /**
  * An open task whose last event is `days` or more old (listed, never expired by time).

@@ -10,7 +10,7 @@ import { deriveState, readEvents, returnsByQuestion } from './events.mjs';
 import { taskPaths } from './paths.mjs';
 
 /** States that end the wait. `approved` and later carry an approval; `returned` carries the judgment that sent the work back. */
-const ANSWERED = new Set(['approved', 'applied', 'pr_created', 'stale', 'returned', 'discarded', 'expired']);
+const ANSWERED = new Set(['approved', 'applied', 'pr_created', 'merged', 'stale', 'returned', 'discarded', 'expired']);
 
 /**
  * @param {{ home: string, taskId: string, timeoutMs: number, pollMs?: number }} options

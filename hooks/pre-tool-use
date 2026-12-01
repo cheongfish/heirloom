@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# PreToolUse hook: stop a shell command that pushes or opens a PR with unjudged code.
+# Without Node 20+ it lets every command run (Antigravity and Cursor: prints {}).
+
+case "$0" in
+  */* | *\\*) HOOK_DIR="${0%[/\\]*}" ;;
+  *) HOOK_DIR="." ;;
+esac
+
+# shellcheck source=node-env
+. "${HOOK_DIR}/node-env"
+heirloom_find_node
+
+if [ -z "$NODE_BIN" ]; then
+  # Antigravity and Cursor expect a JSON object from every command hook.
+  case "${1:-}" in
+    antigravity | cursor) printf '{}\n' ;;
+  esac
+  exit 0
+fi
+
+exec "$NODE_BIN" "${HOOK_DIR}/../skills/using-heirloom/scripts/hook-pre-tool-use.mjs" "$@"

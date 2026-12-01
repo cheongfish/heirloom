@@ -34,6 +34,22 @@ export function stopOutput(message) {
 }
 
 /**
+ * PreToolUse input: the shell tool is `Bash` with `tool_input.command`. No folder per call: `cwd`
+ * already follows the shell's folder between calls.
+ * @param {Record<string, unknown>} raw
+ * @returns {import('./index.mjs').ToolCommand}
+ */
+export function readToolCommand(raw) {
+  const input = /** @type {{ command?: unknown } | undefined} */ (raw.tool_input);
+  return { command: raw.tool_name === 'Bash' && typeof input?.command === 'string' ? input.command : null, cwd: null };
+}
+
+/** @param {string} message */
+export function denyOutput(message) {
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: message } };
+}
+
+/**
  * A transcript line (`{ type: 'assistant', message: { content: [...] } }`): the files opened
  * with the Read tool. Other tools are not counted as reading.
  * @param {any} entry
