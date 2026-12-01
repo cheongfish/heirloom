@@ -4,6 +4,8 @@
 // `continuationActive`, `terminationReason`, `fullyIdle`, `error`). A SessionStart hook injects
 // context as a system message step; a Stop hook keeps the agent going with
 // `decision: "continue"`. Command hooks must print a JSON object, so "nothing to say" is `{}`.
+// A PreToolUse hook gets the call as `toolCall: { name, args }` (shell: `run_command` with
+// `CommandLine`) and stops it with `decision: "deny"`.
 //
 // Stop also runs when the user cancels, on errors and at limits. Only a normal end of the turn
 // (`NO_TOOL_CALL`, nothing still running) may remind: the agent must not resume work the user
@@ -48,6 +50,22 @@ export function sessionStartOutput(text) {
 /** @param {string} message */
 export function stopOutput(message) {
   return { decision: 'continue', reason: message };
+}
+
+/**
+ * `run_command` names its own folder in `Cwd`.
+ * @param {Record<string, unknown>} raw
+ * @returns {import('./index.mjs').ToolCommand}
+ */
+export function readToolCommand(raw) {
+  const call = /** @type {{ name?: unknown, args?: { CommandLine?: unknown, Cwd?: unknown } } | undefined} */ (raw.toolCall);
+  if (call?.name !== 'run_command' || typeof call.args?.CommandLine !== 'string') return { command: null, cwd: null };
+  return { command: call.args.CommandLine, cwd: typeof call.args.Cwd === 'string' && call.args.Cwd ? call.args.Cwd : null };
+}
+
+/** @param {string} message */
+export function denyOutput(message) {
+  return { decision: 'deny', reason: message };
 }
 
 /** Nothing to say: an empty object. */

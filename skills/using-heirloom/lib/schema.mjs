@@ -561,7 +561,7 @@ export const indexSchema = object({
   tasks: recordOf(taskId),
   reminders: recordOf(object({ sourceHash: stateHash, at: timestamp })),
   lastFetch: recordOf(timestamp),
-});
+}, { optional: { mergeGateNoticed: recordOf(timestamp) } });
 
 // ---------------------------------------------------------------- probes
 

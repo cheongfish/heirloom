@@ -103,7 +103,7 @@ test('repository: the Cursor manifest points at Cursor-format hooks and rules, n
 
 test('repository: hook entry points keep LF line endings on every checkout (.gitattributes)', async () => {
   const { execFileSync } = await import('node:child_process');
-  const files = ['hooks/run-hook.cmd', 'hooks/session-start', 'hooks/stop', 'hooks/node-env'];
+  const files = ['hooks/run-hook.cmd', 'hooks/session-start', 'hooks/stop', 'hooks/pre-tool-use', 'hooks/node-env'];
   const out = execFileSync('git', ['check-attr', 'eol', '--', ...files], { cwd: ROOT, encoding: 'utf8' });
   for (const file of files) assert.match(out, new RegExp(`^${file}: eol: lf$`, 'm'), file);
 });

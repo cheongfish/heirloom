@@ -2,8 +2,11 @@
 //
 // Codex hooks take the same input fields and the same output format as Claude Code
 // (`hookSpecificOutput.additionalContext`, `decision: "block"`, `stop_hook_active`), so the
-// plugin shares hooks/hooks.json with Claude Code. The transcript differs: Codex has no file
-// reading tool. Files are read with shell commands, recorded as text, often inside the
+// plugin shares hooks/hooks.json with Claude Code. Its PreToolUse hook gets shell calls as
+// `tool_name: "Bash"` and takes the same deny output (the reason must not be empty). Its
+// `tool_input` documents only `command`, and `cwd` is the session's folder, so a `workdir` the
+// shell call names is not seen. The transcript differs: Codex has no file reading tool. Files
+// are read with shell commands, recorded as text, often inside the
 // JavaScript `exec` tool (`tools.exec_command({cmd:"cat …",workdir:"…"})`).
 
 import * as claude from './claude-code.mjs';
@@ -15,6 +18,8 @@ export const readHookInput = claude.readHookInput;
 export const sessionStartOutput = claude.sessionStartOutput;
 export const stopOutput = claude.stopOutput;
 export const emptyOutput = claude.emptyOutput;
+export const readToolCommand = claude.readToolCommand;
+export const denyOutput = claude.denyOutput;
 
 /** Tools that run shell commands. Messages, subagent and wait tools are not reads. */
 const SHELL_TOOLS = new Set(['exec', 'exec_command', 'shell', 'shell_command', 'container.exec']);

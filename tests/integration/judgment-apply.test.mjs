@@ -85,6 +85,8 @@ test('github: apply a judgment, write the paragraph into the body, record the PR
   const done = t.run('complete', ['--task', t.taskId, '--pr-url', url]);
   assert.equal(done.status, 0, done.stderr);
   assert.deepEqual(done.out.data.status, { sha: head, context: 'heirloom/understood', posted: true, error: null });
+  assert.match(done.out.data.mergeGate, /heirloom\/understood/, 'the first status on this repository: how to require it for merge');
+  assert.match(done.out.data.mergeGate, /Rulesets/);
   assert.deepEqual((await t.fake()).statuses, [{ repo: 'acme/widgets', sha: head, state: 'success', context: 'heirloom/understood', description: `Heirloom 판정 ${t.judgment.id}` }]);
   const events = await readEvents(taskPaths(t.home, t.taskId).events);
   assert.equal(deriveState(events), 'pr_created');
@@ -125,6 +127,7 @@ test('gitlab: the status is posted on the project of the merge request', async (
   const done = t.run('complete', ['--task', t.taskId, '--pr-url', 'https://gitlab.com/acme/tools/widgets/-/merge_requests/3']);
   assert.equal(done.status, 0, done.stderr);
   assert.equal(done.out.data.status.posted, true);
+  assert.equal('mergeGate' in done.out.data, false, 'GitHub only');
   assert.deepEqual((await t.fake()).statuses, [{ project: 'acme/tools/widgets', sha: head, state: 'success', name: 'heirloom/understood', description: `Heirloom 판정 ${t.judgment.id}` }]);
 });
 
@@ -136,6 +139,7 @@ test('a status that cannot be posted is reported; the PR is still recorded', asy
   assert.equal(done.status, 0, done.stderr);
   assert.equal(done.out.data.status.posted, false);
   assert.match(done.out.data.status.error, /HTTP 403/);
+  assert.equal('mergeGate' in done.out.data, false, 'nothing to require until a status was posted');
   assert.equal(done.out.data.state, 'pr_created');
 });
 

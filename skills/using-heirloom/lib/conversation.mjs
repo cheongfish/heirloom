@@ -32,7 +32,6 @@ const MAX_SESSIONS = 20;
  * @property {string} transcriptPath
  * @property {string} startedAt first hook seen for the session
  * @property {string} lastAt last hook seen for the session
- * @property {boolean} [noticed] the session was told once that work without a spec can be handed off
  */
 
 /** @param {string} text */
@@ -121,24 +120,6 @@ export async function currentSession({ home, root, now = new Date(), env = proce
   );
   if (overlapping) return { transcriptPath: null, reason: 'ambiguous' };
   return { transcriptPath: latest.transcriptPath, reason: null };
-}
-
-/**
- * Mark the session as told about handing off work without a spec. True only for the call that
- * marked it, so the notice comes once per session.
- * @param {{ home: string, root: string, transcriptPath: string, now?: Date }} options
- */
-export async function claimNotice({ home, root, transcriptPath, now = new Date() }) {
-  let claimed = false;
-  const at = now.toISOString();
-  await updateSessions(home, root, (sessions) => {
-    const entry = sessions.find((s) => s.transcriptPath === transcriptPath);
-    if (entry?.noticed) return sessions;
-    claimed = true;
-    if (entry) return sessions.map((s) => (s === entry ? { ...s, noticed: true } : s));
-    return [...sessions, { transcriptPath, startedAt: at, lastAt: at, noticed: true }];
-  });
-  return claimed;
 }
 
 /**

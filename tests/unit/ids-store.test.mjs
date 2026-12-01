@@ -13,7 +13,7 @@ import {
   readIds,
   resolveIds,
 } from '../../skills/using-heirloom/lib/ids.mjs';
-import { readIndex, taskIdFor } from '../../skills/using-heirloom/lib/store.mjs';
+import { claimMergeGateNotice, readIndex, taskIdFor } from '../../skills/using-heirloom/lib/store.mjs';
 import { repoInfo } from '../../skills/using-heirloom/lib/git.mjs';
 
 test('randomBase32 uses lowercase Crockford alphabet', () => {
@@ -145,4 +145,12 @@ test('taskIdFor: one task per (worktree, branch, spec); lookup without create', 
   assert.equal(await taskIdFor(home, key), a);
   assert.notEqual(await taskIdFor(home, { ...key, specRef: null }), a);
   assert.notEqual(await taskIdFor(home, { ...key, branch: 'feat/y' }), a);
+});
+
+test('claimMergeGateNotice: true once per repository, and the index still reads', async () => {
+  const home = await tempDir('home');
+  assert.equal(await claimMergeGateNotice(home, 'r-aaaaaaaaaa'), true);
+  assert.equal(await claimMergeGateNotice(home, 'r-aaaaaaaaaa'), false);
+  assert.equal(await claimMergeGateNotice(home, 'r-bbbbbbbbbb'), true, 'another repository is told too');
+  assert.deepEqual(Object.keys((await readIndex(home)).mergeGateNoticed ?? {}).sort(), ['r-aaaaaaaaaa', 'r-bbbbbbbbbb']);
 });

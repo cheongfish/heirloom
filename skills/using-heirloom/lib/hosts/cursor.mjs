@@ -2,9 +2,11 @@
 //
 // Hooks come from `.cursor-plugin/plugin.json` → `hooks/hooks-cursor.json` (Cursor's own format,
 // separate from the Claude Code hooks file). Cursor runs a hook with the plugin root as its
-// working directory and gives no cwd; the workspace is in `workspace_roots`. The CLI runs
-// `sessionStart` and `sessionEnd` but no `stop` hook, so there is no reminder at stop; the
-// convention comes from the always-applied rule and the sessionStart context.
+// working directory and gives no cwd at sessionStart; the workspace is in `workspace_roots`.
+// The CLI runs `sessionStart` and `sessionEnd` but no `stop` hook, so there is no reminder at
+// stop; the convention comes from the always-applied rule and the sessionStart context.
+// `beforeShellExecution` gets `command` and the shell's `cwd`, and stops the command with
+// `permission: "deny"`. Not checked against a live CLI.
 //
 // `transcript_path` is empty at sessionStart. The agent's shell has `CURSOR_CONVERSATION_ID` and
 // `AGENT_TRANSCRIPTS`, so a script the agent runs knows its own transcript exactly
@@ -28,7 +30,7 @@ export function readHookInput(raw) {
   const workspaces = Array.isArray(raw.workspace_roots) ? raw.workspace_roots.filter((p) => typeof p === 'string') : [];
   const status = raw.status;
   return {
-    cwd: workspaces[0],
+    cwd: typeof raw.cwd === 'string' && raw.cwd ? raw.cwd : workspaces[0],
     workspaces,
     transcriptPath: typeof raw.transcript_path === 'string' && raw.transcript_path ? raw.transcript_path : undefined,
     // A stop follow-up runs as a new turn with loop_count > 0.
@@ -45,6 +47,21 @@ export function sessionStartOutput(text) {
 /** @param {string} message */
 export function stopOutput(message) {
   return { followup_message: message };
+}
+
+/**
+ * beforeShellExecution input: the command line and the shell's folder.
+ * @param {Record<string, unknown>} raw
+ * @returns {import('./index.mjs').ToolCommand}
+ */
+export function readToolCommand(raw) {
+  if (typeof raw.command !== 'string') return { command: null, cwd: null };
+  return { command: raw.command, cwd: typeof raw.cwd === 'string' && raw.cwd ? raw.cwd : null };
+}
+
+/** @param {string} message */
+export function denyOutput(message) {
+  return { permission: 'deny', user_message: message, agent_message: message };
 }
 
 /** Nothing to say: an empty object. */

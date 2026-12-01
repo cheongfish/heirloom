@@ -118,4 +118,6 @@ Use `https://github.com/<owner>/<repo>/pull/<n>` or `https://<host>/<group>/<pro
 
 This also sets the `heirloom/understood` commit status on the judged commit (`data.status`). If `status.posted` is false, report `status.error`; running `complete.mjs` again retries it. A commit pushed later has no status, which shows on the PR that the judgment does not cover it.
 
+When `data.mergeGate` is set (the first status on this GitHub repository), tell the user its content once: how to require the status for merge. Otherwise the field is absent.
+
 Report the PR URL and the added or removed decision record files. Merging and deploying are outside this skill.
