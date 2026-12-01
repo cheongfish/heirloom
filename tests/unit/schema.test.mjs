@@ -130,6 +130,17 @@ test('draft v3: the required parts; probes, decisions, retires, discussions, inf
   }
 });
 
+test('draft v3: a step may name the feature it explains and how that feature behaved before and after', () => {
+  const d = /** @type {any} */ (draft());
+  Object.assign(d.steps[0], { unit: '할인 판단', before: '10개 이상이면 할인', after: '100개 이상이면 할인' });
+  assert.deepEqual(validate(draftV3Schema, d), []);
+  d.steps[0].unit = '할인\n판단';
+  d.steps[0].after = '';
+  const errors = validate(draftV3Schema, d);
+  assert.ok(errors.includes('$.steps[0].unit: 한 줄로 쓴다'), errors.join('\n'));
+  assert.ok(errors.includes('$.steps[0].after: 비어 있으면 안 됨'), errors.join('\n'));
+});
+
 test('draft v3: a multi-line summary, a step without locations, plain words on a symbol anchor and markdown locations are refused', () => {
   const d = /** @type {any} */ (draft());
   d.summary = '할인 경계를 올림\n그리고 테스트를 고침';

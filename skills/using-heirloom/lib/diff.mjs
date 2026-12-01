@@ -10,9 +10,9 @@ import { git } from './git.mjs';
 import { isMarkdownCodePath } from './schema.mjs';
 
 /** @typedef {{ kind: 'del' | 'add', text: string, n?: number }} DiffLine */
-/** @typedef {{ newStart: number, newCount: number, lines: DiffLine[] }} Hunk */
+/** @typedef {{ oldStart?: number, newStart: number, newCount: number, lines: DiffLine[] }} Hunk */
 /** @typedef {{ path: string, status: 'A' | 'M' | 'D', binary: boolean, hunks: Hunk[], head: string[] | null }} FileDiff */
-/** @typedef {{ kind: 'ctx' | 'del' | 'add', text: string, n?: number }} CodeLine */
+/** @typedef {{ kind: 'ctx' | 'del' | 'add', text: string, n?: number, o?: number }} CodeLine `n` head line number, `o` merge-base line number */
 /** @typedef {{ file: string, lines?: [number, number], symbol?: string }} Loc */
 
 /** Lines of an excerpt the screen shows at most. */
@@ -38,9 +38,10 @@ export function parseUnifiedDiff(out) {
   let next = 0;
   let binary = false;
   for (const line of out.split('\n')) {
-    const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (m) {
-      hunk = { newStart: Number(m[1]), newCount: m[2] === undefined ? 1 : Number(m[2]), lines: [] };
+      // `-N,0` names the line before an insertion, so the first deleted line is N only when count > 0.
+      hunk = { oldStart: Number(m[1]), newStart: Number(m[3]), newCount: m[4] === undefined ? 1 : Number(m[4]), lines: [] };
       next = hunk.newStart;
       hunks.push(hunk);
       continue;
@@ -105,28 +106,37 @@ const deletionAt = (h) => (h.newCount > 0 ? h.newStart : h.newStart + 1);
  * @param {FileDiff | undefined} diff
  * @param {string[]} head head text lines of the file
  * @param {[number, number] | undefined} range
+ * @param {{ base?: boolean }} [options] `base`: give context and deleted lines their merge-base
+ *   line number `o`, so the code before the change can be shown with its own numbers
  * @returns {CodeLine[]}
  */
-export function excerpt(diff, head, range) {
+export function excerpt(diff, head, range, { base = false } = {}) {
   const hunks = diff?.hunks ?? [];
   if (!range) return hunks.flatMap((h) => h.lines.filter((l) => l.kind === 'del').map((l) => ({ kind: /** @type {const} */ ('del'), text: l.text })));
   const [from, to] = range;
   const added = new Set(hunks.flatMap((h) => h.lines.filter((l) => l.kind === 'add').map((l) => l.n)));
   // Deleted lines go before the first head line of their hunk inside the range; a pure deletion
   // right before `from` or right after `to` belongs to the range, as `covers` counts it.
-  /** @type {Map<number, DiffLine[]>} */
+  /** @type {Map<number, { line: DiffLine, o: number }[]>} */
   const deletedBefore = new Map();
   for (const h of hunks) {
     const dels = h.lines.filter((l) => l.kind === 'del');
     if (!dels.length || !covers(range, h, dels[0])) continue;
     const at = h.newCount > 0 ? Math.max(h.newStart, from) : deletionAt(h);
-    deletedBefore.set(at, [...(deletedBefore.get(at) ?? []), ...dels]);
+    deletedBefore.set(at, [...(deletedBefore.get(at) ?? []), ...dels.map((line, i) => ({ line, o: (h.oldStart ?? 0) + i }))]);
   }
+  /** How many lines head line `n` moved by: added minus deleted lines of the hunks before it. @param {number} n */
+  const shift = (n) =>
+    hunks
+      .filter((h) => (h.newCount > 0 ? h.newStart + h.newCount - 1 < n : h.newStart < n))
+      .reduce((s, h) => s + h.lines.filter((l) => l.kind === 'add').length - h.lines.filter((l) => l.kind === 'del').length, 0);
   /** @type {CodeLine[]} */
   const out = [];
   for (let n = from; n <= to + 1; n += 1) {
-    for (const d of deletedBefore.get(n) ?? []) out.push({ kind: 'del', text: d.text });
-    if (n <= to && n <= head.length) out.push({ kind: added.has(n) ? 'add' : 'ctx', text: head[n - 1], n });
+    for (const d of deletedBefore.get(n) ?? []) out.push(base && d.o > 0 ? { kind: 'del', text: d.line.text, o: d.o } : { kind: 'del', text: d.line.text });
+    if (n > to || n > head.length) continue;
+    if (added.has(n)) out.push({ kind: 'add', text: head[n - 1], n });
+    else out.push(base ? { kind: 'ctx', text: head[n - 1], n, o: n - shift(n) } : { kind: 'ctx', text: head[n - 1], n });
   }
   return out;
 }

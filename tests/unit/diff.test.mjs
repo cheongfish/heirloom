@@ -58,6 +58,27 @@ test('excerpt: head lines of the range with the deleted lines put back where the
   assert.deepEqual(excerpt(d, HEAD, [20, 24]).map((l) => l.kind), ['ctx', 'ctx', 'ctx', 'ctx', 'ctx']);
 });
 
+test('excerpt with base numbers: context and deleted lines carry their merge-base line number', () => {
+  const d = diffs().get('src/ship.mjs');
+  assert.deepEqual(excerpt(d, HEAD, [11, 13], { base: true }), [
+    { kind: 'ctx', text: 'line 11', n: 11, o: 11 },
+    { kind: 'del', text: '  return total > FREE_LIMIT;', o: 12 },
+    { kind: 'add', text: '  return total >= FREE_THRESHOLD;', n: 12 },
+    { kind: 'ctx', text: 'line 13', n: 13, o: 13 },
+  ]);
+  // After the pure deletion of base line 27, head line 27 was base line 28.
+  assert.deepEqual(
+    excerpt(d, HEAD, [26, 27], { base: true }).map((l) => [l.kind, l.n, l.o]),
+    [
+      ['ctx', 26, 26],
+      ['del', undefined, 27],
+      ['ctx', 27, 28],
+    ],
+  );
+  // Without the option nothing changes, so step fingerprints stay as they were.
+  assert.equal(excerpt(d, HEAD, [11, 13]).some((l) => 'o' in l), false);
+});
+
 test('unexplainedChanges: changed lines no location covers, as stable items', () => {
   const all = unexplainedChanges(diffs(), []);
   assert.deepEqual(all.map((u) => [u.file, u.lines, u.code.length]), [

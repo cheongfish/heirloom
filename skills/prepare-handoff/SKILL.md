@@ -87,10 +87,12 @@ Read the diff (`git diff <base.mergeBase>`, plus untracked files in `source.file
   "summary": "5만 원 주문이 무료 배송으로 바뀜",
   "compare": {
     "type": "table",
+    "node": "judge",
     "rows": [
       { "situation": "49,999원 주문", "before": "배송비 3,000원", "after": "배송비 3,000원" },
       { "situation": "50,000원 주문", "before": "배송비 3,000원", "after": "무료 배송" },
-      { "situation": "50,001원 주문", "before": "무료 배송", "after": "무료 배송" }
+      { "situation": "50,001원 주문", "before": "무료 배송", "after": "무료 배송" },
+      { "situation": "50,000원 주문 결제 금액", "before": "53,000원", "after": "50,000원", "node": "order" }
     ],
     "evidence": { "probe": "p1", "text": "50,000원 주문 배송비 3,000원 → 0원" }
   },
@@ -108,8 +110,11 @@ Read the diff (`git diff <base.mergeBase>`, plus untracked files in `source.file
   "steps": [
     {
       "id": "s1",
+      "unit": "무료 배송 판단",
       "title": "무료 배송 기준이 \"5만 원 초과\"에서 \"5만 원 이상\"으로 바뀜",
-      "body": ["isFreeShipping()의 비교 연산자가 바뀌었습니다.", "정확히 50,000원인 주문만 결과가 달라집니다."],
+      "before": "합계가 50,000원을 넘어야 무료 배송",
+      "after": "합계가 50,000원 이상이면 무료 배송",
+      "body": ["기준 금액은 그대로이고, 기준과 같은 금액을 어느 쪽에 넣을지만 바뀌었습니다.", "정확히 50,000원인 주문만 결과가 달라집니다."],
       "locs": [{ "file": "src/shipping.mjs", "lines": [13, 13], "symbol": "FREE_THRESHOLD" }],
       "evidence": { "probe": "p1", "text": "50,000원 주문 배송비 3,000원 → 0원" },
       "sources": [{ "ref": "docs/specs/shipping.md", "lines": [12, 12], "quote": "5만 원 이상 구매 시 무료 배송" }]
@@ -123,7 +128,7 @@ Read the diff (`git diff <base.mergeBase>`, plus untracked files in `source.file
 Write the texts in the project's language, for a reader who knows the product but not this code.
 
 - `summary`: one line saying what this work did, in plain words. It titles the task in the dashboard.
-- `compare`: the change seen from outside, before and after, in the form that shows it best. Pick one `type`:
+- `compare`: the change seen from outside, before and after, in the form that shows it best. The person reads it one side at a time (수정 전, then 수정 후) next to the code of a flow node, so the changed values must stand out on each side. Pick one `type`:
 
   | `type` | For | Fields |
   | --- | --- | --- |
@@ -137,12 +142,16 @@ Write the texts in the project's language, for a reader who knows the product bu
   | `text` | one message or value | `before`, `after` |
   | `table` | anything else | `rows` `{ situation, before, after }` |
 
+  `node`? names the `flow` node whose code makes the behavior. Put it on the view for all of it, and on a row (`table` rows, `cases`, `record` fields, `matrix` rows) whose behavior comes from another node. Selecting a row shows that node's code before and after the change. A node id that is not in `flow` is refused.
+
 - `flow`: the functions the changed behavior passes through, in call order, including unchanged ones that matter for understanding. Heirloom marks the nodes whose lines changed.
 - `lanes`: the modules involved and what each is responsible for. `delta` says how a module's responsibility changed (`before`? → `after`, or `subject` + `after` such as `{ "subject": "매니저", "after": "+ 환불 승인" }`). `notes`: short badges such as `책임 이동 없음` (no responsibility moved).
-- `steps`: the explanation the person judges, one step at a time. Aim for 2 to 5 steps; more than 7 warns. Each step:
-  - `title`: one line, the point of the step.
-  - `body`: 1 to 3 sentences, each at most 160 characters. Say what the code does now and why it matters; do not restate the code.
-  - `locs`: the lines this step explains, at head: `{ "file", "lines": [from, to], "symbol"? }`. A deleted file is named without `lines`. Keep ranges tight: the person sees exactly these lines with the diff marked.
+- `steps`: the explanation the person judges, one step at a time. Split the work by feature, not by file or line: one step per feature the change touches, saying how that feature changed. Aim for 2 to 5 steps; more than 7 warns. The step screen shows no code (the code is in 달라진 동작), so the words must carry the change. Each step:
+  - `unit`: the feature, in a few words (`무료 배송 판단`, `장바구니 안내`).
+  - `title`: one line, how that feature changed.
+  - `before` / `after`: one line each, how the feature behaved before and after the change.
+  - `body`: 1 to 3 sentences, each at most 160 characters. Say why it changed and what else it affects; do not restate the code.
+  - `locs`: the lines this step explains, at head: `{ "file", "lines": [from, to], "symbol"? }`. A deleted file is named without `lines`. Keep ranges tight: they decide which changed lines count as explained.
   - `evidence`? `{ "probe", "text" }`: a probe that shows the step. Every number and every string in double quotes in `text` must appear in that probe's command or outputs.
   - `sources`? spec lines or the user's words the step rests on (see below).
   - `reply`?: only when the last judgment asked a question about this step: the direct answer.

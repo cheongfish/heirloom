@@ -220,6 +220,30 @@ test('v3: the before and after view is well formed', async () => {
   ]) assert.deepEqual(await errorsOf(ok), [], ok.type);
 });
 
+test('v3: rows of the before and after view point at flow nodes that exist', async () => {
+  const root = await fixture();
+  /** @param {any} compare */
+  const errorsOf = async (compare) => {
+    const d = draft();
+    d.compare = compare;
+    return (await run(root, d)).errors;
+  };
+  for (const ok of [
+    { type: 'table', node: 'total', rows: [{ situation: '12개 구매', before: '108원', after: '120원', node: 'total' }, { situation: '주문', before: 'a', after: 'a', node: 'order' }] },
+    { type: 'cases', cases: [{ title: '12개', before: '108', after: '120', node: 'total' }] },
+    { type: 'record', fields: [{ name: 'note', before: '초과', after: '이상', node: 'order' }] },
+    { type: 'matrix', cols: ['조회'], rows: [{ label: '상담원', cells: [[true, false]], node: 'total' }] },
+    { type: 'text', before: '5만 원 초과', after: '5만 원 이상', node: 'total' },
+  ]) assert.deepEqual(await errorsOf(ok), [], ok.type);
+  assert.deepEqual(await errorsOf({ type: 'table', node: 'nope', rows: [{ situation: '12개 구매', before: '108원', after: '120원', node: 'gone' }] }), [
+    '$.compare.node: flow에 없는 노드 (nope)',
+    '$.compare.rows[0].node: flow에 없는 노드 (gone)',
+  ]);
+  assert.deepEqual(await errorsOf({ type: 'cases', cases: [{ title: '12개', before: '108', after: '120', node: 'x' }] }), ['$.compare.cases[0].node: flow에 없는 노드 (x)']);
+  assert.deepEqual(await errorsOf({ type: 'record', fields: [{ name: 'n', before: 'a', after: 'b', node: 'x' }] }), ['$.compare.fields[0].node: flow에 없는 노드 (x)']);
+  assert.deepEqual(await errorsOf({ type: 'matrix', cols: ['조회'], rows: [{ label: '상담원', cells: [[true, false]], node: 'x' }] }), ['$.compare.rows[0].node: flow에 없는 노드 (x)']);
+});
+
 test('v3: lane files and decision proposals must match repository files', async () => {
   const root = await fixture();
   const d = draft();

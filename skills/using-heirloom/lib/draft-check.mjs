@@ -251,7 +251,7 @@ async function checkDraftV3({ root, input, draft, repoFiles, diffs, conversation
     });
   });
 
-  checkCompare(enriched.compare, errors);
+  checkCompare(enriched.compare, new Set(flow.map((/** @type {any} */ n) => n.id)), errors);
 
   const decisionCheck = decisionChecker({ root, repoFiles, probes, errors });
   const decisions = Array.isArray(enriched.decisions) ? enriched.decisions : [];
@@ -298,13 +298,22 @@ async function checkDraftV3({ root, input, draft, repoFiles, diffs, conversation
 
 /**
  * Checks of the before and after view that the schema cannot say: table shapes, known state
- * ids and ordered number line segments.
+ * ids, ordered number line segments and flow nodes that exist.
  * @param {any} c
+ * @param {Set<unknown>} nodes ids of the draft's flow nodes
  * @param {string[]} errors
  */
-function checkCompare(c, errors) {
+function checkCompare(c, nodes, errors) {
   if (!isObject(c)) return;
   const at = '$.compare';
+  /** @param {unknown} n @param {string} where */
+  const knownNode = (n, where) => {
+    if (typeof n === 'string' && !nodes.has(n)) errors.push(`${where}.node: flow에 없는 노드 (${n})`);
+  };
+  knownNode(c.node, at);
+  for (const key of ['rows', 'cases', 'fields']) {
+    if (Array.isArray(c[key])) c[key].forEach((/** @type {any} */ r, /** @type {number} */ i) => isObject(r) && knownNode(r.node, `${at}.${key}[${i}]`));
+  }
   if (c.type === 'matrix' && Array.isArray(c.cols) && Array.isArray(c.rows)) {
     c.rows.forEach((/** @type {any} */ r, /** @type {number} */ i) => {
       if (isObject(r) && Array.isArray(r.cells) && r.cells.length !== c.cols.length) errors.push(`${at}.rows[${i}].cells: 열(cols) ${c.cols.length}개와 칸 수(${r.cells.length})가 다름`);
