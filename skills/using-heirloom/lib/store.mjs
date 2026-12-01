@@ -1,4 +1,5 @@
-// ~/.heirloom/index.json: worktree registry, task-key mapping, reminders, fetch times.
+// ~/.heirloom/index.json: worktree registry, task-key mapping, reminders, fetch times, and the
+// repositories told once how to require the judgment status for merge.
 
 import { readJson, withLock, writeJsonAtomic } from './fsx.mjs';
 import { newTaskId } from './ids.mjs';
@@ -13,6 +14,7 @@ import { assertValid, indexSchema } from './schema.mjs';
  * @property {Record<string, string>} tasks
  * @property {Record<string, { sourceHash: string, at: string }>} reminders
  * @property {Record<string, string>} lastFetch
+ * @property {Record<string, string>} [mergeGateNoticed] repoId → when the merge gate notice was given
  */
 
 /** @returns {Index} */
@@ -83,6 +85,22 @@ export function tasksForWorktree(index, worktreeId) {
   return Object.entries(index.tasks)
     .filter(([key]) => key.startsWith(`${worktreeId}|`))
     .map(([key, taskId]) => ({ key, taskId }));
+}
+
+/**
+ * Mark that this repository got the merge gate notice. True only for the call that marked it,
+ * so the notice comes once per repository.
+ * @param {string} home
+ * @param {string} repoId
+ * @returns {Promise<boolean>}
+ */
+export async function claimMergeGateNotice(home, repoId) {
+  return updateIndex(home, (index) => {
+    index.mergeGateNoticed ??= {};
+    if (index.mergeGateNoticed[repoId]) return false;
+    index.mergeGateNoticed[repoId] = new Date().toISOString();
+    return true;
+  });
 }
 
 /**

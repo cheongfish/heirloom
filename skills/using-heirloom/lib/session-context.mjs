@@ -93,6 +93,10 @@ async function projectSection(cwd, home) {
     if (scope.length > SCOPE_SHOWN) lines.push(`- … ${scope.length - SCOPE_SHOWN}개 더 있음.`);
   }
   if (errors.length) lines.push('', `읽지 못한 기록 ${errors.length}개: ${errors.map((e) => e.split(': ')[0]).join(', ')}`);
+  // Without a target branch, merge checks and the stop reminder stop silently; say so once here.
+  if (view.merge.status === 'unknown') {
+    lines.push('', `대상 브랜치를 정할 수 없음(${view.merge.reason ?? '이유 모름'}): 설정하기 전에는 머지 판정과 Stop 훅의 인계 확인이 동작하지 않는다 → 사용자에게 알리고, \`git remote set-head origin --auto\`를 실행하거나 .heirloom/config.json에 baseBranch를 두도록 안내한다.`);
+  }
 
   const ids = await readIds(info, home);
   if (ids) {

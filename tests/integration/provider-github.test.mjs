@@ -44,8 +44,9 @@ test('apply → gh pr create → apply finds the PR → complete records it with
 
   const done = t.run('complete', ['--task', t.taskId, '--pr-url', PR_URL]);
   assert.equal(done.status, 0, done.stderr);
-  const { status, ...rest } = done.out.data;
+  const { status, mergeGate, ...rest } = done.out.data;
   assert.deepEqual(rest, { taskId: t.taskId, state: 'pr_created', prUrl: PR_URL, provider: 'github' });
+  assert.match(mergeGate, /heirloom\/understood/, 'the first status on this repository');
   assert.deepEqual([status.sha, status.posted], [t.repo.git('rev-parse', 'HEAD'), true]);
   const event = await t.lastEvent();
   assert.deepEqual([event?.type, event?.provider, event?.url], ['pr_created', 'github', PR_URL]);

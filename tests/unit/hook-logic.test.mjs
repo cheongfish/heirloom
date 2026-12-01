@@ -210,6 +210,21 @@ test('session context: no scope section without decisions', async () => {
   assert.doesNotMatch(context, /결정 기록 범위/);
 });
 
+test('session context: says once when the target branch cannot be resolved, and how to set it', async () => {
+  const { repo, home } = await workRepo();
+  assert.doesNotMatch(await buildSessionContext({ cwd: repo.dir, home, pluginRoot: PLUGIN_ROOT }), /대상 브랜치를 정할 수 없음/);
+
+  repo.git('remote', 'set-head', 'origin', '-d');
+  const context = await buildSessionContext({ cwd: repo.dir, home, pluginRoot: PLUGIN_ROOT });
+  const project = /** @type {string} */ (/<heirloom-project>([\s\S]*)<\/heirloom-project>/.exec(context)?.[1]);
+  const lines = project.split('\n').filter((l) => l.includes('대상 브랜치를 정할 수 없음'));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /origin\/HEAD/, 'the reason');
+  assert.match(lines[0], /머지 판정과 Stop 훅/);
+  assert.match(lines[0], /git remote set-head origin --auto/);
+  assert.match(lines[0], /baseBranch/);
+});
+
 test('session context: does not create id files in a repository never used with Heirloom', async () => {
   const { repo, home } = await workRepo();
   await buildSessionContext({ cwd: repo.dir, home, pluginRoot: PLUGIN_ROOT });

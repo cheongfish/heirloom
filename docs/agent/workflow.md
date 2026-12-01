@@ -76,9 +76,9 @@ If the PR or MR is closed without merge, the task expires and its records never 
 
 ### Requiring the status for merge
 
-Heirloom does not make `heirloom/understood` a merge requirement; each repository decides. With it required, a commit pushed after the judgment cannot be merged until it is judged again.
+Heirloom does not make `heirloom/understood` a merge requirement; each repository decides. With it required, a commit pushed after the judgment cannot be merged until it is judged again. The push guard stops only the agent; the merge gate is the one check a push you make yourself cannot skip.
 
-- GitHub: in the repository's Settings → Rules → Rulesets (or a branch protection rule under Branches), turn on "Require status checks to pass" for the target branch and add `heirloom/understood`. It shows up in the list only after the status was posted once.
+- GitHub: in the repository's Settings → Rules → Rulesets (or a branch protection rule under Branches), turn on "Require status checks to pass" for the target branch and add `heirloom/understood`. It shows up in the list only after the status was posted once, so the agent tells you this the first time Heirloom posts the status to a repository.
 - GitLab: a commit status posted through the API counts toward the commit's pipeline status. Turning on "Pipelines must succeed" under Settings → Merge requests makes it a merge requirement, but how this behaves in a project without CI can depend on the GitLab version and settings. Push one commit after a judgment and check that merging is really blocked.
 
 ### Decision records
