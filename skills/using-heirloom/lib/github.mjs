@@ -83,11 +83,11 @@ export async function findOpenPr({ cwd, repo, head }) {
 /**
  * State of a pull request by URL: 'OPEN', 'CLOSED' (closed without merge) or 'MERGED'.
  * Network errors are retried once.
- * @param {{ cwd: string, url: string }} options
+ * @param {{ cwd: string, url: string, timeoutMs?: number }} options
  * @returns {Promise<'OPEN' | 'CLOSED' | 'MERGED'>}
  */
-export async function prState({ cwd, url }) {
-  const text = await withRetry(() => gh(['pr', 'view', url, '--json', 'state'], { cwd }));
+export async function prState({ cwd, url, timeoutMs }) {
+  const text = await withRetry(() => gh(['pr', 'view', url, '--json', 'state'], { cwd, timeoutMs }));
   let state;
   try {
     state = JSON.parse(text).state;

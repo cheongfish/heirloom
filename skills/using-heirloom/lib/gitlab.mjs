@@ -103,13 +103,13 @@ export function normalizeMrState(state) {
 
 /**
  * State of a merge request by URL. Network errors are retried once.
- * @param {{ cwd: string, url: string }} options
+ * @param {{ cwd: string, url: string, timeoutMs?: number }} options
  * @returns {Promise<'OPEN' | 'CLOSED' | 'MERGED'>}
  */
-export async function mrState({ cwd, url }) {
+export async function mrState({ cwd, url, timeoutMs }) {
   const mr = parseMrUrl(url);
   if (!mr) throw new HeirloomError('E_INPUT', `GitLab MR URL이 아님: ${url}`);
-  const text = await withRetry(() => glab(['api', '--hostname', mr.host, `${projectRef(mr.repo)}/merge_requests/${mr.iid}`], { cwd }));
+  const text = await withRetry(() => glab(['api', '--hostname', mr.host, `${projectRef(mr.repo)}/merge_requests/${mr.iid}`], { cwd, timeoutMs }));
   return normalizeMrState(parseJson(text, 'glab api merge_request')?.state);
 }
 

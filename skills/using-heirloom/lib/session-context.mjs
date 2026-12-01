@@ -1,6 +1,6 @@
 // Session-start context: the handoff convention, two rules, the scope of decision records and
 // this worktree's open handoffs.
-// Read-only: never creates ids or files.
+// Creates no ids or files. The one write ends tasks: a merged change or PR, or a PR closed without merge.
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -13,12 +13,15 @@ import { readIds } from './ids.mjs';
 import { findProjectRules } from './project-rules.mjs';
 import { remoteProvider, taskRemote } from './remote.mjs';
 import { taskPaths } from './paths.mjs';
+import { checkPrExpiry, recordMerged, reviewState } from './pr-expiry.mjs';
 import { appliedTaskMerged, recordView } from './record-status.mjs';
 import { readIndex, tasksForWorktree } from './store.mjs';
 import { testCadenceBlock } from './test-cadence.mjs';
 import { codeMatches } from './judgment-pr.mjs';
 
 const SCOPE_SHOWN = 30;
+/** Wait for gh or glab at session start. The PR tasks are asked together, so this bounds the whole wait. */
+const PR_WAIT_MS = 1200;
 
 /** What the person chose for the spec of a step they reverted. @type {Record<string, string>} */
 const SPEC_LABEL = { 'spec-wrong': 'spec이 틀림', defer: '미룸', snapshot: '스냅샷' };
@@ -42,6 +45,33 @@ async function prImpossible(home, taskId) {
   const root = input.repo.root;
   const { url } = await taskRemote(root, input.base.ref);
   return (await remoteProvider({ cwd: root, url })).provider === null;
+}
+
+/**
+ * Where a `pr_created` task's PR stands: merged into the local target branch, else what gh or glab
+ * answers in time. A merged or closed PR ends the task here, so it is not asked again.
+ * @param {string} home
+ * @param {string} taskId
+ * @returns {Promise<'merged' | 'closed' | 'open'>} 'open' also when nobody could tell
+ */
+async function prOutcome(home, taskId) {
+  if (await appliedTaskMerged({ home, taskId })) {
+    await recordMerged({ home, taskId, reason: 'branch_merged' });
+    return 'merged';
+  }
+  // A late answer is dropped: a task expired after this session's context was written would never be reported.
+  let late = false;
+  const lookup = async (/** @type {{ cwd: string, url: string }} */ o) => {
+    const state = await reviewState({ ...o, timeoutMs: PR_WAIT_MS });
+    if (late) throw new Error('late');
+    return state;
+  };
+  const check = await withTimeout(checkPrExpiry({ home, taskId, lookup }), PR_WAIT_MS).catch(() => {
+    late = true;
+    return null;
+  });
+  if (check?.state === 'expired') return 'closed';
+  return check?.pr === 'MERGED' ? 'merged' : 'open';
 }
 
 /** @param {string} text */
@@ -103,21 +133,33 @@ async function projectSection(cwd, home) {
     const index = await readIndex(home);
     /** @type {string[]} */
     const pending = [];
-    for (const { taskId } of tasksForWorktree(index, ids.worktreeId)) {
-      const events = await readEvents(taskPaths(home, taskId).events);
-      const state = deriveState(events);
+    const tasks = await Promise.all(
+      tasksForWorktree(index, ids.worktreeId).map(async ({ taskId }) => {
+        const events = await readEvents(taskPaths(home, taskId).events);
+        const state = deriveState(events);
+        return { taskId, events, state, pr: state === 'pr_created' ? await prOutcome(home, taskId) : null };
+      }),
+    );
+    for (const { taskId, events, state, pr: outcome } of tasks) {
       if (state === 'approved') pending.push(`- ${taskId}: 승인됨, 아직 반영되지 않음 → 사용자에게 알리고, 요청하면 apply-approval 스킬로 처리한다.`);
       else if (state === 'applied') {
-        if (await appliedTaskMerged({ home, taskId })) continue;
+        if (await appliedTaskMerged({ home, taskId })) {
+          await recordMerged({ home, taskId, reason: 'branch_merged' });
+          continue;
+        }
         if (await prImpossible(home, taskId)) pending.push(`- ${taskId}: 기록 파일을 썼고 PR·MR은 만들 수 없음(지원하지 않는 원격) → 사용자가 직접 머지한다. 대상 브랜치에 머지되면 이 목록에서 빠진다.`);
         else pending.push(`- ${taskId}: 기록 파일을 썼지만 PR이 아직 없음 → apply-approval 스킬로 이어서 처리한다.`);
       }
       else if (state === 'stale') pending.push(`- ${taskId}: 판정 이후 코드가 바뀜(재확인 필요) → prepare-handoff를 다시 실행하면 설명이나 가리키는 코드가 달라진 단계만 다시 판정받는다. 기존 판정은 보존된다.`);
       else if (state === 'awaiting_approval') pending.push(`- ${taskId}: 대시보드에서 사람의 승인을 기다리는 중.`);
       else if (state === 'pr_created') {
-        if (await appliedTaskMerged({ home, taskId })) continue;
-        // After the PR, new commits are not covered by the judgment.
         const pr = /** @type {any} */ (events.filter((e) => e.type === 'pr_created').at(-1));
+        if (outcome === 'merged') continue;
+        if (outcome === 'closed') {
+          pending.push(`- ${taskId}: PR ${pr?.url}이 머지 없이 닫혀 작업이 만료됨 → 사용자에게 알린다. 같은 변경을 다시 올리려면 prepare-handoff로 새로 인계한다.`);
+          continue;
+        }
+        // After the PR, new commits are not covered by the judgment.
         const input = /** @type {any} */ (await readJson(taskPaths(home, taskId).input));
         if (typeof pr?.statusSha === 'string' && input && !(await codeMatches({ input, judgedFiles: input.source.files })).ok) {
           pending.push(`- ${taskId}: PR ${pr.url}의 판정은 ${pr.statusSha.slice(0, 7)} 기준인데 그 뒤 코드가 바뀜. 새 커밋에는 heirloom/understood 상태가 없다 → 변경을 마쳤으면 prepare-handoff로 재확인한다.`);

@@ -61,8 +61,8 @@ test('invalid transitions are rejected', () => {
 });
 
 test('terminal states accept nothing', () => {
-  for (const terminal of ['discarded', 'expired']) {
-    for (const type of ['prepared', 'discarded', 'expired', 'dashboard_opened']) {
+  for (const terminal of ['discarded', 'expired', 'merged']) {
+    for (const type of ['prepared', 'discarded', 'expired', 'merged', 'dashboard_opened', 'stale']) {
       assert.throws(() => nextState(/** @type {any} */ (terminal), ev(type)), `${terminal} -> ${type}`);
     }
   }
@@ -82,6 +82,14 @@ test('failure, staleness, discard and expiry', () => {
   assert.throws(() => nextState('awaiting_approval', ev('stale')));
   assert.equal(nextState('awaiting_approval', ev('discarded', { reason: 'user' })), 'discarded');
   assert.equal(nextState('pr_created', ev('expired', { reason: 'pr_closed' })), 'expired');
+});
+
+test('a task whose change reached the target branch ends as merged, with or without a PR', () => {
+  assert.equal(nextState('applied', ev('merged', { reason: 'branch_merged' })), 'merged');
+  assert.equal(nextState('pr_created', ev('merged', { reason: 'pr_merged', url: 'u' })), 'merged');
+  for (const from of ['prepared', 'awaiting_approval', 'approved', 'stale', 'returned']) {
+    assert.throws(() => nextState(/** @type {any} */ (from), ev('merged')), from);
+  }
 });
 
 test('appendEvent validates against the log and stamps time', async (t) => {

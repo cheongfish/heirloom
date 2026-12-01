@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { cloneRepo, makeRepo, tempDir } from '../helpers/git-fixture.mjs';
-import { appendEvent, deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
+import { appendEvent, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { repoInfo } from '../../skills/using-heirloom/lib/git.mjs';
 import { resolveIds } from '../../skills/using-heirloom/lib/ids.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -277,7 +277,7 @@ test('session context lists only the scope of schema 2 decisions', async () => {
   assert.ok(!text.includes('선택'), 'no record text');
 });
 
-test('PR expiry: closed expires, merged and unknown keep waiting; the list cache skips merged PRs', async () => {
+test('PR state: closed expires, merged ends the task, unknown keeps waiting; the list asks only waiting PRs again', async () => {
   const { repo, home } = await setup();
   const closed = await ownTask(home, repo.dir, 'a', 'pr_created');
   const merged = await ownTask(home, repo.dir, 'b', 'pr_created');
@@ -295,7 +295,8 @@ test('PR expiry: closed expires, merged and unknown keep waiting; the list cache
   };
   const check = (/** @type {string} */ taskId) => checkPrExpiry({ home, taskId, lookup });
   assert.deepEqual(await check(unknown), { state: 'pr_created', pr: null, reason: 'gh 실행 파일을 찾지 못함' });
-  assert.deepEqual(await check(merged), { state: 'pr_created', pr: 'MERGED', reason: null });
+  assert.deepEqual(await check(merged), { state: 'merged', pr: 'MERGED', reason: null });
+  assert.deepEqual((await readEvents(taskPaths(home, merged).events)).at(-1)?.reason, 'pr_merged');
   assert.deepEqual(await check(closed), { state: 'expired', pr: 'CLOSED', reason: null });
   assert.deepEqual(await check(closed), { state: 'expired', pr: null, reason: 'not_pr_created' });
   assert.deepEqual((await readEvents(taskPaths(home, closed).events)).at(-1)?.reason, 'pr_closed');
@@ -306,8 +307,7 @@ test('PR expiry: closed expires, merged and unknown keep waiting; the list cache
   const refresh = (/** @type {number} */ now) => refreshPrExpiry({ home, taskIds: [merged, unknown], cache, now, lookup });
   assert.deepEqual(await refresh(0), []);
   await refresh(60_000);
-  assert.deepEqual(asked.sort(), [merged, unknown].sort(), 'each asked once within the TTL');
+  assert.deepEqual(asked, [unknown], 'asked once within the TTL; a merged task is not asked');
   await refresh(10 * 60_000);
-  assert.deepEqual(asked.slice(2), [unknown], 'a merged PR is never asked again; an unknown one is after the TTL');
-  assert.equal(deriveState(await readEvents(taskPaths(home, merged).events)), 'pr_created');
+  assert.deepEqual(asked, [unknown, unknown], 'an unknown one is asked again after the TTL');
 });

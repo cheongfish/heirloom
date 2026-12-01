@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 import { approvedTask } from '../helpers/handoff-fixture.mjs';
 import { applyApproval, listPendingApprovals } from '../../skills/using-heirloom/lib/apply.mjs';
+import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { isStaleTask } from '../../skills/using-heirloom/lib/overview.mjs';
+import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { appliedTaskMerged } from '../../skills/using-heirloom/lib/record-status.mjs';
 import { buildSessionContext } from '../../skills/using-heirloom/lib/session-context.mjs';
 
@@ -95,6 +97,17 @@ for (const [name, how, edits] of /** @type {const} */ ([
     assert.doesNotMatch(await context(t), new RegExp(t.taskId));
   });
 }
+
+test('local remote, merged: session start ends the task, so deleting the branch does not bring it back', async () => {
+  const t = await appliedLocalTask();
+  await hostMerge(t, 'squash');
+  await context(t);
+  assert.equal(deriveState(await readEvents(taskPaths(t.home, t.taskId).events)), 'merged');
+  t.repo.git('checkout', '-q', '--detach');
+  t.repo.git('branch', '-q', '-D', 'feat');
+  assert.doesNotMatch(await context(t), new RegExp(t.taskId));
+  assert.deepEqual(await listPendingApprovals({ home: t.home, cwd: t.repo.dir }), []);
+});
 
 test('local remote, the target branch changed the same file another way: still waiting', async () => {
   const t = await appliedLocalTask();

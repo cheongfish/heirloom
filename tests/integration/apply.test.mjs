@@ -146,6 +146,43 @@ test('a missed approval event is recovered: the pending list and the session sta
   assert.deepEqual(await listPendingApprovals({ home: t.home, cwd: t.repo.dir }), []);
 });
 
+/**
+ * A task with PR 7 recorded, whose code changed after the judgment, and the PR now in `prState`.
+ * @param {'OPEN' | 'CLOSED' | 'MERGED'} prState
+ */
+async function prTaskChangedSince(prState) {
+  const url = 'https://github.com/acme/widgets/pull/7';
+  const t = await approvedTask();
+  await applyAny({ home: t.home, taskId: t.taskId });
+  await completePr({ home: t.home, taskId: t.taskId, prUrl: url });
+  await writeFile(path.join(t.repo.dir, 'src', 'cart.mjs'), `${CART_HEAD}// later\n`);
+  t.repo.commitAll('later');
+  await writeFile(t.ghState, JSON.stringify({ prs: [{ number: 7, url, state: prState, headRefName: 'feat', baseRefName: 'main' }] }));
+  return { ...t, url, context: () => buildSessionContext({ cwd: t.repo.dir, home: t.home, pluginRoot: ROOT }) };
+}
+
+test('session start asks for the PR state: a PR closed without merge expires the task and is reported once', async () => {
+  const t = await prTaskChangedSince('CLOSED');
+  assert.match(await t.context(), new RegExp(`${t.taskId}: PR ${t.url}이 머지 없이 닫혀 작업이 만료됨`));
+  assert.equal(await stateOf(t.home, t.taskId), 'expired');
+  assert.doesNotMatch(await t.context(), new RegExp(t.taskId));
+});
+
+test('session start asks for the PR state: a merged PR ends the task and is not asked again, an open one needs a recheck', async () => {
+  const merged = await prTaskChangedSince('MERGED');
+  assert.doesNotMatch(await merged.context(), new RegExp(merged.taskId));
+  assert.equal(await stateOf(merged.home, merged.taskId), 'merged');
+  merged.repo.git('checkout', '-q', '--detach');
+  merged.repo.git('branch', '-q', '-D', 'feat');
+  const asked = (await ghCalls(merged.log)).filter((a) => a[0] === 'pr' && a[1] === 'view').length;
+  assert.doesNotMatch(await merged.context(), new RegExp(merged.taskId));
+  assert.equal((await ghCalls(merged.log)).filter((a) => a[0] === 'pr' && a[1] === 'view').length, asked, 'no gh call once merged, even with the branch deleted');
+  await rejectsWith(applyAny({ home: merged.home, taskId: merged.taskId }), 'E_CONFLICT');
+
+  const open = await prTaskChangedSince('OPEN');
+  assert.match(await open.context(), new RegExp(`${open.taskId}: PR ${open.url}의 판정은 .* 그 뒤 코드가 바뀜`));
+});
+
 test('a forged or altered judgment is rejected (E_VERIFY) and nothing is done', async () => {
   const t = await approvedTask();
   const file = path.join(t.paths.approvals, `${t.approval.id}.json`);
@@ -312,7 +349,7 @@ test('scripts: apply.mjs lists, applies and exits 4 on a bad signature; complete
   assert.equal(JSON.parse(bad.stdout).error.code, 'E_VERIFY');
 });
 
-test('a PR closed without merge expires the task; merged or unknown PRs keep it', async () => {
+test('a PR closed without merge expires the task; open or unknown PRs keep it', async () => {
   const t = await approvedTask();
   await applyAny({ home: t.home, taskId: t.taskId });
   const url = 'https://github.com/acme/widgets/pull/7';
@@ -324,7 +361,7 @@ test('a PR closed without merge expires the task; merged or unknown PRs keep it'
   // withRetry sleeps 2 s before its second attempt; the result must still be "unknown".
   assert.equal((await applyAny({ home: t.home, taskId: t.taskId })).state, 'pr_created');
 
-  await writeFile(t.ghState, JSON.stringify({ prs: [{ ...pr, state: 'MERGED' }] }));
+  await writeFile(t.ghState, JSON.stringify({ prs: [{ ...pr, state: 'OPEN' }] }));
   assert.equal((await applyAny({ home: t.home, taskId: t.taskId })).state, 'pr_created');
 
   await writeFile(t.ghState, JSON.stringify({ prs: [{ ...pr, state: 'CLOSED' }] }));

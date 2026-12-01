@@ -163,6 +163,9 @@ export async function applyApproval({ home, taskId }) {
   // A PR closed without merge ends the task. Unknown PR state keeps it waiting.
   if (deriveState(await readEvents(paths.events)) === 'pr_created') {
     const check = await checkPrExpiry({ home, taskId });
+    if (check.state === 'merged') {
+      throw new HeirloomError('E_CONFLICT', 'PR이 이미 머지되어 작업이 끝남', { hint: '사용자에게 알린다. 이어서 바꾼 코드는 prepare-handoff로 새로 인계한다.' });
+    }
     if (check.state === 'expired') {
       throw new HeirloomError('E_CONFLICT', 'PR이 머지 없이 닫혀 작업이 만료됨', {
         hint: '사용자에게 알린다. 같은 변경을 다시 올리려면 prepare-handoff로 새로 인계한다.',
