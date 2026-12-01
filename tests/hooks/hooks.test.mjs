@@ -8,6 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { makeRepo, cloneRepo, tempDir } from '../helpers/git-fixture.mjs';
+import { approvedTask } from '../helpers/handoff-fixture.mjs';
+import { applyApproval } from '../../skills/using-heirloom/lib/apply.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RUN_HOOK = path.join(ROOT, 'hooks', 'run-hook.cmd');
@@ -15,7 +17,7 @@ const skip = process.platform === 'win32';
 const BASH = skip ? '' : execFileSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).trim();
 
 /**
- * @param {'session-start' | 'stop'} hook
+ * @param {'session-start' | 'stop' | 'pre-tool-use'} hook
  * @param {{ input?: unknown, env?: Record<string, string | undefined>, cwd?: string, host?: string }} [options]
  *   `host`: the host argument a host's hooks file passes after the hook name
  */
@@ -366,4 +368,85 @@ test('cursor: sessionStart runs from the plugin folder and uses workspace_roots;
   assert.equal(cfg.version, 1);
   assert.deepEqual(Object.keys(cfg.hooks), ['sessionStart'], 'Cursor CLI runs no stop hook; only sessionStart is wired');
   assert.match(cfg.hooks.sessionStart[0].command, /^"\$\{CURSOR_PLUGIN_ROOT\}\/hooks\/run-hook\.cmd" session-start cursor$/);
+});
+
+/** A clone on branch feat with one unpushed code commit, and a Heirloom home. */
+async function unjudgedCommit() {
+  const upstream = await makeRepo({ 'README.txt': 'hello\n' });
+  const repo = await cloneRepo(upstream);
+  repo.git('checkout', '-q', '-b', 'feat');
+  await repo.write('src/a.mjs', 'export const a = 1;\n');
+  repo.commitAll('code');
+  return { repo, env: { HEIRLOOM_HOME: await tempDir('home') } };
+}
+
+test('pre-tool-use: an unjudged push is denied; other commands and tools pass silently', { skip }, async () => {
+  const { repo, env } = await unjudgedCommit();
+  const bash = (/** @type {string} */ command) => runHook('pre-tool-use', { input: { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo.dir }, env });
+
+  const denied = bash('git add . && git push -u origin feat');
+  assert.equal(denied.status, 0, denied.stderr);
+  const out = JSON.parse(denied.stdout).hookSpecificOutput;
+  assert.equal(out.hookEventName, 'PreToolUse');
+  assert.equal(out.permissionDecision, 'deny');
+  assert.match(out.permissionDecisionReason, /prepare-handoff/);
+
+  for (const command of ['ls', 'git status', 'git commit -m "then git push"']) {
+    const r = bash(command);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, '', command);
+  }
+  const read = runHook('pre-tool-use', { input: { tool_name: 'Read', tool_input: { file_path: 'git push' }, cwd: repo.dir }, env });
+  assert.equal(read.stdout, '');
+
+  const codex = runHook('pre-tool-use', { host: 'codex', input: { tool_name: 'Bash', tool_input: { command: 'gh pr create --fill' }, cwd: repo.dir }, env });
+  assert.equal(JSON.parse(codex.stdout).hookSpecificOutput.permissionDecision, 'deny', 'codex shares the Claude Code format');
+});
+
+test('pre-tool-use: the push and PR of a judged, applied task pass', { skip }, async () => {
+  const t = await approvedTask();
+  await applyApproval({ home: t.home, taskId: t.taskId });
+  t.repo.commitAll('records');
+  for (const command of ['git push -u origin feat', 'gh pr create --base main --head feat --title t --body-file /tmp/b']) {
+    const r = runHook('pre-tool-use', { input: { tool_name: 'Bash', tool_input: { command }, cwd: t.repo.dir }, env: { HEIRLOOM_HOME: t.home } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, '', command);
+  }
+});
+
+test('pre-tool-use (Antigravity, Cursor): each host gets its own deny and allow output', { skip }, async () => {
+  const { repo, env } = await unjudgedCommit();
+  const agy = (/** @type {string} */ command) => runHook('pre-tool-use', { host: 'antigravity', input: { hookEventName: 'PreToolUse', toolCall: { name: 'run_command', args: { CommandLine: command } }, cwd: repo.dir, workspacePaths: [repo.dir] }, env });
+  const denied = JSON.parse(agy('git push').stdout);
+  assert.equal(denied.decision, 'deny');
+  assert.match(denied.reason, /prepare-handoff/);
+  assert.deepEqual(JSON.parse(agy('ls').stdout), {});
+
+  // Cursor runs hooks from the plugin folder; the shell's cwd comes in the input.
+  const cursor = (/** @type {string} */ command) => runHook('pre-tool-use', { host: 'cursor', cwd: ROOT, input: { hook_event_name: 'beforeShellExecution', command, cwd: repo.dir, workspace_roots: [repo.dir] }, env });
+  const blocked = JSON.parse(cursor('git push origin feat').stdout);
+  assert.equal(blocked.permission, 'deny');
+  assert.match(blocked.agent_message, /prepare-handoff/);
+  assert.equal(blocked.user_message, blocked.agent_message);
+  assert.deepEqual(JSON.parse(cursor('ls').stdout), {});
+});
+
+test('pre-tool-use without Node lets every command run', { skip }, () => {
+  const env = { PATH: '', HEIRLOOM_NODE: undefined };
+  const input = { tool_name: 'Bash', tool_input: { command: 'git push' } };
+  const claude = runHook('pre-tool-use', { env, input });
+  assert.equal(claude.status, 0);
+  assert.equal(claude.stdout, '');
+  for (const host of ['antigravity', 'cursor']) {
+    const r = runHook('pre-tool-use', { host, env, input });
+    assert.equal(r.status, 0);
+    assert.deepEqual(JSON.parse(r.stdout), {}, host);
+  }
+});
+
+test('pre-tool-use gives up and lets the command run when the time budget is exceeded', { skip }, async () => {
+  const { repo, env } = await unjudgedCommit();
+  const r = runHook('pre-tool-use', { input: { tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: repo.dir }, env: { ...env, HEIRLOOM_HOOK_TIMEOUT_MS: '1' } });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '');
 });

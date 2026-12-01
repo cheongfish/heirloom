@@ -176,6 +176,7 @@ test('readHookInput (Cursor): no cwd, the workspace from workspace_roots; transc
   assert.equal(host.readHookInput({ ...start, hook_event_name: 'stop', status: 'completed', loop_count: 1 }).continuation, true, 'a follow-up turn');
   for (const status of ['aborted', 'error']) assert.equal(host.readHookInput({ ...start, status }).normalStop, false, status);
   assert.deepEqual(host.readHookInput({}), { cwd: undefined, workspaces: [], transcriptPath: undefined, continuation: false, normalStop: true });
+  assert.equal(host.readHookInput({ ...start, hook_event_name: 'beforeShellExecution', cwd: '/w/sub' }).cwd, '/w/sub', 'the shell cwd of beforeShellExecution');
 });
 
 test('outputs (Cursor): sessionStart additional_context, stop followup_message, {} when there is nothing to say', () => {
@@ -208,4 +209,26 @@ test('transcriptFromEnv: the Cursor agent shell names its own transcript; other 
   assert.equal(transcriptFromEnv({ CURSOR_CONVERSATION_ID: 'abc' }), null);
   assert.equal(transcriptFromEnv({ CURSOR_CONVERSATION_ID: '../x', AGENT_TRANSCRIPTS: '/p' }), null, 'an id is one path segment');
   assert.equal(transcriptFromEnv({}), null);
+});
+
+test('readToolCommand / denyOutput: the shell command of each host and its deny output', () => {
+  for (const name of ['claude-code', 'codex']) {
+    const host = hostAdapter(name);
+    assert.deepEqual(host.readToolCommand({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: '/w' }), { command: 'git push' });
+    assert.deepEqual(host.readToolCommand({ tool_name: 'Write', tool_input: { command: 'git push' } }), { command: null });
+    assert.deepEqual(host.readToolCommand({ tool_name: 'Bash', tool_input: { command: 3 } }), { command: null });
+    assert.deepEqual(host.readToolCommand({}), { command: null });
+    assert.deepEqual(host.denyOutput('막음'), { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: '막음' } });
+  }
+
+  const agy = hostAdapter('antigravity');
+  assert.deepEqual(agy.readToolCommand({ toolCall: { name: 'run_command', args: { CommandLine: 'git push', Cwd: '/w' } }, cwd: '/w' }), { command: 'git push' });
+  assert.deepEqual(agy.readToolCommand({ toolCall: { name: 'view_file', args: { CommandLine: 'git push' } } }), { command: null });
+  assert.deepEqual(agy.readToolCommand({}), { command: null });
+  assert.deepEqual(agy.denyOutput('막음'), { decision: 'deny', reason: '막음' });
+
+  const cursor = hostAdapter('cursor');
+  assert.deepEqual(cursor.readToolCommand({ hook_event_name: 'beforeShellExecution', command: 'git push', cwd: '/w' }), { command: 'git push' });
+  assert.deepEqual(cursor.readToolCommand({ hook_event_name: 'sessionStart' }), { command: null });
+  assert.deepEqual(cursor.denyOutput('막음'), { permission: 'deny', user_message: '막음', agent_message: '막음' });
 });

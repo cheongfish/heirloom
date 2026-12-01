@@ -38,6 +38,10 @@ import * as cursor from './cursor.mjs';
  * @property {(raw: Record<string, unknown>) => HookInput} readHookInput
  * @property {(text: string) => unknown} sessionStartOutput
  * @property {(message: string) => unknown} stopOutput
+ * @property {(raw: Record<string, unknown>) => { command: string | null }} readToolCommand the shell
+ *   command a PreToolUse hook (Cursor: beforeShellExecution) is asked about; null for any other tool
+ * @property {(message: string) => unknown} denyOutput stops that command and tells the agent why;
+ *   `emptyOutput` lets it run
  * @property {unknown} emptyOutput what to print when there is nothing to say (null: print nothing)
  * @property {(entry: unknown) => TranscriptCall[]} transcriptCalls
  * @property {(entry: unknown) => string[]} transcriptUtterances what the person typed, without
