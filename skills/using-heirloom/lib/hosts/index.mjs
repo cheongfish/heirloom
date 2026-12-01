@@ -33,13 +33,20 @@ import * as cursor from './cursor.mjs';
  */
 
 /**
+ * The shell command a PreToolUse hook (Cursor: beforeShellExecution) is asked about.
+ * @typedef {object} ToolCommand
+ * @property {string | null} command null for any other tool
+ * @property {string | null} cwd the folder the call runs in when the host names it per call
+ *   (Antigravity `Cwd`, Cursor's shell `cwd`); null: the hook's folder (`HookInput.cwd`)
+ */
+
+/**
  * @typedef {object} HostAdapter
  * @property {string} name
  * @property {(raw: Record<string, unknown>) => HookInput} readHookInput
  * @property {(text: string) => unknown} sessionStartOutput
  * @property {(message: string) => unknown} stopOutput
- * @property {(raw: Record<string, unknown>) => { command: string | null }} readToolCommand the shell
- *   command a PreToolUse hook (Cursor: beforeShellExecution) is asked about; null for any other tool
+ * @property {(raw: Record<string, unknown>) => ToolCommand} readToolCommand
  * @property {(message: string) => unknown} denyOutput stops that command and tells the agent why;
  *   `emptyOutput` lets it run
  * @property {unknown} emptyOutput what to print when there is nothing to say (null: print nothing)

@@ -31,6 +31,33 @@ test('classify: pushes, including chains, assignments, global options and -C', (
   for (const [command, expected] of cases) assert.deepEqual(classifyCommand(command), expected, command);
 });
 
+test('classify: cd and pushd before the command move where it runs, composed with -C', () => {
+  /** @type {[string, unknown][]} */
+  const cases = [
+    ['cd .worktrees/feat && git push -u origin feat', { kind: 'push', dir: '.worktrees/feat' }],
+    ['cd ../other; git push', { kind: 'push', dir: '../other' }],
+    ['cd /a && cd b && git -C c push', { kind: 'push', dir: '/a/b/c' }],
+    ['cd /a/b && cd .. && git push', { kind: 'push', dir: '/a' }],
+    ['cd a && git -C /abs push', { kind: 'push', dir: '/abs' }],
+    ['cd -P -- "my repo" && git add . && git push', { kind: 'push', dir: 'my repo' }],
+    ['pushd wt >/dev/null && git push', { kind: 'push', dir: 'wt' }],
+    ['cd wt && gh pr create --fill', { kind: 'pr', dir: 'wt' }],
+    ['VAR=1 cd wt && git push', { kind: 'push', dir: 'wt' }],
+    ['(cd wt && git push)', { kind: 'push', dir: 'wt' }],
+    ['cd . && git push', PUSH],
+    ['git push && cd wt', PUSH],
+    ['cd wt && git status', null],
+  ];
+  for (const [command, expected] of cases) assert.deepEqual(classifyCommand(command), expected, command);
+});
+
+test('classify: a directory the shell decides at run time falls back to where the hook runs', () => {
+  for (const command of ['cd && git push', 'cd - && git push', 'cd ~/repo && git push', 'cd $WT && git push', 'cd "$(git rev-parse --show-toplevel)" && git push', 'cd wt* && git push', 'pushd && git push', 'pushd +1 && git push', 'pushd -n wt && git push', 'cd wt && popd && git push', 'git -C $REPO push', 'cd $WT && git -C sub push']) {
+    assert.deepEqual(classifyCommand(command), PUSH, command);
+  }
+  assert.deepEqual(classifyCommand('cd $WT && git -C /abs push'), { kind: 'push', dir: '/abs' }, 'an absolute -C does not depend on the unknown folder');
+});
+
 test('classify: quoted text is never a command', () => {
   for (const command of [
     'git commit -m "then git push"',
@@ -126,6 +153,16 @@ test('evaluate: -C points the guard at another repository', async () => {
   repo.commitAll('code');
   const plain = await tempDir('plain');
   assert.equal((await evaluatePush({ cwd: plain, home, command: `git -C ${repo.dir} push` })).reason, 'unjudged');
+});
+
+test('evaluate: cd into a worktree checks that worktree, not the checkout the hook runs in', async () => {
+  const { repo, home } = await workRepo();
+  await repo.write('src/a.mjs', 'export const a = 2;\n');
+  repo.commitAll('code');
+  repo.git('worktree', 'add', '-q', '-b', 'clean', '.worktrees/clean', 'origin/main');
+  assert.deepEqual(await evaluatePush({ cwd: repo.dir, home, command: 'cd .worktrees/clean && git push -u origin clean' }), { allow: true, reason: 'nothing_to_send' });
+  assert.equal((await evaluatePush({ cwd: repo.dir, home, command: 'git push' })).reason, 'unjudged');
+  assert.equal((await evaluatePush({ cwd: `${repo.dir}/.worktrees/clean`, home, command: 'cd ../.. && git push' })).reason, 'unjudged');
 });
 
 test('evaluate: creating a PR is checked even when every commit is pushed', async () => {

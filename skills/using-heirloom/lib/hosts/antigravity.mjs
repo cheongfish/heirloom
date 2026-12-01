@@ -53,11 +53,14 @@ export function stopOutput(message) {
 }
 
 /**
+ * `run_command` names its own folder in `Cwd`.
  * @param {Record<string, unknown>} raw
+ * @returns {import('./index.mjs').ToolCommand}
  */
 export function readToolCommand(raw) {
-  const call = /** @type {{ name?: unknown, args?: { CommandLine?: unknown } } | undefined} */ (raw.toolCall);
-  return { command: call?.name === 'run_command' && typeof call.args?.CommandLine === 'string' ? call.args.CommandLine : null };
+  const call = /** @type {{ name?: unknown, args?: { CommandLine?: unknown, Cwd?: unknown } } | undefined} */ (raw.toolCall);
+  if (call?.name !== 'run_command' || typeof call.args?.CommandLine !== 'string') return { command: null, cwd: null };
+  return { command: call.args.CommandLine, cwd: typeof call.args.Cwd === 'string' && call.args.Cwd ? call.args.Cwd : null };
 }
 
 /** @param {string} message */

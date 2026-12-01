@@ -421,6 +421,30 @@ test('pre-tool-use: the push and PR of a judged, applied task pass', { skip }, a
   }
 });
 
+test('pre-tool-use checks the worktree the command runs in, not the clean checkout the hook starts in', { skip }, async () => {
+  const upstream = await makeRepo({ 'README.txt': 'hello\n' });
+  const repo = await cloneRepo(upstream);
+  const worktree = path.join(repo.dir, '.worktrees', 'feat');
+  repo.git('worktree', 'add', '-q', '-b', 'feat', worktree);
+  await writeFile(path.join(worktree, 'a.mjs'), 'export const a = 1;\n');
+  execFileSync('git', ['-C', worktree, 'add', '-A']);
+  execFileSync('git', ['-C', worktree, 'commit', '-q', '-m', 'code']);
+  const env = { HEIRLOOM_HOME: await tempDir('home') };
+  const bash = (/** @type {string} */ command) => runHook('pre-tool-use', { input: { tool_name: 'Bash', tool_input: { command }, cwd: repo.dir }, env });
+
+  for (const command of ['cd .worktrees/feat && git push -u origin feat', `cd ${worktree} && git push`, `git -C ${worktree} push`]) {
+    const r = bash(command);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny', command);
+  }
+  const agy = runHook('pre-tool-use', { host: 'antigravity', input: { toolCall: { name: 'run_command', args: { CommandLine: 'git push', Cwd: worktree } }, cwd: repo.dir, workspacePaths: [repo.dir] }, env });
+  assert.equal(JSON.parse(agy.stdout).decision, 'deny', 'the tool call names its own folder');
+
+  const main = bash('git push');
+  assert.equal(main.status, 0, main.stderr);
+  assert.equal(main.stdout, '', 'the clean main checkout has nothing to send');
+});
+
 test('pre-tool-use (Antigravity, Cursor): each host gets its own deny and allow output', { skip }, async () => {
   const { repo, env } = await unjudgedCommit();
   const agy = (/** @type {string} */ command) => runHook('pre-tool-use', { host: 'antigravity', input: { hookEventName: 'PreToolUse', toolCall: { name: 'run_command', args: { CommandLine: command } }, cwd: repo.dir, workspacePaths: [repo.dir] }, env });

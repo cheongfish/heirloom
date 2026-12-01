@@ -2,6 +2,8 @@
 // a pull request or merge request). Fails open: an error or the time budget lets it run.
 // Usage: hook-pre-tool-use.mjs [<host>]   (the host's hooks file names it; Claude Code by default)
 
+import path from 'node:path';
+
 import { classifyCommand, evaluatePush } from '../lib/push-guard.mjs';
 import { emit, hookCwd, hookHost, logHook, readStdinJson } from '../lib/hook-io.mjs';
 import { heirloomHome } from '../lib/paths.mjs';
@@ -15,10 +17,12 @@ const home = heirloomHome();
 /** @type {unknown} */
 let output = host.emptyOutput;
 try {
-  const { command } = host.readToolCommand(raw);
+  const { command, cwd } = host.readToolCommand(raw);
   // Most commands send nothing out; they pass without touching git.
   if (command && classifyCommand(command)) {
-    const decision = await evaluatePush({ cwd: await hookCwd(host.readHookInput(raw)), home, command });
+    // The call's own folder when the host names one; evaluatePush follows the command's cd and -C from there.
+    const hookDir = await hookCwd(host.readHookInput(raw));
+    const decision = await evaluatePush({ cwd: cwd ? path.resolve(hookDir, cwd) : hookDir, home, command });
     if (decision.reason === 'error') process.stderr.write(`heirloom pre-tool-use hook: ${decision.error}\n`);
     if (!decision.allow) output = host.denyOutput(decision.message);
   }

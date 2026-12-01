@@ -50,11 +50,13 @@ export function stopOutput(message) {
 }
 
 /**
- * beforeShellExecution input: the command line.
+ * beforeShellExecution input: the command line and the shell's folder.
  * @param {Record<string, unknown>} raw
+ * @returns {import('./index.mjs').ToolCommand}
  */
 export function readToolCommand(raw) {
-  return { command: typeof raw.command === 'string' ? raw.command : null };
+  if (typeof raw.command !== 'string') return { command: null, cwd: null };
+  return { command: raw.command, cwd: typeof raw.cwd === 'string' && raw.cwd ? raw.cwd : null };
 }
 
 /** @param {string} message */

@@ -22,7 +22,9 @@ import { readIndex, tasksForWorktree } from './store.mjs';
 /**
  * A command that sends code out: a push, or the creation of a pull request or merge request.
  * @typedef {{ kind: 'push' | 'pr', dir: string | null }} ExportCommand
- *   `dir`: the `git -C <dir>` target, else null
+ *   `dir`: the directory the command runs in, relative to where the shell starts (or absolute),
+ *   from the `cd`/`pushd` before it and its `git -C`. Null: where the shell starts, also when a
+ *   `cd` goes somewhere only the shell knows (no argument, `-`, `~`, a variable).
  */
 
 /**
@@ -96,6 +98,32 @@ function simpleCommands(command) {
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
+/** A word the shell expands at run time: `~`, a variable, a command substitution, a glob. */
+const EXPANDED = /^~|[$`*?[]/;
+
+/**
+ * `dir` entered from `from`; null when either is unknown. Relative joins, absolute replaces.
+ * @param {string | null} from
+ * @param {string | null} dir
+ */
+const enter = (from, dir) => (dir === null || EXPANDED.test(dir) ? null : path.isAbsolute(dir) ? dir : from === null ? null : path.join(from, dir));
+
+/**
+ * Where `cd` or `pushd` goes, or null when the shell decides: no argument (home), `-`, a stack
+ * entry (`+1`), `pushd -n`, an expanded word.
+ * @param {string[]} args
+ */
+function cdTarget(args) {
+  let i = 0;
+  while (/^-[LP]+$/.test(args[i] ?? '')) i++;
+  if (args[i] === '--') i++;
+  const to = args[i];
+  return to === undefined || /^[-+]/.test(to) ? null : to;
+}
+
+/** Commands that change the shell's directory, by name: where they go. @type {Record<string, (args: string[]) => string | null>} */
+const DIRECTORY_CHANGES = { cd: cdTarget, pushd: cdTarget, popd: () => null };
+
 // ---------------------------------------------------------------- recognizers
 
 /** git options before the subcommand that take the next word as their value. */
@@ -112,11 +140,11 @@ const PUSH_SHORT_VALUE = new Set(['o']);
  */
 function gitCommand(args) {
   /** @type {string | null} */
-  let dir = null;
+  let dir = '.';
   let i = 0;
   for (; i < args.length && args[i].startsWith('-'); i++) {
     if (!GIT_VALUE_OPTIONS.has(args[i])) continue;
-    if (args[i] === '-C' && args[i + 1] !== undefined) dir = dir === null || path.isAbsolute(args[i + 1]) ? args[i + 1] : path.join(dir, args[i + 1]);
+    if (args[i] === '-C' && args[i + 1] !== undefined) dir = enter(dir, args[i + 1]);
     i++;
   }
   if (args[i] !== 'push') return null;
@@ -190,12 +218,16 @@ function apiCreates(args, createPath) {
  * @returns {(args: string[]) => ExportCommand | null}
  */
 const forgeCommand = (create, createPath) => (args) => {
-  if (create.every((w, i) => args[i] === w)) return { kind: 'pr', dir: null };
-  if (args[0] === 'api' && apiCreates(args.slice(1), createPath)) return { kind: 'pr', dir: null };
+  if (create.every((w, i) => args[i] === w)) return { kind: 'pr', dir: '.' };
+  if (args[0] === 'api' && apiCreates(args.slice(1), createPath)) return { kind: 'pr', dir: '.' };
   return null;
 };
 
-/** Programs whose commands can send code out, by executable name. @type {Record<string, (args: string[]) => ExportCommand | null>} */
+/**
+ * Programs whose commands can send code out, by executable name. Each gives the directory the
+ * command works in relative to where it runs (`.`, or its `-C`), null when unknown.
+ * @type {Record<string, (args: string[]) => ExportCommand | null>}
+ */
 const RECOGNIZERS = {
   git: gitCommand,
   gh: forgeCommand(['pr', 'create'], /^\/?repos\/[^/]+\/[^/]+\/pulls$/),
@@ -204,16 +236,30 @@ const RECOGNIZERS = {
 
 /**
  * The first command in a shell string that sends code out, or null. Pure: no I/O.
+ *
+ * Every `cd` before it counts as having run and succeeded, also one inside a `( … )` subshell
+ * that has ended or before a `||`: scopes are not tracked. That is wrong only for a push that
+ * runs where the shell was before such a `cd`, as in `(cd docs && make); git push`.
  * @param {string} command
  * @returns {ExportCommand | null}
  */
 export function classifyCommand(command) {
+  /** @type {string | null} where the commands so far moved the shell; null once unknown */
+  let here = '.';
   for (const words of simpleCommands(command)) {
     const start = words.findIndex((w) => !ASSIGNMENT.test(w));
     if (start === -1) continue;
-    const recognize = Object.hasOwn(RECOGNIZERS, path.posix.basename(words[start])) ? RECOGNIZERS[path.posix.basename(words[start])] : null;
-    const found = recognize?.(words.slice(start + 1));
-    if (found) return found;
+    const program = path.posix.basename(words[start]);
+    const args = words.slice(start + 1);
+    if (Object.hasOwn(DIRECTORY_CHANGES, words[start])) {
+      here = enter(here, DIRECTORY_CHANGES[words[start]](args));
+      continue;
+    }
+    const found = Object.hasOwn(RECOGNIZERS, program) ? RECOGNIZERS[program](args) : null;
+    if (found) {
+      const dir = enter(here, found.dir);
+      return { kind: found.kind, dir: dir === '.' ? null : dir };
+    }
   }
   return null;
 }
