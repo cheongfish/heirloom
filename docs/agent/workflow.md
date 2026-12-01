@@ -70,9 +70,11 @@ The agent does this with the `apply-approval` skill, as soon as you accept every
 4. **Commit and open the PR.** Commit, push, and open the PR with `gh` (GitHub) or the merge request through Heirloom's `open-mr.mjs`, which calls `glab` (GitLab). The body is the project's template (or the agent's short description) plus the "사람이 이해한 변경" (change a human understood) paragraph, which only Heirloom writes, from the signed judgment: the summary, each explanation step with its locations and evidence, the unexplained changes you checked, kept and removed decision records, confirmed discussions, claims without run evidence, and the spec choices. When the branch already has a PR, only that paragraph is replaced.
 5. **Commit status.** Post `heirloom/understood: success` on the commit that holds exactly the judged code. Making it a merge requirement is your choice; see [Requiring the status for merge](#requiring-the-status-for-merge).
 
-If no PR can be opened (the remote is neither github.com nor GitLab, or `gh`/`glab` is missing or not logged in), the work is committed and you open the PR or merge the branch yourself. Once the branch is on the target branch, the task counts as finished.
+If no PR can be opened (the remote is neither github.com nor GitLab, or `gh`/`glab` is missing or not logged in), the work is committed and you open the PR or merge the branch yourself. Once the branch is on the target branch, the task is finished (머지됨). A squash or rebase merge counts too: Heirloom looks for the branch's change among the target branch's commits, as one commit or commit by commit. It reads the local remote-tracking branch, so the result is as fresh as the last fetch.
 
-If the PR or MR is closed without merge, the task expires and its records never become active. Heirloom notices this through `gh` or `glab` when the agent applies the task again or when the dashboard overview is shown. Without the tool, or offline, the task keeps waiting.
+If the PR or MR is closed without merge, the task expires and its records never become active. A merged PR or MR finishes the task (머지됨). Heirloom learns either through `gh` or `glab` at session start, when the agent applies the task again, or when the dashboard overview is shown, and never asks about that task again. At session start it waits about a second for the answer and reports an expiry once; a slower answer is asked again at the next session start. Without the tool, or offline, the task keeps waiting.
+
+A finished task stays finished: deleting its branch later changes nothing, and a new handoff on the same branch starts a new task.
 
 ### Requiring the status for merge
 

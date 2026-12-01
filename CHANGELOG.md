@@ -9,12 +9,15 @@
 - push 가드를 추가했습니다. 셸 명령을 실행하기 전 훅(Claude Code·Codex `PreToolUse`, Antigravity `PreToolUse`, Cursor CLI `beforeShellExecution`)이 에이전트의 `git push`, `gh pr create`, `glab mr create`, PR·MR을 만드는 `gh api`/`glab api` POST를 검사합니다. 사람이 판정하고 `apply-approval`로 반영한 코드가 HEAD에 그대로 있거나 Markdown만 바뀐 경우가 아니면 막고, `prepare-handoff`를 먼저 실행하라고 알립니다. 검사 대상은 명령이 실제로 실행되는 저장소입니다. 호스트가 알려 주는 셸 호출의 폴더(Antigravity `Cwd`, Cursor `cwd`)에서 같은 명령 앞의 `cd`·`pushd`와 `git -C`를 따라가므로, `cd .worktrees/feat && git push`는 그 워크트리를 검사합니다. 대상 브랜치를 정할 수 없으면 추측하지 않고 사용자에게 물어 `--base`로 넘기라고 알립니다. Cursor CLI 연결은 실제 CLI로 확인하지 못했습니다.
 - 세션 시작 맥락에 대상 브랜치를 정할 수 없다는 줄을 추가했습니다. 이유와 함께 `git remote set-head origin --auto`나 `baseBranch` 설정 방법을 알리고, 그전에는 머지 판정과 Stop 훅의 인계 확인이 동작하지 않는다고 적습니다.
 - GitHub 저장소에 `heirloom/understood` 상태를 처음 올리면 `complete.mjs`가 `mergeGate` 안내를 돌려줍니다. Rulesets나 branch protection에서 이 상태를 머지 조건으로 거는 방법을 저장소마다 한 번 알립니다.
+- 작업 상태 `merged`(머지됨)를 추가했습니다. PR이 머지되었거나, PR을 열 수 없는 작업의 브랜치가 대상 브랜치에 들어가면 `merged` 이벤트로 작업을 끝냅니다. 전에는 머지된 PR 작업도 `pr_created`로 남아, 로컬 브랜치를 지우면 세션을 시작할 때마다 `gh`에 다시 물었습니다. 끝난 작업의 브랜치에서 다시 인계하면 새 작업이 됩니다.
 
 ### 변경
 
 - spec 없는 작업도 push나 PR 전에 인계해야 합니다. 사용자가 요청할 때만 인계하던 정책을 바꿨고, push와 PR 생성은 사람의 판정 뒤 `apply-approval`로만 합니다. 규약(`using-heirloom`, 규칙 파일), `prepare-handoff`, 워크플로 문서를 맞췄습니다.
 - `prepare.mjs`는 `--spec` 없이도 `--manual` 없이 실행됩니다. `--manual`은 사용자가 인계를 요청했다는 표시로만 남깁니다. 대시보드의 인계 방식 표시 `자동(spec 기반)`은 `자동`으로 바꿨습니다.
 - Codex는 새 PreToolUse 훅도 `/hooks`에서 신뢰해야 합니다. 훅 파일이 바뀐 업데이트 뒤에는 다시 신뢰해야 할 수 있습니다.
+- squash나 rebase로 머지된 작업도 끝난 것으로 봅니다. 작업 브랜치가 대상 브랜치의 조상인지만 보던 판정에, 브랜치의 변경이 대상 브랜치 커밋 가운데 한 커밋으로 또는 커밋별로 있는지(patch-id)를 더했습니다. 세션 시작 목록, 미반영 승인 목록, 대시보드의 오래된 작업 표시가 함께 바뀝니다.
+- 세션 시작 때 PR을 만든 작업의 PR 상태를 `gh`/`glab`으로 확인합니다. 머지 없이 닫힌 PR은 그 자리에서 작업을 만료시키고 한 번 알리며, 머지된 PR은 작업을 `merged`로 끝냅니다. 여러 작업을 함께 묻고 약 1초까지만 기다립니다. 전에는 대시보드 개요를 열거나 apply를 다시 할 때만 확인했습니다.
 
 ### 제거
 
