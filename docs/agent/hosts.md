@@ -9,7 +9,7 @@ The levels say which parts of the connection work: **A** the convention is injec
 The push guard is a hook that runs before each shell command. It stops a `git push`, `gh pr create`, `glab mr create` or a `gh api`/`glab api` POST that creates a pull request or merge request, unless the person judged the code it sends (the task is applied and HEAD holds the judged code) or it sends Markdown alone. It checks the repository the command runs in: the folder the host gives for that shell call, moved by any `cd` or `pushd` earlier in the same command and by `git -C`. A `cd` whose target only the shell knows (no argument, `-`, `~`, a variable) leaves the guard on the host's folder. It reads the command text, so it catches a forgotten handoff, not a deliberate workaround. A push the person runs is not stopped; the merge gate covers that ([workflow](workflow.md)).
 
 | Host | Level | Checked with | Conditions and limits |
-| --- | --- | --- | --- | --- |
+| --- | --- | --- | --- |
 | Claude Code | A | Claude Code 2.1 | — |
 | Codex | A (provisional) | Codex CLI 0.167.0; push guard from the 0.172 hook contract | The hooks run only after you trust them in `/hooks`, again after an update that changes them. In Codex's default sandbox the dashboard may not start from the agent's command; open it yourself (below). |
 | Cursor CLI | B (provisional) | Cursor CLI (`agent`) 2026.11.11 | Cursor CLI runs no stop hook, so there is no reminder at stop: spec-based work the agent forgets to hand off is caught only when it pushes. The push guard runs on `beforeShellExecution` from Cursor's documented hook format; it was not checked against a live CLI. The convention comes from the session-start context and an always-applied rule (`.cursor-plugin/rules/heirloom.mdc`); a resumed session (`--resume`) gets only the rule. A context curation never runs with Cursor. The Cursor IDE was not checked. |
@@ -33,7 +33,7 @@ Agents call the skills on their own. To call one yourself:
 ## Differences
 
 | Topic | Claude Code | Codex | Antigravity | Cursor CLI |
-| --- | --- | --- | --- |
+| --- | --- | --- | --- | --- |
 | Hooks file | `hooks/hooks.json` | `hooks/hooks.json` (shared with Claude Code) | `hooks.json` at the plugin root | `hooks/hooks-cursor.json`, named by `.cursor-plugin/plugin.json`; `sessionStart` and `beforeShellExecution` |
 | Push guard (event, matcher) | `PreToolUse`, matcher `Bash` | `PreToolUse`, matcher `Bash` (shell calls arrive as `Bash`) | `PreToolUse`, matcher `run_command` (grouped form) | `beforeShellExecution` (unverified) |
 | After compaction | The convention is injected again | The convention is injected again | Always-on rule and compaction summary | Always-applied rule |
