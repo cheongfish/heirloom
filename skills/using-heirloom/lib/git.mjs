@@ -12,18 +12,20 @@ const execFileP = promisify(execFile);
 /**
  * Run git and return stdout.
  * @param {string[]} args
- * @param {{ cwd: string, timeoutMs?: number }} options
+ * @param {{ cwd: string, timeoutMs?: number, input?: string }} options input is written to stdin
  * @returns {Promise<string>}
  */
-export async function git(args, { cwd, timeoutMs = 60_000 }) {
+export async function git(args, { cwd, timeoutMs = 60_000, input }) {
   try {
-    const { stdout } = await execFileP('git', args, {
+    const run = execFileP('git', args, {
       cwd,
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
       timeout: timeoutMs,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
     });
+    run.child.stdin?.end(input);
+    const { stdout } = await run;
     return stdout;
   } catch (err) {
     const e = /** @type {NodeJS.ErrnoException & { stderr?: string }} */ (err);

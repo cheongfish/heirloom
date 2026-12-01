@@ -17,7 +17,7 @@ import path from 'node:path';
 import { loadProjectConfig } from './config.mjs';
 import { deriveState, readEvents } from './events.mjs';
 import { readJson } from './fsx.mjs';
-import { readTreeTexts, repoInfo, resolveBase, tryGit } from './git.mjs';
+import { git, readTreeTexts, repoInfo, resolveBase, tryGit } from './git.mjs';
 import { readIds } from './ids.mjs';
 import { REPO_DIR, taskPaths } from './paths.mjs';
 import { planDecisions } from './decisions.mjs';
@@ -170,10 +170,34 @@ export async function appliedTaskMerged({ home, taskId }) {
     const root = input.repo.root;
     const tip = await tryGit(['rev-parse', '--verify', '--quiet', `refs/heads/${input.branch}^{commit}`], { cwd: root });
     if (!tip || tip === input.base.mergeBase) return false;
-    return (await tryGit(['merge-base', '--is-ancestor', tip, input.base.ref], { cwd: root })) !== null;
+    return await reachedBase(root, tip, input.base.ref);
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether `base` holds the changes of `tip`: merged as is, or squashed or rebased by the host's
+ * merge button, which leaves `tip` off the base history.
+ * @param {string} root
+ * @param {string} tip
+ * @param {string} base
+ */
+async function reachedBase(root, tip, base) {
+  if ((await tryGit(['merge-base', '--is-ancestor', tip, base], { cwd: root })) !== null) return true;
+  const fork = (await git(['merge-base', tip, base], { cwd: root })).trim();
+  const files = (await git(['diff', '--name-only', '-z', fork, tip], { cwd: root })).split('\0').filter(Boolean);
+  if (!files.length) return false;
+  // Find the branch's change among the base commits, as one squashed commit or commit by commit.
+  // Patch ids ignore line numbers, so later base commits to the same files do not hide it.
+  /** @param {string[]} args */
+  const patchIds = async (args) => {
+    const patches = await git([...args, '--no-color', '--', ...files], { cwd: root });
+    return (await git(['patch-id', '--stable'], { cwd: root, input: patches })).split('\n').filter(Boolean).map((l) => l.split(' ')[0]);
+  };
+  const onBase = new Set(await patchIds(['log', '-p', '--no-merges', '--format=commit %H', `${fork}..${base}`]));
+  const all = (/** @type {string[]} */ ids) => ids.length > 0 && ids.every((id) => onBase.has(id));
+  return all(await patchIds(['diff', fork, tip])) || all(await patchIds(['log', '-p', '--no-merges', '--format=commit %H', `${fork}..${tip}`]));
 }
 
 /**
