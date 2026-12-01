@@ -50,13 +50,16 @@ async function validDraft(home, taskId, sourceHash) {
     inputSourceHash: sourceHash,
     probeSetHash: probes.probeSetHash,
     summary: 'a의 값을 바꿈',
-    compare: { type: 'text', before: base, after: head },
+    compare: { type: 'text', node: 'a', before: base, after: head },
     flow: [{ id: 'a', label: '값 a', file: 'src/a.mjs', lines: [1, 1], symbol: 'a', explain: '내보내는 값' }],
     lanes: { modules: [{ name: 'a', role: '값 제공', files: ['src/a.mjs'] }], notes: [] },
     steps: [
       {
         id: 's1',
+        unit: '값 a',
         title: 'a의 값이 바뀜',
+        before: `a는 ${base}`,
+        after: `a는 ${head}`,
         body: ['내보내는 상수 a의 값이 바뀌었다.'],
         locs: [{ file: 'src/a.mjs', lines: [1, 1], symbol: 'a' }],
         evidence: { probe: 'p1', text: `a의 값 ${base} → ${head}` },

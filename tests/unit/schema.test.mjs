@@ -108,10 +108,10 @@ function draft() {
     taskId: 't-20261112-3h7k2p9m',
     inputSourceHash: `sha256:${H}`,
     summary: '대량 할인 경계를 10개에서 100개로 올림',
-    compare: { type: 'text', before: '10개 이상 할인', after: '100개 이상 할인' },
+    compare: { type: 'text', node: 'total', before: '10개 이상 할인', after: '100개 이상 할인' },
     flow: [{ id: 'total', label: '결제액 계산', file: 'src/cart.mjs', lines: [1, 4], explain: '할인을 계산한다' }],
     lanes: { modules: [{ name: '장바구니', role: '결제액 계산', files: ['src/cart.mjs'] }], notes: [] },
-    steps: [{ id: 's1', title: '경계가 바뀜', body: ['비교 기준이 100이 되었다.'], locs: [{ file: 'src/cart.mjs', lines: [3, 3] }] }],
+    steps: [{ id: 's1', unit: '할인 판단', title: '경계가 바뀜', before: '10개 이상이면 할인', after: '100개 이상이면 할인', body: ['비교 기준이 100이 되었다.'], locs: [{ file: 'src/cart.mjs', lines: [3, 3] }] }],
     decisions: [{ id: 'k1', choice: '100개부터 할인', question: '할인 경계', scope: ['src/cart.mjs'], anchors }],
     discussions: [{ id: 'x1', url: 'https://example.com/pull/1', quote: 'q', choice: 'c', scope: ['src/cart.mjs'], anchors }],
   };
@@ -127,6 +127,38 @@ test('draft v3: the required parts; probes, decisions, retires, discussions, inf
     const d = /** @type {any} */ (draft());
     delete d[key];
     assert.ok(validate(draftV3Schema, d).includes(`$.${key}: 필수 필드가 없음`), key);
+  }
+});
+
+test('draft v3: a step names the feature it explains and how that feature behaved before and after', () => {
+  for (const key of ['unit', 'before', 'after']) {
+    const d = /** @type {any} */ (draft());
+    delete d.steps[0][key];
+    assert.ok(validate(draftV3Schema, d).includes(`$.steps[0].${key}: 필수 필드가 없음`), key);
+  }
+  const d = /** @type {any} */ (draft());
+  d.steps[0].unit = '할인\n판단';
+  d.steps[0].after = '';
+  const errors = validate(draftV3Schema, d);
+  assert.ok(errors.includes('$.steps[0].unit: 한 줄로 쓴다'), errors.join('\n'));
+  assert.ok(errors.includes('$.steps[0].after: 비어 있으면 안 됨'), errors.join('\n'));
+});
+
+test('draft v3: the before and after view and each of its rows name the flow node behind them', () => {
+  const bare = /** @type {any} */ (draft());
+  delete bare.compare.node;
+  assert.ok(validate(draftV3Schema, bare).includes('$.compare.node: 필수 필드가 없음'));
+  /** @type {[any, string][]} */
+  const rows = [
+    [{ type: 'table', node: 'total', rows: [{ situation: '12개', before: 'a', after: 'b' }] }, '$.compare.rows[0].node'],
+    [{ type: 'cases', node: 'total', cases: [{ title: '12개', before: 'a', after: 'b' }] }, '$.compare.cases[0].node'],
+    [{ type: 'record', node: 'total', fields: [{ name: 'n', before: 'a', after: 'b' }] }, '$.compare.fields[0].node'],
+    [{ type: 'matrix', node: 'total', cols: ['조회'], rows: [{ label: '상담원', cells: [[true, false]] }] }, '$.compare.rows[0].node'],
+  ];
+  for (const [compare, at] of rows) {
+    const d = /** @type {any} */ (draft());
+    d.compare = compare;
+    assert.ok(validate(draftV3Schema, d).includes(`${at}: 필수 필드가 없음`), compare.type);
   }
 });
 

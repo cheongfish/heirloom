@@ -1,5 +1,5 @@
-// The explanation screen in a real browser: the person reads the before and after, the code
-// flow and the steps, marks each step and each unexplained change, and signs the judgment.
+// The explanation screen in a real browser: the person reads how the behavior and its code were
+// before and after the change, marks each step and each unexplained change, and signs it.
 // Runs only with PLAYWRIGHT_CORE (a playwright-core package directory) and CHROMIUM (the
 // browser executable) set, as evals/acceptance/dashboard.mjs uses them.
 
@@ -53,6 +53,10 @@ async function openTask(t, options) {
 
 /** @param {any} page @param {string} name */
 const tab = (page, name) => page.locator('.hl-x-nav').getByRole('button', { name: new RegExp(`^${name}`) });
+/** The buttons that move between tabs, in the panel's head. @param {any} page */
+const prevButton = (page) => page.locator('.hl-x-actions').getByRole('button', { name: /←|이전/ });
+/** @param {any} page */
+const nextButton = (page) => page.locator('.hl-x-actions').getByRole('button', { name: /→|다음/ });
 /** @param {any} page */
 const save = (page) => page.locator('#judge-submit');
 /** @param {any} page @param {string} name */
@@ -75,20 +79,17 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), '대량 할인 경계를 10개에서 100개로 올림');
   assert.deepEqual(
     (await page.locator('.hl-x-nav button').allInnerTexts()).map((/** @type {string} */ s) => s.replace(/\s+/g, ' ').trim()),
-    ['변경 전후', '코드 흐름', '책임 흐름', '설명 단계 0/2', '설명되지 않은 변경 ✓', '결정 기록', '작업 정보'],
+    ['달라진 동작', '설명 단계 0/2', '결정 기록', '작업 정보'],
   );
-  assert.equal(await tab(page, '변경 전후').getAttribute('aria-current'), 'page');
+  assert.equal(await tab(page, '달라진 동작').getAttribute('aria-current'), 'page');
 
   // Every section renders, the page never scrolls, and no test file path shows anywhere.
   /** @type {Record<string, RegExp>} */
   const expected = {
-    '변경 전후': /변경 전[\s\S]*변경 후[\s\S]*100개[\s\S]*12개 구매\s*108원\s*120원[\s\S]*다른 통화에서도 같다/,
-    '코드 흐름': /결제액 계산[\s\S]*바뀜[\s\S]*src\/cart\.mjs:1[\s\S]*위치 확인됨[\s\S]*return qty >= 100[\s\S]*수량이 경계 이상이면 10% 할인합니다\./,
-    '책임 흐름': /장바구니\s*결제액 계산\s*10개 이상 할인\s*100개 이상 할인[\s\S]*책임 이동 없음/,
+    '달라진 동작': /수정 전\s*수정 후[\s\S]*장바구니\s*결제액 계산\s*10개 이상 할인\s*100개 이상 할인[\s\S]*결제액 계산[\s\S]*바뀜[\s\S]*책임 이동 없음[\s\S]*10개[\s\S]*12개 구매\s*108원[\s\S]*src\/cart\.mjs:1-4 · 기준 커밋[\s\S]*return qty >= 10 \?[\s\S]*수량이 경계 이상이면 10% 할인합니다\.[\s\S]*다른 통화에서도 같다/,
     '설명 단계': /1\. 할인 경계가 10개에서 100개로 바뀜/,
-    '설명되지 않은 변경': /모든 바뀐 줄이 설명 단계에 연결됨/,
     '결정 기록': /100개 이상만 할인\s*할인은 몇 개부터인가\?\s*total\s*지키는 테스트 1개\s*저장소에 계속 유지[\s\S]*머지할 때 spec 처리/,
-    '작업 정보': /작업 경계[\s\S]*작업 폐기/,
+    '작업 정보': /바뀐 파일 2개[\s\S]*설명되지 않은 변경 없음[\s\S]*작업 경계[\s\S]*작업 폐기/,
   };
   for (const [name, text] of Object.entries(expected)) {
     await tab(page, name).click();
@@ -97,36 +98,46 @@ test('browser: read every section, then understand every step and sign', { skip,
     assert.match(shown, text, name);
     assert.doesNotMatch(shown, /test\/small\.test\.mjs|small orders pay full price/, `${name}: no test path or name`);
     assert.ok((await pageScroll(page)) <= 800, `${name}: no page scroll`);
-    if (name === '코드 흐름') assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /결제액 계산/, 'the changed node is selected first');
   }
 
-  // Prev and next name where they go; inside the steps they walk the steps.
-  await tab(page, '변경 전후').click();
-  const prev = page.locator('.hl-x-foot').getByRole('button', { name: /←|이전/ });
-  const next = page.locator('.hl-x-foot').getByRole('button', { name: /→|다음/ });
+  // 수정 후 shows the new behavior and the new code, the old value struck through beside it.
+  await tab(page, '달라진 동작').click();
+  assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /결제액 계산/, 'the changed node is selected first');
+  assert.doesNotMatch(await page.locator('.hl-x-code-body').innerText(), /return qty >= 100/, 'before the change the new line is not there');
+  await page.getByRole('button', { name: '수정 후', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: '수정 후', exact: true }).getAttribute('aria-pressed'), 'true');
+  const after = await page.locator('.hl-x-panel').innerText();
+  assert.match(after, /100개[\s\S]*12개 구매\s*108원\s*120원[\s\S]*src\/cart\.mjs:1-4 · head[\s\S]*return qty >= 100 \?/);
+  assert.doesNotMatch(await page.locator('.hl-x-code-body').innerText(), /return qty >= 10 \?/, 'after the change the old line is gone');
+  assert.equal(await page.locator('.hl-x-callout s').innerText(), '108원', 'the old value is struck through');
+  assert.equal(await page.locator('.hl-x-code-body mark').innerText(), '0', 'inside the changed line only what changed is marked');
+
+  // Prev and next only move between tabs; inside 설명 단계 the step buttons pick a step.
+  const prev = prevButton(page);
+  const next = nextButton(page);
   assert.equal(await prev.isDisabled(), true);
-  assert.equal(await next.innerText(), '코드 흐름 →');
-  await next.click();
-  await next.click();
   assert.equal(await next.innerText(), '설명 단계 →');
   await next.click();
   assert.equal(await page.locator('.hl-x-step h3').innerText(), '1. 할인 경계가 10개에서 100개로 바뀜');
-  assert.equal(await next.innerText(), '2단계 →');
-  assert.equal(await prev.innerText(), '← 책임 흐름');
+  assert.equal(await prevButton(page).innerText(), '← 달라진 동작');
+  assert.equal(await nextButton(page).innerText(), '결정 기록 →');
   const stepText = await page.locator('.hl-x-step').innerText();
   assert.match(stepText, /src\/cart\.mjs:3/);
   assert.match(stepText, /할인 경계를 100개로 바꾼다\.”? docs\/specs\/cart\.md 3행/);
-  assert.match(stepText, /return qty >= 10 \?[\s\S]*return qty >= 100 \?/, 'the excerpt shows the diff');
+  assert.doesNotMatch(stepText, /return qty/, 'a step shows no code');
   // The evidence chip opens the probe run it rests on.
   const evidence = page.locator('.hl-x-step .hl-x-evidence');
   assert.equal(await evidence.locator('summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120');
   await evidence.locator('summary').click();
   assert.match(await evidence.innerText(), /변경 전\s*108\s*변경 후\s*120/);
-  await next.click();
+  await page.getByRole('button', { name: '2단계', exact: true }).click();
   assert.equal(await page.locator('.hl-x-step h3').innerText(), '2. 합계 계산은 그대로');
-  assert.equal(await next.innerText(), '설명되지 않은 변경 →');
+  assert.equal(await page.getByRole('button', { name: '2단계', exact: true }).getAttribute('aria-current'), 'step');
   await page.getByRole('button', { name: '1단계', exact: true }).click();
   assert.equal(await page.getByRole('button', { name: '1단계', exact: true }).getAttribute('aria-current'), 'step');
+
+  // No control takes keyboard focus but the text fields.
+  assert.deepEqual(await page.evaluate(() => [.../** @type {any} */ (globalThis).document.querySelectorAll('.hl-x button')].filter((b) => b.tabIndex >= 0).map((b) => b.textContent)), []);
 
   // Nothing is saved before every step is judged.
   assert.equal(await save(page).innerText(), '서명하고 저장');
@@ -141,7 +152,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   await page.getByRole('button', { name: '2단계', exact: true }).click();
   await pill(page, '이해함').click();
   assert.equal(await save(page).isDisabled(), true, 'the question is still empty');
-  assert.match(await page.locator('.hl-x-foot-text').innerText(), /내용을 적지 않은 질문·되돌림 1개/);
+  assert.match(await save(page).getAttribute('title'), /내용을 적지 않은 질문·되돌림 1개/);
   await page.getByRole('button', { name: /^1단계/ }).click();
   await page.getByLabel('에이전트에게 물어볼 내용', { exact: true }).fill('12개는 왜 정가인가?');
   assert.equal(await save(page).isDisabled(), false);
@@ -204,20 +215,23 @@ test('browser: an unexplained change can be asked about; questions go back witho
     },
   });
   await page.locator('.hl-x-nav').waitFor();
-  assert.match(await page.locator('.hl-x-summary').innerText(), /설명되지 않은 변경 1개/);
-  assert.match(await tab(page, '설명되지 않은 변경').innerText(), /0\/1/);
-  await tab(page, '설명되지 않은 변경').click();
+  assert.match(await tab(page, '설명 단계').innerText(), /0\/3/);
+  await tab(page, '설명 단계').click();
+  // The changed lines no step explains follow the steps, after a divider.
+  assert.match(await page.locator('.hl-x-stepnav').innerText(), /1\s*2\s*설명 안 된 줄\s*!1/);
+  await page.getByRole('button', { name: '설명 안 된 줄 1', exact: true }).click();
   const extra = page.locator('.hl-x-extra');
   assert.match(await extra.innerText(), /src\/cart\.mjs:3[\s\S]*return qty >= 10 \?[\s\S]*return qty >= 100 \?/);
   await pill(page, '설명 요청').click();
   assert.equal(await save(page).innerText(), '질문 보내기');
   // The question about an unexplained change is optional.
   await page.getByLabel('에이전트에게 물어볼 내용 (선택)').fill('이 줄은 왜 바뀌었나?');
-  assert.match(await tab(page, '설명되지 않은 변경').innerText(), /✓/);
-  await tab(page, '설명 단계').click();
+  assert.match(await tab(page, '설명 단계').innerText(), /1\/3/);
+  await page.getByRole('button', { name: /^1단계/ }).click();
   await pill(page, '이해함').click();
   await page.getByRole('button', { name: '2단계', exact: true }).click();
   await pill(page, '이해함').click();
+  assert.match(await tab(page, '설명 단계').innerText(), /✓/);
   assert.equal(await save(page).isDisabled(), false);
   assert.equal(await save(page).innerText(), '질문 보내기');
   await save(page).click();
@@ -234,11 +248,42 @@ test('browser: an unexplained change can be asked about; questions go back witho
   assert.deepEqual(errors, []);
 });
 
+test('browser: a row of the behavior shows the code behind it, before and after the change', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, {
+    editDraft: (d) => {
+      d.flow.unshift({ id: 'sum', label: '합계', file: 'src/cart.mjs', lines: [2, 2], explain: '수량과 단가를 곱합니다.' });
+      d.compare = {
+        type: 'table',
+        node: 'total',
+        rows: [
+          { situation: '12개 구매 결제액', before: '108원', after: '120원', node: 'total' },
+          { situation: '합계 계산', before: '수량 × 단가', after: '수량 × 단가', node: 'sum' },
+        ],
+      };
+    },
+  });
+  await page.locator('.hl-x-nav').waitFor();
+  const rows = page.locator('.hl-x-rows tbody tr');
+  // Before the change, the row that will change says so.
+  assert.match(await rows.nth(0).innerText(), /12개 구매 결제액\s*108원\s*◀?\s*수정 후 달라짐/);
+  assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /결제액 계산/, 'the changed node is selected first');
+  await rows.nth(1).click();
+  assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /^합계/);
+  assert.equal((await page.locator('.hl-x-code-body').innerText()).trim(), '2\n  const sum = qty * unit;');
+  await rows.nth(0).click();
+  assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /결제액 계산/);
+  await page.getByRole('button', { name: '수정 후', exact: true }).click();
+  assert.match(await rows.nth(0).innerText(), /108원\s*120원\s*●?\s*바뀜/);
+  assert.equal(await rows.nth(0).locator('s').innerText(), '108원');
+  assert.equal(await rows.nth(0).locator('mark').innerText(), '120원');
+  assert.deepEqual(errors, []);
+});
+
 test('browser: a revert asks first in the page, then sends the work back', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors, home, taskId } = await openTask(t);
   await tab(page, '설명 단계').click();
   await pill(page, '이해함').click();
-  await page.locator('.hl-x-foot').getByRole('button', { name: '2단계 →' }).click();
+  await page.getByRole('button', { name: /^2단계/ }).click();
   await pill(page, '되돌림').click();
   await page.getByLabel('되돌리는 이유', { exact: true }).fill('합계도 바꿔야 한다');
   assert.equal(await page.getByRole('radiogroup', { name: 'spec 처리' }).count(), 0, 'a step that cites no spec asks no spec choice');

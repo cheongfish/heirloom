@@ -61,13 +61,16 @@ export const PROBE_SPEC = {
 export const STEPS = [
   {
     id: 's1',
+    unit: '대량 할인',
     title: '할인 경계가 10개에서 100개로 바뀜',
+    before: '10개 이상 사면 10% 할인',
+    after: '100개 이상 사면 10% 할인',
     body: ['total()의 비교 기준이 10에서 100으로 바뀌었습니다.', '12개를 사면 이제 할인 없이 정가를 냅니다.'],
     locs: [{ file: 'src/cart.mjs', lines: [3, 3], symbol: 'qty' }],
     evidence: { probe: 'p1', text: '12개 구매 결제액 108 → 120' },
     sources: [{ ref: SPEC, lines: [3, 3], quote: '할인 경계를 100개로 바꾼다.' }],
   },
-  { id: 's2', title: '합계 계산은 그대로', body: ['수량과 단가를 곱하는 부분은 바뀌지 않았습니다.'], locs: [{ file: 'src/cart.mjs', lines: [1, 2], symbol: 'total' }] },
+  { id: 's2', unit: '합계 계산', title: '합계 계산은 그대로', before: '수량 × 단가', after: '수량 × 단가', body: ['수량과 단가를 곱하는 부분은 바뀌지 않았습니다.'], locs: [{ file: 'src/cart.mjs', lines: [1, 2], symbol: 'total' }] },
 ];
 
 /**
@@ -84,6 +87,7 @@ export function fixtureDraft({ taskId, sourceHash, probeSetHash }) {
     summary: '대량 할인 경계를 10개에서 100개로 올림',
     compare: {
       type: 'numberline',
+      node: 'total',
       min: 0,
       max: 200,
       unit: '개',
