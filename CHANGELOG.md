@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-01
+
 ### 추가
 
 - push 가드를 추가했습니다. 셸 명령을 실행하기 전 훅(Claude Code·Codex `PreToolUse`, Antigravity `PreToolUse`, Cursor CLI `beforeShellExecution`)이 에이전트의 `git push`, `gh pr create`, `glab mr create`, PR·MR을 만드는 `gh api`/`glab api` POST를 검사합니다. 사람이 판정하고 `apply-approval`로 반영한 코드가 HEAD에 그대로 있거나 Markdown만 바뀐 경우가 아니면 막고, `prepare-handoff`를 먼저 실행하라고 알립니다. 검사 대상은 명령이 실제로 실행되는 저장소입니다. 호스트가 알려 주는 셸 호출의 폴더(Antigravity `Cwd`, Cursor `cwd`)에서 같은 명령 앞의 `cd`·`pushd`와 `git -C`를 따라가므로, `cd .worktrees/feat && git push`는 그 워크트리를 검사합니다. 대상 브랜치를 정할 수 없으면 추측하지 않고 사용자에게 물어 `--base`로 넘기라고 알립니다. Cursor CLI 연결은 실제 CLI로 확인하지 못했습니다.
