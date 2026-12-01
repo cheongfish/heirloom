@@ -22,7 +22,7 @@ import { checkPrExpiry } from './pr-expiry.mjs';
 import { findMrTemplates, findProjectRules } from './project-rules.mjs';
 import { remoteProvider, taskRemote } from './remote.mjs';
 import { appliedTaskMerged } from './record-status.mjs';
-import { readIndex, tasksForWorktree } from './store.mjs';
+import { claimMergeGateNotice, readIndex, tasksForWorktree } from './store.mjs';
 import { withTaskLock } from './task-lock.mjs';
 import { STATUS_CONTEXT, codeMatches, statusCommit } from './judgment-pr.mjs';
 import { applySpecLifecycle } from './spec-handling.mjs';
@@ -163,6 +163,9 @@ export async function applyApproval({ home, taskId }) {
   // A PR closed without merge ends the task. Unknown PR state keeps it waiting.
   if (deriveState(await readEvents(paths.events)) === 'pr_created') {
     const check = await checkPrExpiry({ home, taskId });
+    if (check.state === 'merged') {
+      throw new HeirloomError('E_CONFLICT', 'PR이 이미 머지되어 작업이 끝남', { hint: '사용자에게 알린다. 이어서 바꾼 코드는 prepare-handoff로 새로 인계한다.' });
+    }
     if (check.state === 'expired') {
       throw new HeirloomError('E_CONFLICT', 'PR이 머지 없이 닫혀 작업이 만료됨', {
         hint: '사용자에게 알린다. 같은 변경을 다시 올리려면 prepare-handoff로 새로 인계한다.',
@@ -325,6 +328,27 @@ async function postStatus({ input, prUrl, provider, sha, description }) {
   }
 }
 
+/** Told once per GitHub repository, after its first status: only then can a rule require it. */
+export const MERGE_GATE_NOTICE = [
+  'Heirloom 머지 게이트 안내: 이 저장소에 heirloom/understood 상태를 처음 올렸다.',
+  '판정 없는 코드가 머지되지 않게 하려면 GitHub 저장소 Settings → Rules → Rulesets(또는 Branches의 branch protection)에서 대상 브랜치에 "Require status checks to pass"를 켜고 heirloom/understood를 추가한다.',
+  '이 상태는 한 번 올라간 뒤에야 그 목록에 나타나므로, 지금부터 고를 수 있다.',
+].join('\n');
+
+/**
+ * The merge gate notice, the first time a status was posted to this GitHub repository. When the
+ * mark cannot be kept, the notice is skipped this time and comes with a later status.
+ * @param {{ home: string, input: any, provider: string, posted: boolean }} options
+ */
+async function mergeGateNotice({ home, input, provider, posted }) {
+  if (provider !== 'github' || !posted) return null;
+  try {
+    return (await claimMergeGateNotice(home, input.repo.id)) ? MERGE_GATE_NOTICE : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Record that the PR or MR exists (its creation is its own state, after the records are written).
  * @param {{ home: string, taskId: string, prUrl: string }} options
@@ -360,7 +384,8 @@ export async function completePr({ home, taskId, prUrl }) {
     }
     const status = await postStatus({ input, prUrl, provider, sha: target.sha, description: `Heirloom 판정 ${approval.id}` });
     const next = await appendEvent(paths.events, { type: 'pr_created', approvalId, url: prUrl, provider, statusSha: target.sha });
-    return { taskId, state: next, prUrl, provider, status: { sha: target.sha, context: STATUS_CONTEXT, ...status } };
+    const mergeGate = await mergeGateNotice({ home, input, provider, posted: status.posted });
+    return { taskId, state: next, prUrl, provider, status: { sha: target.sha, context: STATUS_CONTEXT, ...status }, ...(mergeGate ? { mergeGate } : {}) };
   });
 }
 

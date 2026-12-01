@@ -9,7 +9,7 @@ import { loadApprovalBaseline } from './baseline.mjs';
 import { freezeConversation } from './conversation.mjs';
 import { HeirloomError } from './errors.mjs';
 import { loadProjectConfig } from './config.mjs';
-import { appendEvent, countAttempts, deriveState, readEvents, returnsByQuestion } from './events.mjs';
+import { appendEvent, countAttempts, deriveState, isTerminal, readEvents, returnsByQuestion } from './events.mjs';
 import { readJson, writeJsonAtomic } from './fsx.mjs';
 import { matchesAny } from './glob.mjs';
 import { filesChangedBetween, repoInfo, resolveBase, tryGit } from './git.mjs';
@@ -36,7 +36,8 @@ export const MATERIAL_ROLES = /** @type {const} */ (['spec', 'design', 'plan', '
  * @property {{ role: string, ref: string }[]} [materials] other materials (design, plan, ...)
  * @property {string | null} [sdlcRef]
  * @property {string | null} [reviewedCommit] commit the final review covered
- * @property {boolean} [manual]
+ * @property {boolean} [manual] the user asked for this handoff (trigger `manual`); otherwise the
+ *   convention asked for it (`auto`): spec-based work finished, or work about to be pushed
  */
 
 /**
@@ -57,9 +58,6 @@ const materialKey = (materials) => JSON.stringify(materials.map((m) => [m.role, 
  */
 export async function prepareHandoff(options) {
   const { cwd, home, specs = [], reviews = [], sdlcRef = null, reviewedCommit = null, manual = false } = options;
-  if (!manual && specs.length === 0) {
-    throw new HeirloomError('E_INPUT', '자동 인계는 spec 기반 작업에만 쓴다. --spec을 지정하거나, 사용자가 요청한 수동 인계면 --manual을 쓴다.');
-  }
   for (const m of options.materials ?? []) {
     if (!(/** @type {readonly string[]} */ (MATERIAL_ROLES)).includes(m.role)) {
       throw new HeirloomError('E_INPUT', `알 수 없는 자료 역할: ${m.role} (${MATERIAL_ROLES.join(', ')})`);
@@ -109,7 +107,7 @@ export async function prepareHandoff(options) {
   const key = { worktreeId: ids.worktreeId, branch: info.branch, specRef: materials.find((m) => m.role === 'spec')?.ref ?? null };
   let taskId = /** @type {string} */ (await taskIdFor(home, key));
   const firstState = deriveState(await readEvents(taskPaths(home, taskId).events));
-  if (firstState === 'discarded' || firstState === 'expired') taskId = await replaceTaskId(home, key);
+  if (isTerminal(firstState)) taskId = await replaceTaskId(home, key);
   const paths = taskPaths(home, taskId);
 
   const remote = await tryGit(['remote', 'get-url', 'origin'], { cwd: root });

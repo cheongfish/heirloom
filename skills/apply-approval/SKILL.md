@@ -41,6 +41,7 @@ Failures:
   - `stale`: code changed after the judgment, even if a PR exists. Report; the judgment is retained. Once changes finish, rerun `prepare-handoff` for a recheck.
   - Wrong branch: follow the hint or ask.
   - `expired`: PR closed unmerged; records will not activate. Report; resubmission needs a new handoff.
+  - `merged`: PR already merged; the task is finished. Report; later code changes need a new handoff.
 - Exit 75: already retried; report error/hint without rerunning. If the message says `기록 파일은 이미 씀`, state is `applied`: report records written, only PR step failed, not missing records or unverified approval.
 
 Never write or edit record files yourself.
@@ -117,5 +118,7 @@ node <this skill>/scripts/complete.mjs --task <taskId> --pr-url <url>
 Use `https://github.com/<owner>/<repo>/pull/<n>` or `https://<host>/<group>/<project>/-/merge_requests/<n>`.
 
 This also sets the `heirloom/understood` commit status on the judged commit (`data.status`). If `status.posted` is false, report `status.error`; running `complete.mjs` again retries it. A commit pushed later has no status, which shows on the PR that the judgment does not cover it.
+
+When `data.mergeGate` is set (the first status on this GitHub repository), tell the user its content once: how to require the status for merge. Otherwise the field is absent.
 
 Report the PR URL and the added or removed decision record files. Merging and deploying are outside this skill.
