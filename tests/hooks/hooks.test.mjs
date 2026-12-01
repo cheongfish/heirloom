@@ -42,11 +42,13 @@ async function fakeNode(version) {
   return file;
 }
 
-test('hooks.json wires SessionStart (startup|resume|clear|compact) and Stop through run-hook.cmd', { skip }, async () => {
+test('hooks.json wires SessionStart (startup|resume|clear|compact), Stop and PreToolUse (Bash) through run-hook.cmd', { skip }, async () => {
   const config = JSON.parse(await readFile(path.join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   assert.equal(config.hooks.SessionStart[0].matcher, 'startup|resume|clear|compact');
   assert.match(config.hooks.SessionStart[0].hooks[0].command, /run-hook\.cmd" session-start$/);
   assert.match(config.hooks.Stop[0].hooks[0].command, /run-hook\.cmd" stop$/);
+  assert.equal(config.hooks.PreToolUse[0].matcher, 'Bash');
+  assert.match(config.hooks.PreToolUse[0].hooks[0].command, /run-hook\.cmd" pre-tool-use$/);
 });
 
 test('session-start without Node injects a one-line notice and exits 0', { skip }, () => {
@@ -238,11 +240,15 @@ test('antigravity: when cwd is not the repository (a folder added with --add-dir
 test('antigravity: hooks.json at the plugin root runs run-hook.cmd from the plugin folder with the host name', { skip }, async () => {
   const config = JSON.parse(await readFile(path.join(ROOT, 'hooks.json'), 'utf8'));
   assert.deepEqual(Object.keys(config), ['heirloom']);
-  const { SessionStart, Stop, ...rest } = config.heirloom;
-  assert.deepEqual(rest, {}, 'only the two events');
+  const { SessionStart, Stop, PreToolUse, ...rest } = config.heirloom;
+  assert.deepEqual(rest, {}, 'only the three events');
   assert.deepEqual(SessionStart.map((/** @type {any} */ h) => h.command), ['./hooks/run-hook.cmd session-start antigravity']);
   assert.deepEqual(Stop.map((/** @type {any} */ h) => h.command), ['./hooks/run-hook.cmd stop antigravity']);
-  for (const h of [...SessionStart, ...Stop]) assert.equal(h.timeout, 10);
+  // PreToolUse takes the grouped form: a matcher on the tool name, then the hooks.
+  assert.deepEqual(PreToolUse.map((/** @type {any} */ g) => g.matcher), ['run_command']);
+  const guard = PreToolUse[0].hooks;
+  assert.deepEqual(guard.map((/** @type {any} */ h) => h.command), ['./hooks/run-hook.cmd pre-tool-use antigravity']);
+  for (const h of [...SessionStart, ...Stop, ...guard]) assert.equal(h.timeout, 10);
 
   // As Antigravity runs it: sh -c in the folder that holds hooks.json.
   const upstream = await makeRepo();
@@ -366,8 +372,9 @@ test('cursor: sessionStart runs from the plugin folder and uses workspace_roots;
 
   const cfg = JSON.parse(await readFile(path.join(ROOT, 'hooks', 'hooks-cursor.json'), 'utf8'));
   assert.equal(cfg.version, 1);
-  assert.deepEqual(Object.keys(cfg.hooks), ['sessionStart'], 'Cursor CLI runs no stop hook; only sessionStart is wired');
+  assert.deepEqual(Object.keys(cfg.hooks), ['sessionStart', 'beforeShellExecution'], 'Cursor CLI runs no stop hook');
   assert.match(cfg.hooks.sessionStart[0].command, /^"\$\{CURSOR_PLUGIN_ROOT\}\/hooks\/run-hook\.cmd" session-start cursor$/);
+  assert.match(cfg.hooks.beforeShellExecution[0].command, /^"\$\{CURSOR_PLUGIN_ROOT\}\/hooks\/run-hook\.cmd" pre-tool-use cursor$/);
 });
 
 /** A clone on branch feat with one unpushed code commit, and a Heirloom home. */

@@ -3,7 +3,7 @@
 REM Polyglot hook wrapper (pattern from Superpowers' run-hook.cmd).
 REM Windows: cmd.exe runs this block, finds Git Bash and runs the named hook script.
 REM Unix: the shell treats this block as a no-op heredoc and runs the part below.
-REM Usage: run-hook.cmd <hook-name>
+REM Usage: run-hook.cmd <hook-name> [<host>]
 
 if "%~1"=="" exit /b 0
 setlocal
@@ -13,7 +13,7 @@ if exist "C:\Program Files\Git\bin\bash.exe" set "BASH_EXE=C:\Program Files\Git\
 if not defined BASH_EXE if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\Programs\Git\bin\bash.exe" set "BASH_EXE=%LOCALAPPDATA%\Programs\Git\bin\bash.exe"
 REM Without bash the hook is skipped; Heirloom then works only through manual handoff.
 if not defined BASH_EXE exit /b 0
-"%BASH_EXE%" "%HOOK_DIR%%~1"
+"%BASH_EXE%" "%HOOK_DIR%%~1" %2
 exit /b %ERRORLEVEL%
 CMDBLOCK
 

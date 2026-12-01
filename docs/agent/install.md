@@ -6,7 +6,7 @@ Install from the `release` branch. It contains `plugin.json`, the host manifests
 
 Clone the `release` branch and point your client's plugin loader at the checkout root, where `plugin.json` lives. Follow the installation instructions for your [Agent Plugins client](https://agent-plugins.org/compatible-clients).
 
-The standard discovers the bundled skills. Running them requires Node.js 20 or later and access to the local Git repository. Session-start instructions, stop reminders, and conversation capture depend on [host integration](hosts.md#support-level).
+The standard discovers the bundled skills. Running them requires Node.js 20 or later and access to the local Git repository. Session-start instructions, stop reminders, the push guard, and conversation capture depend on [host integration](hosts.md#support-level).
 
 ## Claude Code
 
@@ -26,8 +26,8 @@ codex plugin marketplace add cheongfish/heirloom@release
 codex plugin add heirloom@heirloom
 ```
 
-- Then the user opens `/hooks` in a Codex session and trusts the two Heirloom hooks (SessionStart and Stop). Until then only a manual handoff works.
-- Update: `codex plugin marketplace upgrade heirloom`. If the injection or the reminder stops after an update, have the user check `/hooks` again.
+- Then the user opens `/hooks` in a Codex session and trusts the three Heirloom hooks (SessionStart, Stop and PreToolUse). Until then only a manual handoff works, and the push guard does not stop an unjudged push.
+- Update: `codex plugin marketplace upgrade heirloom`. An update that adds or changes a hook can need the hooks trusted again: if the injection, the reminder or the push guard stops after an update, have the user check `/hooks` again.
 - Remove: `codex plugin remove heirloom@heirloom`, then `codex plugin marketplace remove heirloom`.
 
 ## Antigravity
