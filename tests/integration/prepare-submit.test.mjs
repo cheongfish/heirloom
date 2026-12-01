@@ -108,12 +108,16 @@ test('prepare runs once per state: the same state returns the existing task', as
   assert.equal(prepared.length, 1);
 });
 
-test('auto handoff requires a spec; manual handoff does not', async () => {
+test('a handoff without a spec needs no flag; --manual records that the user asked for it', async () => {
   const { repo, home } = await setup();
-  await assert.rejects(prepareHandoff({ cwd: repo.dir, home, specs: [] }), (err) => /** @type {any} */ (err).code === 'E_INPUT');
-  const manual = await prepareHandoff({ cwd: repo.dir, home, specs: [], manual: true });
-  assert.equal(manual.state, 'prepared');
-  assert.ok(manual.unknowns.includes('spec'));
+  const auto = await prepareHandoff({ cwd: repo.dir, home, specs: [] });
+  assert.equal(auto.state, 'prepared');
+  assert.ok(auto.unknowns.includes('spec'));
+  assert.equal(/** @type {any} */ (await readJson(taskPaths(home, auto.taskId).input)).trigger, 'auto');
+
+  const other = await setup();
+  const manual = await prepareHandoff({ cwd: other.repo.dir, home: other.home, specs: [], manual: true });
+  assert.equal(/** @type {any} */ (await readJson(taskPaths(other.home, manual.taskId).input)).trigger, 'manual');
 });
 
 test('a held task lock means the same work is in progress (E_CONFLICT)', async () => {

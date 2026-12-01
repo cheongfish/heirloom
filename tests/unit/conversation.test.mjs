@@ -8,7 +8,6 @@ import path from 'node:path';
 
 import { tempDir } from '../helpers/git-fixture.mjs';
 import {
-  claimNotice,
   currentSession,
   findQuote,
   freezeConversation,
@@ -63,16 +62,6 @@ test('sessions: two sessions running at the same time are ambiguous; an old over
   // a stopped hours ago; b goes on alone.
   await touchSession({ home, root: ROOT, transcriptPath: '/t/b.jsonl', now: at('13:00') });
   assert.deepEqual(await currentSession({ home, root: ROOT, now: at('13:05') }), { transcriptPath: '/t/b.jsonl', reason: null });
-});
-
-test('notice: claimed once per session', async () => {
-  const home = await tempDir('home');
-  await touchSession({ home, root: ROOT, transcriptPath: '/t/a.jsonl' });
-  assert.equal(await claimNotice({ home, root: ROOT, transcriptPath: '/t/a.jsonl' }), true);
-  assert.equal(await claimNotice({ home, root: ROOT, transcriptPath: '/t/a.jsonl' }), false);
-  assert.equal(await claimNotice({ home, root: ROOT, transcriptPath: '/t/b.jsonl' }), true, 'another session is told too');
-  await touchSession({ home, root: ROOT, transcriptPath: '/t/a.jsonl' });
-  assert.equal(await claimNotice({ home, root: ROOT, transcriptPath: '/t/a.jsonl' }), false, 'touching keeps the mark');
 });
 
 test('utterancesInTranscript: typed messages in order from any host; unreadable is null', async () => {

@@ -1,5 +1,5 @@
 // Freeze the handoff input. Prints one JSON object. See ../SKILL.md.
-// node prepare.mjs --spec <path> [--spec ...] [--review <path>] [--reviewed-commit <sha>]
+// node prepare.mjs [--spec <path> ...] [--review <path>] [--reviewed-commit <sha>]
 //   [--material <role>:<path>] [--sdlc-ref <id>] [--base <branch>] [--manual]
 
 import { parseCliArgs } from '../../using-heirloom/lib/args.mjs';

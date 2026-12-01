@@ -1,6 +1,6 @@
 ---
 name: prepare-handoff
-description: "Use before reporting spec-based implementation and final review complete, or when the user requests a handoff."
+description: "Use before reporting spec-based implementation and final review complete, before pushing or opening a pull request for work without a spec, or when the user requests a handoff."
 ---
 
 # Prepare Handoff
@@ -16,7 +16,7 @@ node <this skill>/scripts/prepare.mjs --spec <spec path> [--review <review path>
   [--material design:<path>] [--material plan:<path>] [--sdlc-ref <id>] [--base <branch>]
 ```
 
-Pass the actual spec, final review file (`--review`) if available, and reviewed commit. Never guess the branch, task id or review commit; unknowns stay unknown. For user-requested work without a spec, replace `--spec` with `--manual`.
+Pass the actual spec, final review file (`--review`) if available, and reviewed commit. Never guess the branch, task id or review commit; unknowns stay unknown. Work without a spec omits `--spec`; add `--manual` when the user asked for the handoff. When the target branch cannot be resolved (the push guard says so too), ask the user and pass it as `--base`.
 
 Read the result:
 

@@ -312,7 +312,7 @@ test('session-start and stop record the session transcript per worktree, for the
   const stop = runHook('stop', { host: 'antigravity', input: { cwd: repo.dir, transcriptPath: '/t/b.jsonl', terminationReason: 'NO_TOOL_CALL', fullyIdle: true }, env: { HEIRLOOM_HOME: home } });
   assert.equal(stop.status, 0);
   assert.equal((await currentSession({ home, root })).transcriptPath, '/t/b.jsonl');
-  assert.match(JSON.parse(stop.stdout).reason ?? '', /Heirloom 안내/, 'the notice for work without a spec');
+  assert.deepEqual(JSON.parse(stop.stdout), {}, 'no stop notice for work without a spec');
 });
 
 test('HEIRLOOM_HOOK_LOG=1 records each hook input and output in HEIRLOOM_HOME/hook-log.jsonl', { skip }, async () => {
