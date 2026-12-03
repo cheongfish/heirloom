@@ -32,7 +32,7 @@ Success `data` is a judgment (`kind: "judgment"`): `files` are the decision reco
 | `pr` | Step 4 inputs; null when already recorded (`prUrl`). `provider` is `github`, `gitlab` or null; `host`/`repo` identify the project (`owner/repo` or GitLab `group/sub/project`). |
 | `previousPrUrl` | Existing PR after a recheck; update it rather than creating another. |
 | `commitGuides` | Project commit guide files. |
-| `spec` | The spec lifetime the person chose (`action` `delete`, `archive` or `keep`, with `owner` for `keep`), carried out in the working tree by this script; null when the handoff had no spec. `specs[].status`: `deleted`/`archived` (staged by `git rm`/`git mv`; `to` is the archive path), `kept`, `not_markdown` (left alone), `missing`, `uncommitted` (the spec has changes not committed yet; nothing was done), `archive_taken` (a file already sits at `to`; report it). `pending: true` means a spec still waits. |
+| `spec` | The spec lifetime the person chose (`action` `delete`, `archive` or `keep`, with `owner` when the person named one for `keep`), carried out in the working tree by this script; null when the handoff had no spec. `specs[].status`: `deleted`/`archived` (staged by `git rm`/`git mv`; `to` is the archive path), `kept`, `not_markdown` (left alone), `missing`, `uncommitted` (the spec has changes not committed yet; nothing was done), `archive_taken` (a file already sits at `to`; report it). `pending: true` means a spec still waits. |
 
 Failures:
 

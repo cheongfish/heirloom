@@ -174,6 +174,19 @@ async function exists(p) {
 }
 
 /**
+ * Whether a spec material that changed since the judgment is exactly what the chosen lifetime
+ * does to it: gone for 삭제, moved unchanged to the archive for 보관. Anything else, such as an
+ * edit, or a kept spec that is gone, is a real change.
+ * @param {{ afterMerge: { action: string, specs: string[] } | undefined, ref: string, approved: string | null, hash: (ref: string) => Promise<string | null> }} options
+ *   `approved`: the spec's hash in the judgment; `hash`: the file's hash now, null when absent
+ */
+export async function isChosenLifetime({ afterMerge, ref, approved, hash }) {
+  if (!afterMerge?.specs.includes(ref) || !isMarkdownCodePath(ref) || (await hash(ref)) !== null) return false;
+  if (afterMerge.action === 'delete') return true;
+  return afterMerge.action === 'archive' && approved !== null && (await hash(`${ARCHIVE_DIR}/${path.posix.basename(ref)}`)) === approved;
+}
+
+/**
  * Carry out the spec lifetime the person chose. Runs on every apply and does
  * nothing twice. A spec with changes not committed yet is left alone (`uncommitted`): deleting
  * it would lose the only copy, so the agent commits first and applies again. Only Markdown

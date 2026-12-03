@@ -67,17 +67,33 @@ export function transcriptCalls(entry) {
 }
 
 /**
- * Text the harness puts into user lines: slash command echoes, `!` shell input and output,
- * reminders, background task notifications and interrupt markers. None of it is typed by a
- * person as a message.
+ * Text the harness puts into user lines: `!` shell input and output, reminders, background task
+ * notifications and interrupt markers. None of it is typed by a person as a message.
  */
-const HARNESS_TEXT = /^(?:<(?:command-name|command-message|command-args|local-command-[a-z-]+|bash-[a-z-]+|system-reminder|task-notification)>|\[Request interrupted)/;
+const HARNESS_TEXT = /^(?:<(?:local-command-[a-z-]+|bash-[a-z-]+|system-reminder|task-notification)>|\[Request interrupted)/;
+
+/** A slash command echo: `<command-message>`, `<command-name>`, then `<command-args>` with what was typed after the command. */
+const COMMAND = /^<command-(?:name|message|args)>/;
+const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
+
+/**
+ * The person's own text in one user line: the request after a slash command, or the whole text
+ * unless the harness wrote it.
+ * @param {string} text
+ * @returns {string}
+ */
+function typedText(text) {
+  const start = text.trimStart();
+  if (COMMAND.test(start)) return start.match(COMMAND_ARGS)?.[1] ?? '';
+  return HARNESS_TEXT.test(start) ? '' : text;
+}
 
 /**
  * A transcript line the person typed (`{ type: 'user', message: { content } }`): the text of
  * the message. Lines the harness writes as the user are skipped: `isMeta` (skill bodies),
  * `isCompactSummary`, subagent lines (`isSidechain`), lines with an `origin` (task
- * notifications), tool results and harness text.
+ * notifications), tool results and harness text. Of a slash command, only the request typed
+ * after it counts.
  * @param {any} entry
  * @returns {string[]}
  */
@@ -87,5 +103,5 @@ export function transcriptUtterances(entry) {
   if (entry.origin !== undefined && entry.origin?.kind !== 'human') return [];
   const content = entry.message?.content;
   const parts = typeof content === 'string' ? [content] : Array.isArray(content) ? content.filter((p) => p?.type === 'text' && typeof p.text === 'string').map((p) => p.text) : [];
-  return parts.filter((text) => text.trim() && !HARNESS_TEXT.test(text.trimStart()));
+  return parts.map(typedText).filter((text) => text.trim());
 }
