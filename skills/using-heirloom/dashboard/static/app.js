@@ -741,7 +741,7 @@ const AFTER_MERGE_OPTIONS = [['delete', '삭제'], ['archive', '보관'], ['keep
 const AFTER_MERGE_HELP = {
   delete: 'git 이력과 PR에 남습니다. 오래 남길 내용은 테스트, PR 본문, 결정 기록이 맡습니다.',
   archive: '`docs/specs/archive/`로 옮깁니다. 과거 기록으로 읽힙니다.',
-  keep: '그 자리에 둡니다. 외부 API 계약처럼 코드 밖 약속이 있을 때 씁니다. 소유자가 PR 본문에 남습니다.',
+  keep: '그 자리에 둡니다. 저장소의 기준 문서로 계속 씁니다. 소유자를 적으면 PR 본문에 남습니다.',
 };
 
 /** @typedef {'compare' | 'steps' | 'decision' | 'info'} ExplainTab */
@@ -1730,7 +1730,7 @@ function lifetimeBlock(f, accept) {
     replace(
       owner,
       f.afterMerge === 'keep'
-        ? fieldBlock('spec 소유자', textInput({ value: f.owner, oneLine: true, label: 'spec 소유자', oninput: (x) => { f.owner = x; f.dirty = true; refreshChrome(f); } }))
+        ? fieldBlock('spec 소유자 (선택)', textInput({ value: f.owner, oneLine: true, label: 'spec 소유자 (선택)', oninput: (x) => { f.owner = x; f.dirty = true; refreshChrome(f); } }))
         : null,
     );
   drawOwner();
@@ -1811,7 +1811,7 @@ function newJudgeForm(task) {
     keeps: new Map(),
     retires: new Map(),
     discussions: new Map(),
-    afterMerge: j.specAfterMergeDefault ?? 'delete',
+    afterMerge: j.specAfterMergeDefault ?? 'keep',
     owner: '',
     openProbes: new Set(),
     el: {
@@ -1847,7 +1847,6 @@ function judgeBlockers(f) {
   if (text) out.push(`내용을 적지 않은 질문·되돌림 ${text}개`);
   const spec = count('spec');
   if (spec) out.push(`spec 처리를 고르지 않은 단계 ${spec}개`);
-  if (!out.length && outcomeOf(f) === 'accepted' && f.task.judge.specs.length && f.afterMerge === 'keep' && !f.owner.trim()) out.push('유지할 spec의 소유자');
   return out;
 }
 
@@ -2032,7 +2031,7 @@ async function saveJudgment() {
         ...(j.decisions.length ? { decisions: j.decisions.map((/** @type {any} */ d) => ({ id: d.id, keep: f.keeps.get(d.id) ?? true })) } : {}),
         ...(j.retires.length ? { retires: j.retires.map((/** @type {any} */ r) => ({ id: r.id, confirmed: f.retires.get(r.id) ?? true })) } : {}),
         ...(j.discussions.length ? { discussions: j.discussions.map((/** @type {any} */ d) => ({ id: d.id, confirmed: f.discussions.get(d.id) ?? true })) } : {}),
-        ...(j.specs.length ? { specAfterMerge: { action: f.afterMerge, ...(f.afterMerge === 'keep' ? { owner: f.owner.trim() } : {}) } } : {}),
+        ...(j.specs.length ? { specAfterMerge: { action: f.afterMerge, ...(f.afterMerge === 'keep' && f.owner.trim() ? { owner: f.owner.trim() } : {}) } } : {}),
       }
     : {};
   const saved = await judgeStep(f, '판정을 저장하지 못함', () =>

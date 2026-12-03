@@ -46,7 +46,7 @@ export async function loadProjectConfig(root) {
       setupTimeoutSeconds: c.probe?.setupTimeoutSeconds ?? 600,
       testTimeoutSeconds: c.probe?.testTimeoutSeconds ?? 600,
     },
-    spec: { afterMerge: c.spec?.afterMerge ?? 'delete' },
+    spec: { afterMerge: c.spec?.afterMerge ?? 'keep' },
   };
 }
 

@@ -38,7 +38,7 @@ The files are JSON, so they cannot hold comments. Unknown keys and out-of-range 
 | `probe.maxProbes` | `10` | Maximum number of probes in one probe run |
 | `probe.setupTimeoutSeconds` | `600` | Time limit of each setup command |
 | `probe.testTimeoutSeconds` | `600` | Time limit of the test command when the probes file gives none |
-| `spec.afterMerge` | `"delete"` | The spec lifetime the judgment screen offers first when everything is accepted: `"delete"` (removed in the PR; kept in git history), `"archive"` (moved to `docs/specs/archive/`) or `"keep"` (stays; the person names an owner). The person can choose another one each time. |
+| `spec.afterMerge` | `"keep"` | The spec lifetime the judgment screen offers first when everything is accepted: `"keep"` (stays as the project's reference; the person may name an owner), `"delete"` (removed in the PR; kept in git history) or `"archive"` (moved to `docs/specs/archive/`). The person can choose another one each time. |
 
 ## Environment variables
 

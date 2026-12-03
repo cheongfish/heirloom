@@ -485,7 +485,7 @@ const specChoice = object({
 /** The spec's lifetime once everything is understood. */
 const specAfterMerge = object(
   { action: oneOf('delete', 'archive', 'keep'), specs: arrayOf(nonEmpty, { min: 1 }) },
-  { optional: { owner: nonEmpty }, check: (o) => (o.action === 'keep') === (typeof o.owner === 'string') ? [] : ['owner는 keep일 때만, 그리고 반드시 쓴다'] },
+  { optional: { owner: nonEmpty }, check: (o) => o.action === 'keep' || o.owner === undefined ? [] : ['owner는 keep일 때만 쓴다'] },
 );
 
 /**
