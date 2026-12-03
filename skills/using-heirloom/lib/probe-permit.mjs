@@ -173,6 +173,12 @@ async function prepareRequest({ home, taskId, spec: rawSpec, specLabel, now }) {
 }
 
 /**
+ * The run and the dashboard's answer each hold the task lock briefly, so either one waits for
+ * the other instead of failing.
+ */
+const ANSWER_LOCK_WAIT_MS = 10_000;
+
+/**
  * probe.mjs: run the probes once the person has allowed every command. Commands allowed
  * before in this repository run right away. Otherwise the request is shown in the dashboard
  * and this waits up to `timeoutMs` for the answer: allowed runs, denied fails with the reason,
@@ -182,8 +188,6 @@ async function prepareRequest({ home, taskId, spec: rawSpec, specLabel, now }) {
  */
 export async function runPermittedProbes({ home, taskId, spec: rawSpec, specLabel = 'probes', timeoutMs, pollMs = 1000, now = new Date(), ensure, open = openBrowser }) {
   const prepared = await prepareRequest({ home, taskId, spec: rawSpec, specLabel, now });
-  /** The dashboard writes the allowance under the task lock: after waiting for it, wait for the lock too. */
-  const ANSWER_LOCK_WAIT_MS = 10_000;
   const run = async (/** @type {string | null} */ permitId, lockWaitMs = 0) => ({
     ...(await runProbes({ home, taskId, spec: prepared.spec, specLabel, permit: { permitId }, now, lockWaitMs })),
     permission: { state: 'allowed', permitId },
@@ -296,5 +300,5 @@ export async function decideProbePermit({ home, taskId, request: body, keystore,
     await writeJsonAtomic(path.join(paths.probePermits, `${signed.id}.json`), signed);
     await appendEvent(paths.events, { type: 'probe_permit_decided', requestSha256: request.sha256, decision: signed.decision, permitId: signed.id });
     return signed;
-  });
+  }, { waitMs: ANSWER_LOCK_WAIT_MS });
 }
