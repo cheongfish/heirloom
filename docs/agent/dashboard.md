@@ -66,6 +66,8 @@ The save button says what happens and is enabled once every step and unexplained
 
 Confirmations are a dialog in the page, not the browser's: focus starts on the confirming button, and Escape or 취소 cancels.
 
+After 서명하고 저장 succeeds, a dialog asks 서명을 마쳤습니다. 대시보드를 닫을까요? (signed; close the dashboard?). 닫기 (close) closes the tab; the server stops by itself once no tab has been open for the idle time. A browser lets a page close only a tab a script opened or one with a single history entry, such as the tab the agent opened; otherwise a second dialog asks you to close the tab yourself. Saving questions or a revert does not ask.
+
 After saving, the judgment card shows the outcome (서명 완료, 질문 보냄 or 되돌림), when it was judged, each step and unexplained change with its verdict and note, spec choices, kept and removed records and the spec lifetime. While the task waits to be applied, a note says the next step: ask the agent to apply it (apply-approval). The signing key and approver stay in the signed file.
 
 ### Allowing probe commands
