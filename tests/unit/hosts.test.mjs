@@ -142,6 +142,21 @@ test('transcriptUtterances (Claude Code): typed messages only, not tool results,
   }
 });
 
+test('transcriptUtterances (Claude Code): the request typed after a slash command is a message; the command echo is not', () => {
+  const user = (/** @type {string} */ content) => ({ type: 'user', message: { role: 'user', content }, origin: { kind: 'human' } });
+  const newer = '<command-message>pstack:poteto-mode</command-message>\n<command-name>/pstack:poteto-mode</command-name>\n<command-args>docs/specs/free-shipping.md 기획서대로 구현해줘</command-args>';
+  assert.deepEqual(transcriptUtterances(user(newer)), ['docs/specs/free-shipping.md 기획서대로 구현해줘']);
+  const older = '\n<command-name>/pstack:poteto-mode</command-name>\n<command-args>첫 줄\n둘째 줄</command-args>';
+  assert.deepEqual(transcriptUtterances(user(older)), ['첫 줄\n둘째 줄'], 'older versions put command-name first');
+  for (const bare of [
+    '<command-message>clear</command-message>\n<command-name>/clear</command-name>\n            \n            <command-args></command-args>',
+    '\n<command-name>/pstack:setup-pstack</command-name>',
+    '<command-name>/model</command-name>\n<command-args>   </command-args>',
+  ]) {
+    assert.deepEqual(transcriptUtterances(user(bare)), [], bare);
+  }
+});
+
 test('transcriptUtterances (Codex): the UserMessage item, not response_item lines that also carry harness text', () => {
   const item = (/** @type {any} */ i) => ({ timestamp: 't', type: 'event_msg', payload: { type: 'item_completed', turn_id: 'u', item: i } });
   assert.deepEqual(transcriptUtterances(item({ type: 'UserMessage', id: '1', content: [{ type: 'text', text: '반올림하지 말자', text_elements: [] }] })), ['반올림하지 말자']);
