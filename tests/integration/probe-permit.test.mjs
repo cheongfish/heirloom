@@ -176,6 +176,17 @@ test('the waiting run starts even when it sees the answer while the dashboard st
   assert.equal(out.probes[0].head.stdout, '2\n');
 });
 
+test('the answer waits for a probe run that briefly holds the task lock instead of failing', async () => {
+  const { home, taskId } = await preparedTask();
+  const asked = /** @type {any} */ (await runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 0, ...screen() }));
+  // The agent runs probe.mjs again while the request is on screen: its check holds the task lock.
+  const lock = path.join(taskPaths(home, taskId).dir, 'task.lock');
+  await mkdir(lock);
+  setTimeout(() => void rm(lock, { recursive: true, force: true }), 300);
+  const permit = await decideProbePermit({ home, taskId, keystore: 'file', request: { requestSha256: asked.permission.requestSha256, decision: 'allowed' } });
+  assert.equal(permit.decision, 'allowed');
+});
+
 test('a permit file without a valid signature allows nothing', async () => {
   const { home, taskId } = await preparedTask();
   const paths = taskPaths(home, taskId);
