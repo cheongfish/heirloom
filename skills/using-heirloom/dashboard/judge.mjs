@@ -337,7 +337,7 @@ export async function judgeTask({ home, taskId, request, keystore, now = new Dat
 
 /**
  * The spec lifetime of an accepted judgment: what the person chose, or the project default
- * when the request names none. Keeping a spec needs its owner.
+ * when the request names none. A kept spec may name its owner.
  * @param {any} request
  * @param {string} root
  * @param {string[]} specs
@@ -351,9 +351,10 @@ async function chosenAfterMerge(request, root, specs) {
     if (chosen?.owner !== undefined) throw bad('owner는 spec을 유지할 때만 적음');
     return { action, specs };
   }
-  const owner = typeof chosen?.owner === 'string' ? chosen.owner.trim() : '';
-  if (!owner || owner.length > MAX_TEXT) throw bad('spec을 유지하려면 소유자(owner)를 적어야 함');
-  return { action, specs, owner };
+  if (chosen?.owner !== undefined && typeof chosen.owner !== 'string') throw bad('owner는 문자열이어야 함');
+  const owner = chosen?.owner?.trim() ?? '';
+  if (owner.length > MAX_TEXT) throw bad(`owner는 ${MAX_TEXT}자 이하여야 함`);
+  return { action, specs, ...(owner ? { owner } : {}) };
 }
 
 /**

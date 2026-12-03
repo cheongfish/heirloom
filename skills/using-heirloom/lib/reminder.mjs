@@ -12,6 +12,7 @@ import { readIds, resolveIds } from './ids.mjs';
 import { approvalFiles, taskPaths } from './paths.mjs';
 import { computeSourceState, currentSourceState, hashMaterial } from './state.mjs';
 import { readIndex, tasksForWorktree, updateIndex } from './store.mjs';
+import { isChosenLifetime } from './spec-handling.mjs';
 import { specsReadInTranscript } from './transcript.mjs';
 
 /**
@@ -60,21 +61,23 @@ async function approvedTaskChange({ home, taskIds, branch }) {
     const approval = /** @type {any} */ (await readJson(approvalFiles(paths.approvals, approvalId).record));
     if (!approval) continue;
     const current = await currentSourceState({ root: input.repo.root, base: input.base });
+    /** @param {string} ref */
+    const hash = (ref) => hashMaterial(input.repo.root, ref).catch(() => null);
     /** @type {Record<string, string | null>} */
     const materials = {};
-    for (const ref of Object.keys(approval.target.materials)) {
-      try {
-        materials[ref] = await hashMaterial(input.repo.root, ref);
-      } catch {
-        materials[ref] = null;
-      }
-    }
+    for (const ref of Object.keys(approval.target.materials)) materials[ref] = await hash(ref);
     const diff = diffStates({
       before: { files: input.source.files, mergeBase: input.base.mergeBase, materials: approval.target.materials },
       after: { files: current.files, mergeBase: current.mergeBase, materials },
     });
     const code = diff.changes.map((c) => c.path).filter((p) => !isMarkdownCodePath(p));
-    return { taskId, events, hash: current.hash, paths: [...code, ...diff.materials.map((m) => m.ref)] };
+    // The spec lifetime the person chose (deleted, or archived unchanged) is not a change.
+    /** @type {string[]} */
+    const changedMaterials = [];
+    for (const m of diff.materials) {
+      if (!(await isChosenLifetime({ afterMerge: approval.specAfterMerge, ref: m.ref, approved: m.before, hash }))) changedMaterials.push(m.ref);
+    }
+    return { taskId, events, hash: current.hash, paths: [...code, ...changedMaterials] };
   }
   return null;
 }

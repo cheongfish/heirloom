@@ -194,16 +194,17 @@ const button = (cls, label, onclick, props = {}) => h('button', { type: 'button'
  * it was.
  * @param {string} message
  * @param {string} confirmLabel
- * @param {{ danger?: boolean }} [options]
+ * @param {{ danger?: boolean, cancel?: boolean }} [options] cancel: false leaves only the
+ *   confirming button, for a notice
  * @returns {Promise<boolean>}
  */
-function confirmDialog(message, confirmLabel, { danger = false } = {}) {
+function confirmDialog(message, confirmLabel, { danger = false, cancel = true } = {}) {
   const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const ok = h('button', { type: 'submit', value: 'ok', class: danger ? BUTTON.critical : BUTTON.primary }, confirmLabel);
   const dialog = h(
     'dialog',
     { class: 'hl-dialog', 'aria-labelledby': 'hl-dialog-message' },
-    h('form', { method: 'dialog', class: 'hl-stack' }, h('p', { id: 'hl-dialog-message' }, message), h('div', { class: 'hl-row hl-dialog-actions' }, h('button', { type: 'submit', value: 'cancel', class: BUTTON.outline }, '취소'), ok)),
+    h('form', { method: 'dialog', class: 'hl-stack' }, h('p', { id: 'hl-dialog-message' }, message), h('div', { class: 'hl-row hl-dialog-actions' }, cancel ? h('button', { type: 'submit', value: 'cancel', class: BUTTON.outline }, '취소') : null, ok)),
   );
   document.body.append(dialog);
   return new Promise((resolve) => {
@@ -740,15 +741,15 @@ const AFTER_MERGE_OPTIONS = [['delete', '삭제'], ['archive', '보관'], ['keep
 const AFTER_MERGE_HELP = {
   delete: 'git 이력과 PR에 남습니다. 오래 남길 내용은 테스트, PR 본문, 결정 기록이 맡습니다.',
   archive: '`docs/specs/archive/`로 옮깁니다. 과거 기록으로 읽힙니다.',
-  keep: '그 자리에 둡니다. 외부 API 계약처럼 코드 밖 약속이 있을 때 씁니다. 소유자가 PR 본문에 남습니다.',
+  keep: '그 자리에 둡니다. 저장소의 기준 문서로 계속 씁니다. 소유자를 적으면 PR 본문에 남습니다.',
 };
 
 /** @typedef {'compare' | 'steps' | 'decision' | 'info'} ExplainTab */
 
 /** The explanation screen's sections, in reading order (prev/next walk them). @type {[ExplainTab, string][]} */
 const EXPLAIN_TABS = [
-  ['compare', '달라진 동작'],
-  ['steps', '설명 단계'],
+  ['compare', '수정 전·후'],
+  ['steps', '이해 점검'],
   ['decision', '결정 기록'],
 ];
 
@@ -770,10 +771,10 @@ const NEEDS_TEXT = new Set(['question', 'revert']);
  * @typedef {object} JudgeForm
  * @property {any} task
  * @property {ExplainTab} tab
- * @property {'before' | 'after'} side the code shown in 달라진 동작: before or after the change
+ * @property {'before' | 'after'} side the code shown in 수정 전·후: before or after the change
  * @property {string | null} node selected flow node
  * @property {string | null} row selected row of the behavior view
- * @property {number} step item shown in 설명 단계: a step, then the unexplained changes
+ * @property {number} step item shown in 이해 점검: a step, then the unexplained changes
  * @property {Map<string, string>} verdicts
  * @property {Map<string, string>} reasons
  * @property {Map<string, string>} specChoices what the spec becomes, per reverted step citing it
@@ -898,7 +899,7 @@ function evidenceBlock(f, ev, key) {
   return details;
 }
 
-// ---------------------------------------------- 달라진 동작
+// ---------------------------------------------- 수정 전·후
 
 /** @typedef {'before' | 'after'} Side */
 
@@ -1380,7 +1381,7 @@ function panelCompare(f) {
       )
     : null;
   return [
-    panelHead(f, '달라진 동작', sideSwitch(f)),
+    panelHead(f, '수정 전·후', sideSwitch(f)),
     moduleStrip(f),
     h(
       'div',
@@ -1401,7 +1402,7 @@ function panelCompare(f) {
   ];
 }
 
-// ---------------------------------------------- 설명 단계, 설명되지 않은 변경
+// ---------------------------------------------- 이해 점검, 설명되지 않은 변경
 
 /**
  * @typedef {object} JudgedItem
@@ -1631,7 +1632,7 @@ function panelSteps(f) {
   const item = items[i];
   f.el.stepnav = h('div', { class: 'hl-x-stepnav', role: 'group', 'aria-label': '설명 단계 이동' });
   drawStepNav(f);
-  return [panelHead(f, '설명 단계', f.el.stepnav), item.kind === 'step' ? stepArticle(f, item, i) : extraArticle(f, item)];
+  return [panelHead(f, '이해 점검', f.el.stepnav), item.kind === 'step' ? stepArticle(f, item, i) : extraArticle(f, item)];
 }
 
 // ---------------------------------------------- 결정 기록
@@ -1729,7 +1730,7 @@ function lifetimeBlock(f, accept) {
     replace(
       owner,
       f.afterMerge === 'keep'
-        ? fieldBlock('spec 소유자', textInput({ value: f.owner, oneLine: true, label: 'spec 소유자', oninput: (x) => { f.owner = x; f.dirty = true; refreshChrome(f); } }))
+        ? fieldBlock('spec 소유자 (선택)', textInput({ value: f.owner, oneLine: true, label: 'spec 소유자 (선택)', oninput: (x) => { f.owner = x; f.dirty = true; refreshChrome(f); } }))
         : null,
     );
   drawOwner();
@@ -1810,7 +1811,7 @@ function newJudgeForm(task) {
     keeps: new Map(),
     retires: new Map(),
     discussions: new Map(),
-    afterMerge: j.specAfterMergeDefault ?? 'delete',
+    afterMerge: j.specAfterMergeDefault ?? 'keep',
     owner: '',
     openProbes: new Set(),
     el: {
@@ -1846,7 +1847,6 @@ function judgeBlockers(f) {
   if (text) out.push(`내용을 적지 않은 질문·되돌림 ${text}개`);
   const spec = count('spec');
   if (spec) out.push(`spec 처리를 고르지 않은 단계 ${spec}개`);
-  if (!out.length && outcomeOf(f) === 'accepted' && f.task.judge.specs.length && f.afterMerge === 'keep' && !f.owner.trim()) out.push('유지할 spec의 소유자');
   return out;
 }
 
@@ -1985,6 +1985,7 @@ function explainScreen(f) {
  * @param {JudgeForm} f
  * @param {string} title
  * @param {() => Promise<unknown>} work
+ * @returns {Promise<boolean>} whether the request succeeded
  */
 async function judgeStep(f, title, work) {
   f.busy = true;
@@ -1995,11 +1996,13 @@ async function judgeStep(f, title, work) {
     f.dirty = false;
     clearBanner();
     await loadTask(f.task.taskId, { force: true });
+    return true;
   } catch (err) {
     const e = /** @type {ApiError} */ (err);
     f.busy = false;
     showBanner('critical', title, e.message, e.status === 409 ? { label: '새로 불러오기', onclick: () => void loadTask(f.task.taskId, { force: true }).catch(showError) } : undefined);
     refreshChrome(f);
+    return false;
   }
 }
 
@@ -2028,12 +2031,27 @@ async function saveJudgment() {
         ...(j.decisions.length ? { decisions: j.decisions.map((/** @type {any} */ d) => ({ id: d.id, keep: f.keeps.get(d.id) ?? true })) } : {}),
         ...(j.retires.length ? { retires: j.retires.map((/** @type {any} */ r) => ({ id: r.id, confirmed: f.retires.get(r.id) ?? true })) } : {}),
         ...(j.discussions.length ? { discussions: j.discussions.map((/** @type {any} */ d) => ({ id: d.id, confirmed: f.discussions.get(d.id) ?? true })) } : {}),
-        ...(j.specs.length ? { specAfterMerge: { action: f.afterMerge, ...(f.afterMerge === 'keep' ? { owner: f.owner.trim() } : {}) } } : {}),
+        ...(j.specs.length ? { specAfterMerge: { action: f.afterMerge, ...(f.afterMerge === 'keep' && f.owner.trim() ? { owner: f.owner.trim() } : {}) } } : {}),
       }
     : {};
-  await judgeStep(f, '판정을 저장하지 못함', () =>
+  const saved = await judgeStep(f, '판정을 저장하지 못함', () =>
     post(`/api/tasks/${encodeURIComponent(f.task.taskId)}/judge`, { draftSha256: f.task.draftSha256, sourceHash: f.task.input.source.hash, items, ...extras }),
   );
+  if (saved && accepted) await offerClose();
+}
+
+/**
+ * After signing, offer to close the dashboard tab. The server stops by itself once no tab is
+ * open. A browser closes only a tab it allows scripts to close (one it opened, or one with a
+ * single history entry); otherwise say so in a dialog, since a refresh after saving clears the
+ * banner.
+ */
+async function offerClose() {
+  if (!(await confirmDialog('서명을 마쳤습니다. 대시보드를 닫을까요?', '닫기'))) return;
+  window.close();
+  window.setTimeout(() => {
+    if (!window.closed) void confirmDialog('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.', '확인', { cancel: false });
+  }, 300);
 }
 
 // ---------------------------------------------- the signed judgment

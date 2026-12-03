@@ -287,7 +287,7 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-evidence-body { margin-top: var(--seed-dimension-x2); padding: var(--seed-dimension-x3); border-radius: var(--seed-radius-r2); background: var(--seed-color-bg-neutral-weak); }
 .hl-x-evidence-body .hl-command, .hl-x-evidence-body .hl-output { background: var(--seed-color-bg-layer-default); }
 
-/* 달라진 동작: 수정 전 / 수정 후 */
+/* 수정 전·후 */
 .hl-x-side-switch { display: inline-flex; padding: 3px; border-radius: var(--seed-radius-r2_5); background: var(--seed-color-bg-neutral-weak); }
 .hl-x-side-btn {
   min-height: 36px; padding: 0 var(--seed-dimension-x4_5); border: 0; border-radius: var(--seed-radius-r2); cursor: pointer; background: transparent;
@@ -380,7 +380,7 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-lane-nodes { display: flex; gap: var(--seed-dimension-x1_5); }
 .hl-x-delta-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1_5); }
 
-/* 설명 단계, 설명되지 않은 변경 */
+/* 이해 점검, 설명되지 않은 변경 */
 .hl-x-stepnav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1_5); }
 .hl-x-stepnav-sep { width: 1px; height: 26px; margin: 0 var(--seed-dimension-x1_5); background: var(--seed-color-stroke-neutral-muted); }
 .hl-x-stepnav-label { font-size: var(--seed-font-size-t3); color: var(--seed-color-fg-neutral-muted); }
