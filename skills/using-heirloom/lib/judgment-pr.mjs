@@ -82,7 +82,7 @@ function specLines(decisions, afterMerge) {
         ? '머지 뒤 삭제(git 이력과 이 PR에 남음)'
         : afterMerge.action === 'archive'
           ? `\`${ARCHIVE_DIR}/\`로 보관`
-          : `유지. 소유자: ${oneLine(afterMerge.owner ?? '')}`;
+          : `유지${afterMerge.owner ? `. 소유자: ${oneLine(afterMerge.owner)}` : ''}`;
     lines.push(`- spec \`${ref}\`: ${what}.`);
   }
   return lines;

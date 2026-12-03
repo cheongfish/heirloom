@@ -181,10 +181,9 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await keep.isChecked(), true, 'a proposed decision is kept unless unchecked');
   assert.equal(await keep.isDisabled(), false);
   const lifetime = page.getByRole('radiogroup', { name: 'spec 수명' });
-  assert.equal(await lifetime.getByRole('radio', { name: '삭제' }).getAttribute('aria-checked'), 'true', 'the project default is chosen first');
-  await lifetime.getByRole('radio', { name: '유지' }).click();
-  assert.equal(await save(page).isDisabled(), true, 'a kept spec needs an owner');
-  await page.getByLabel('spec 소유자').fill('결제팀');
+  assert.equal(await lifetime.getByRole('radio', { name: '유지' }).getAttribute('aria-checked'), 'true', 'the project default is chosen first');
+  assert.equal(await save(page).isDisabled(), false, 'the owner of a kept spec is optional');
+  await page.getByLabel('spec 소유자 (선택)').fill('결제팀');
   assert.equal(await save(page).isDisabled(), false);
   await save(page).click();
 

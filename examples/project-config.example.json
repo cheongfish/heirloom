@@ -19,6 +19,6 @@
     "testTimeoutSeconds": 600
   },
   "spec": {
-    "afterMerge": "delete"
+    "afterMerge": "keep"
   }
 }

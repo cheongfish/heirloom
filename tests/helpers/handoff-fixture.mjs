@@ -13,12 +13,12 @@ export async function submittedTask(options) {
 
 /**
  * A submitted task the person judged, every question accepted. The judgment keeps no
- * decision record, and its spec lifetime is the default (`delete`): apply stages `git rm` of
- * the spec.
+ * decision record and chooses to delete the spec (not the default `keep`), so apply stages
+ * `git rm` of the spec: the flows built on this fixture commit that change.
  * @param {Parameters<typeof judgedTask>[0]} [options]
  */
 export async function approvedTask(options) {
   const t = await judgedTask(options);
-  const judgment = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash });
+  const judgment = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, lifetime: { action: 'delete' } });
   return { ...t, judgment };
 }

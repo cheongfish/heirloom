@@ -52,7 +52,7 @@ An unexplained change (설명 안 된 줄) shows the changed lines as code. Choo
 
 ### Decisions and spec at merge
 
-Decisions, removals, discussions and the spec lifetime are answered only when everything is understood and checked; while a question or revert is chosen they are disabled. Each proposal is kept by default (저장소에 계속 유지); clear the box to drop it. The spec lifetime (삭제 / 보관 / 유지) is preselected from `spec.afterMerge`; 유지 needs an owner.
+Decisions, removals, discussions and the spec lifetime are answered only when everything is understood and checked; while a question or revert is chosen they are disabled. Each proposal is kept by default (저장소에 계속 유지); clear the box to drop it. The spec lifetime (삭제 / 보관 / 유지) is preselected from `spec.afterMerge` (유지 unless the project sets another); with 유지, the owner field (spec 소유자 (선택)) is optional.
 
 ### Saving
 

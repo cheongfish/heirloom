@@ -53,7 +53,7 @@ test('a reverted step citing the spec needs a spec choice; the choice and the ci
   const t = await judgedTask();
   const view = /** @type {any} */ (await judgeView({ home: t.home, taskId: t.taskId }));
   assert.deepEqual(view.specs, [SPEC]);
-  assert.equal(view.specAfterMergeDefault, 'delete');
+  assert.equal(view.specAfterMergeDefault, 'keep');
   assert.deepEqual(view.steps.map((/** @type {any} */ q) => [q.id, q.citesSpec]), [['s1', true], ['s2', false]]);
 
   const missing = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: REVERT_S1 }).catch((e) => e.message);
@@ -111,12 +111,12 @@ test("'spec은 스냅샷': the spec stays, the handoff goes through and the PR p
   const body = path.join(await tempDir('body'), 'body.md');
   const written = await writePrBody({ home: r.home, taskId: r.taskId, bodyFile: body });
   assert.match(written.section, new RegExp(`- spec \`${SPEC}:3-3\` "할인 경계를 100개로 바꾼다\\.": 구현하지 않음\\. spec은 작성 시점의 스냅샷이라 고치지 않음\\. 이유: "경계는 10개로 둔다"`));
-  assert.match(written.section, new RegExp(`- spec \`${SPEC}\`: 머지 뒤 삭제\\(git 이력과 이 PR에 남음\\)\\.`));
+  assert.match(written.section, new RegExp(`- spec \`${SPEC}\`: 유지\\.`));
 });
 
-test('lifetime: the default deletes the spec on apply, without making the judgment stale', async () => {
+test('lifetime: delete removes the spec on apply, without making the judgment stale', async () => {
   const t = await judgedTask();
-  const accepted = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash });
+  const accepted = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, lifetime: { action: 'delete' } });
   assert.deepEqual(accepted.specAfterMerge, { action: 'delete', specs: [SPEC] });
   const applied = /** @type {any} */ (await applyApproval({ home: t.home, taskId: t.taskId }));
   assert.deepEqual(applied.spec, { action: 'delete', specs: [{ ref: SPEC, status: 'deleted' }], pending: false });
@@ -143,16 +143,30 @@ test('lifetime: archive moves the spec; a spec with uncommitted changes waits fo
   assert.equal(await exists(path.join(t.repo.dir, SPEC)), false);
 });
 
-test('lifetime: keep needs an owner; a returned judgment takes no lifetime; the project default applies', async () => {
+test('lifetime: keep is the default and its owner is optional; a returned judgment takes no lifetime; the project default applies', async () => {
+  const d = await judgedTask();
+  assert.equal((/** @type {any} */ (await judgeView({ home: d.home, taskId: d.taskId }))).specAfterMergeDefault, 'keep');
+  const keepByDefault = await judge({ home: d.home, taskId: d.taskId, sourceHash: d.sourceHash });
+  assert.deepEqual(keepByDefault.specAfterMerge, { action: 'keep', specs: [SPEC] });
+  const keptWithoutOwner = /** @type {any} */ (await applyApproval({ home: d.home, taskId: d.taskId }));
+  assert.deepEqual(keptWithoutOwner.spec, { action: 'keep', specs: [{ ref: SPEC, status: 'kept' }], pending: false });
+  const body = path.join(await tempDir('body'), 'body.md');
+  assert.match((await writePrBody({ home: d.home, taskId: d.taskId, bodyFile: body })).section, new RegExp(`- spec \`${SPEC}\`: 유지\.\n`));
+
+  const b = await judgedTask();
+  const blank = await judge({ home: b.home, taskId: b.taskId, sourceHash: b.sourceHash, lifetime: { action: 'keep', owner: '  ' } });
+  assert.deepEqual(blank.specAfterMerge, { action: 'keep', specs: [SPEC] }, 'a blank owner is no owner');
+
   const t = await judgedTask();
-  const noOwner = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, lifetime: { action: 'keep' } }).catch((e) => e.message);
-  assert.match(noOwner, /spec을 유지하려면 소유자\(owner\)를 적어야 함/);
+  const ownerOnDelete = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, lifetime: { action: 'delete', owner: '결제팀' } }).catch((e) => e.message);
+  assert.match(ownerOnDelete, /owner는 spec을 유지할 때만 적음/);
   const onReturn = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts: { s2: { verdict: 'revert', reason: '틀림' } }, lifetime: { action: 'delete' } }).catch((e) => e.message);
   assert.match(onReturn, /spec 수명은 모든 단계를 이해했을 때만 고름/);
   const kept = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, lifetime: { action: 'keep', owner: '결제팀' } });
   assert.deepEqual(kept.specAfterMerge, { action: 'keep', specs: [SPEC], owner: '결제팀' });
   const applied = /** @type {any} */ (await applyApproval({ home: t.home, taskId: t.taskId }));
   assert.deepEqual(applied.spec, { action: 'keep', owner: '결제팀', specs: [{ ref: SPEC, status: 'kept' }], pending: false });
+  assert.match((await writePrBody({ home: t.home, taskId: t.taskId, bodyFile: body })).section, new RegExp(`- spec \`${SPEC}\`: 유지\. 소유자: 결제팀\.`));
 
   const u = await judgedTask({ config: { schemaVersion: 1, spec: { afterMerge: 'archive' } } });
   const view = /** @type {any} */ (await judgeView({ home: u.home, taskId: u.taskId }));
@@ -160,3 +174,4 @@ test('lifetime: keep needs an owner; a returned judgment takes no lifetime; the 
   const byDefault = await judge({ home: u.home, taskId: u.taskId, sourceHash: u.sourceHash });
   assert.equal(byDefault.specAfterMerge?.action, 'archive');
 });
+

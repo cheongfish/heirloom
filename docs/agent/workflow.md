@@ -50,7 +50,7 @@ A human does this. See [Dashboard](dashboard.md) for the screens.
 3. **Check each unexplained change.** 확인함 (checked) after reading the lines, or 설명 요청 (ask for an explanation).
 4. **Spec choices.**
    - When a reverted step cites spec lines, also choose what the spec becomes: spec이 틀렸다 (the spec is wrong: the agent fixes or removes the lines and leaves "거절: <reason>"), 미룬다 (deferred: the agent marks the lines "보류: <follow-up>"), or spec은 스냅샷 (snapshot: the spec stays, and the PR says the part is not implemented).
-   - When everything is understood and the handoff has a spec, choose its lifetime after merge: 삭제 (delete, the default; it stays in git history and the PR), 보관 (archive to `docs/specs/archive/`), or 유지 (keep, with an owner named in the PR). The project default is `spec.afterMerge`.
+   - When everything is understood and the handoff has a spec, choose its lifetime after merge: 유지 (keep, the default; the spec stays as the project's reference, and an owner you name is written in the PR), 삭제 (delete; it stays in git history and the PR), or 보관 (archive to `docs/specs/archive/`). The project default is `spec.afterMerge`.
 5. **Records.** When everything is understood, keep or drop each decision the agent proposed, each record it proposed to remove, and each decision it found in a PR or issue discussion.
 6. **Save.** The button says what happens: 서명하고 저장 (sign and save) when everything is understood and checked, 질문 보내기 (send questions) when there are questions, 되돌림으로 저장 (save as revert) when a step is reverted. Every judgment is signed with your key together with the judged commit and, per step, a fingerprint of the step and the code it showed.
 
