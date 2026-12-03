@@ -14,7 +14,7 @@ An agent changed the "free shipping on orders of 50,000 won or more" rule. Revie
 4. Changed lines no step explains (say, a quietly deleted log line) are listed as "unexplained changes" after the steps, for you to check one by one.
 5. If you keep "exactly 50,000 also ships free" as a rule, it stays in the repository as a decision record. In later work the agent reads it before changing that code, and asks you whether to keep it when the test that locks it disappears or fails.
 
-![Heirloom demo. Viewing the changed behavior of a shipping-fee change before and after, checking the code behind the checkout total row, marking three feature steps understood, checking one unexplained deleted log line, keeping a decision record and signing.](docs/assets/heirloom-demo.gif)
+![Heirloom demo. In the terminal, reading a "free shipping from 50,000 won" spec and asking pstack in Claude Code to implement it. After the agent changes the tests and code and hands off with prepare-handoff, the dashboard shows the shipping fee before and after and the code behind it; both understanding steps are marked understood, signed, and the dashboard is closed. Back in the terminal, the agent that was waiting for approval starts apply-approval.](docs/assets/heirloom-demo.gif)
 
 ## Scope
 

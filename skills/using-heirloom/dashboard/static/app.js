@@ -194,16 +194,17 @@ const button = (cls, label, onclick, props = {}) => h('button', { type: 'button'
  * it was.
  * @param {string} message
  * @param {string} confirmLabel
- * @param {{ danger?: boolean }} [options]
+ * @param {{ danger?: boolean, cancel?: boolean }} [options] cancel: false leaves only the
+ *   confirming button, for a notice
  * @returns {Promise<boolean>}
  */
-function confirmDialog(message, confirmLabel, { danger = false } = {}) {
+function confirmDialog(message, confirmLabel, { danger = false, cancel = true } = {}) {
   const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const ok = h('button', { type: 'submit', value: 'ok', class: danger ? BUTTON.critical : BUTTON.primary }, confirmLabel);
   const dialog = h(
     'dialog',
     { class: 'hl-dialog', 'aria-labelledby': 'hl-dialog-message' },
-    h('form', { method: 'dialog', class: 'hl-stack' }, h('p', { id: 'hl-dialog-message' }, message), h('div', { class: 'hl-row hl-dialog-actions' }, h('button', { type: 'submit', value: 'cancel', class: BUTTON.outline }, '취소'), ok)),
+    h('form', { method: 'dialog', class: 'hl-stack' }, h('p', { id: 'hl-dialog-message' }, message), h('div', { class: 'hl-row hl-dialog-actions' }, cancel ? h('button', { type: 'submit', value: 'cancel', class: BUTTON.outline }, '취소') : null, ok)),
   );
   document.body.append(dialog);
   return new Promise((resolve) => {
@@ -1985,6 +1986,7 @@ function explainScreen(f) {
  * @param {JudgeForm} f
  * @param {string} title
  * @param {() => Promise<unknown>} work
+ * @returns {Promise<boolean>} whether the request succeeded
  */
 async function judgeStep(f, title, work) {
   f.busy = true;
@@ -1995,11 +1997,13 @@ async function judgeStep(f, title, work) {
     f.dirty = false;
     clearBanner();
     await loadTask(f.task.taskId, { force: true });
+    return true;
   } catch (err) {
     const e = /** @type {ApiError} */ (err);
     f.busy = false;
     showBanner('critical', title, e.message, e.status === 409 ? { label: '새로 불러오기', onclick: () => void loadTask(f.task.taskId, { force: true }).catch(showError) } : undefined);
     refreshChrome(f);
+    return false;
   }
 }
 
@@ -2031,9 +2035,24 @@ async function saveJudgment() {
         ...(j.specs.length ? { specAfterMerge: { action: f.afterMerge, ...(f.afterMerge === 'keep' ? { owner: f.owner.trim() } : {}) } } : {}),
       }
     : {};
-  await judgeStep(f, '판정을 저장하지 못함', () =>
+  const saved = await judgeStep(f, '판정을 저장하지 못함', () =>
     post(`/api/tasks/${encodeURIComponent(f.task.taskId)}/judge`, { draftSha256: f.task.draftSha256, sourceHash: f.task.input.source.hash, items, ...extras }),
   );
+  if (saved && accepted) await offerClose();
+}
+
+/**
+ * After signing, offer to close the dashboard tab. The server stops by itself once no tab is
+ * open. A browser closes only a tab it allows scripts to close (one it opened, or one with a
+ * single history entry); otherwise say so in a dialog, since a refresh after saving clears the
+ * banner.
+ */
+async function offerClose() {
+  if (!(await confirmDialog('서명을 마쳤습니다. 대시보드를 닫을까요?', '닫기'))) return;
+  window.close();
+  window.setTimeout(() => {
+    if (!window.closed) void confirmDialog('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.', '확인', { cancel: false });
+  }, 300);
 }
 
 // ---------------------------------------------- the signed judgment

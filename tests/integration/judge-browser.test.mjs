@@ -189,6 +189,16 @@ test('browser: read every section, then understand every step and sign', { skip,
   await save(page).click();
 
   await page.getByText('서명 완료 · 에이전트가 PR을 만들 수 있음').waitFor();
+  // Signing offers to close the tab. A page Playwright opened is not one a script may close, so
+  // the browser refuses and a dialog, which a refresh cannot clear, asks to close it by hand.
+  const offer = page.locator('dialog.hl-dialog');
+  assert.equal(await offer.locator('p').innerText(), '서명을 마쳤습니다. 대시보드를 닫을까요?');
+  await offer.getByRole('button', { name: '닫기', exact: true }).click();
+  await page.getByText('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.').waitFor();
+  await page.waitForTimeout(1000);
+  assert.equal(await page.getByText('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.').isVisible(), true, 'a refresh does not clear it');
+  await page.locator('dialog.hl-dialog').getByRole('button', { name: '확인', exact: true }).click();
+  await page.locator('dialog').waitFor({ state: 'detached' });
   const done = await page.locator('main').innerText();
   assert.match(done, /이해함\s+할인 경계가 10개에서 100개로 바뀜/);
   assert.match(done, /결정 유지\s+100개 이상만 할인/);
@@ -237,6 +247,8 @@ test('browser: an unexplained change can be asked about; questions go back witho
   await save(page).click();
 
   await page.getByText('질문을 보냄 · 에이전트가 답하면 다시 열림').waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('dialog').count(), 0, 'only signing offers to close the tab');
   assert.match(await page.locator('main').innerText(), /설명 요청\s+설명되지 않은 변경 src\/cart\.mjs:3 · 이 줄은 왜 바뀌었나\?/);
   const { state, record } = await signedJudgment(home, taskId);
   assert.equal(state, 'returned');
