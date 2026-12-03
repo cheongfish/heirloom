@@ -18,8 +18,23 @@ An agent changed the "free shipping on orders of 50,000 won or more" rule. Revie
 
 ## Scope
 
-- Good fit: logic whose rules or flow change, such as prices and discounts, boundary values and validation rules, permissions, state transitions and data conversion. When you are responsible for the merge but have no time to read every line.
-- Not a good fit: UI and styling, infrastructure and deploy settings, large changes across dozens of files, and one-line fixes that are quicker to read.
+### Recommended for
+
+Logic whose rules or flow change. Use it when you are responsible for the merge but have no time to read every line.
+
+- Prices and discounts
+- Boundary values and validation rules
+- Permissions, state transitions
+- Data conversion
+
+### Not recommended for
+
+- UI and styling
+- Infrastructure and deploy settings
+- Large changes across dozens of files
+- One-line fixes that are quicker to read
+
+### Where it fits in your workflow
 
 Heirloom was built to take the handoff after an SDLC tool such as [Superpowers](https://github.com/obra/superpowers) has finished implementation and review. It also works if you only work in the chat.
 
