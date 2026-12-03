@@ -96,7 +96,7 @@ Records are never edited in place. A new record replaces an old one; a record th
 
 When the code changes after you judged, for example to address review comments, you do not judge everything again.
 
-1. **Detection.** Applying stops with `stale` ("재확인 필요"). After a PR exists, a new commit has no `heirloom/understood` status, the session start says the judgment was made on an older commit, and the stop hook reminds the agent once per state.
+1. **Detection.** Applying stops with `stale` ("재확인 필요"). After a PR exists, a new commit has no `heirloom/understood` status, the session start says the judgment was made on an older commit, and the stop hook reminds the agent once per state. Carrying out the spec lifetime you chose (the spec deleted, or moved unchanged to the archive) is not such a change.
 2. **Recheck.** The agent runs `prepare-handoff` again and writes the explanation for the new head. If the PR is open, it first marks the PR paragraph "재확인 중" (rechecking).
    - A step whose words and the code at its locations are unchanged keeps its verdict and is not asked again.
    - A step whose code changed is asked again, so a fix that also changed other behavior is caught.

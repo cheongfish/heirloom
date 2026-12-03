@@ -9,6 +9,7 @@ import path from 'node:path';
 
 import { SPEC, STEPS, judge, judgedTask } from '../helpers/judge-fixture.mjs';
 import { applyApproval } from '../../skills/using-heirloom/lib/apply.mjs';
+import { evaluateStop } from '../../skills/using-heirloom/lib/reminder.mjs';
 import { judgeView } from '../../skills/using-heirloom/dashboard/judge.mjs';
 import { readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { writePrBody } from '../../skills/using-heirloom/lib/judgment-pr.mjs';
@@ -175,3 +176,40 @@ test('lifetime: keep is the default and its owner is optional; a returned judgme
   assert.equal(byDefault.specAfterMerge?.action, 'archive');
 });
 
+/** @param {{ repo: { dir: string }, home: string }} t */
+const stopAfter = (t) => evaluateStop({ cwd: t.repo.dir, home: t.home, stopHookActive: false });
+
+test('stop after apply: the spec lifetime the person chose is not a change that needs a recheck', async () => {
+  const deleted = await judgedTask();
+  await judge({ home: deleted.home, taskId: deleted.taskId, sourceHash: deleted.sourceHash, lifetime: { action: 'delete' } });
+  await applyApproval({ home: deleted.home, taskId: deleted.taskId });
+  assert.equal(await exists(path.join(deleted.repo.dir, SPEC)), false);
+  assert.equal((await stopAfter(deleted)).remind, false, 'deleted as chosen');
+  deleted.repo.git('commit', '-qm', 'spec 삭제');
+  assert.equal((await stopAfter(deleted)).remind, false, 'deleted as chosen, committed');
+
+  const archived = await judgedTask();
+  await judge({ home: archived.home, taskId: archived.taskId, sourceHash: archived.sourceHash, lifetime: { action: 'archive' } });
+  await applyApproval({ home: archived.home, taskId: archived.taskId });
+  assert.equal((await stopAfter(archived)).remind, false, 'archived as chosen');
+});
+
+test('stop after apply: a spec changed in any other way still asks for a recheck', async () => {
+  const edited = await judgedTask();
+  await judge({ home: edited.home, taskId: edited.taskId, sourceHash: edited.sourceHash, lifetime: { action: 'delete' } });
+  await edited.repo.write(SPEC, '# cart\n\n할인 경계를 50개로 바꾼다.\n');
+  const editedStop = await stopAfter(edited);
+  assert.equal(editedStop.reason, 'recheck', 'delete was chosen, but the spec was edited instead');
+  assert.match(editedStop.message ?? '', new RegExp(SPEC.replace(/\./g, '\\.')));
+
+  const archivedThenEdited = await judgedTask();
+  await judge({ home: archivedThenEdited.home, taskId: archivedThenEdited.taskId, sourceHash: archivedThenEdited.sourceHash, lifetime: { action: 'archive' } });
+  await applyApproval({ home: archivedThenEdited.home, taskId: archivedThenEdited.taskId });
+  await archivedThenEdited.repo.write('docs/specs/archive/cart.md', '# cart\n\n할인 경계를 50개로 바꾼다.\n');
+  assert.equal((await stopAfter(archivedThenEdited)).reason, 'recheck', 'the archived copy differs from the judged spec');
+
+  const keptButGone = await judgedTask();
+  await judge({ home: keptButGone.home, taskId: keptButGone.taskId, sourceHash: keptButGone.sourceHash, lifetime: { action: 'keep' } });
+  keptButGone.repo.git('rm', '-q', '--', SPEC);
+  assert.equal((await stopAfter(keptButGone)).reason, 'recheck', 'keep was chosen, but the spec is gone');
+});
