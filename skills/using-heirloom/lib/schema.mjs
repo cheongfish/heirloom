@@ -638,6 +638,7 @@ export const projectConfigSchema = object(
       curation: object({}, { optional: { minUnreviewed: int({ min: 1 }), maxAgeDays: int({ min: 1 }), minForAge: int({ min: 1 }), batchSize: int({ min: 1 }) } }),
       testCadence: object({}, { optional: { mode: oneOf('off', 'phase') } }),
       spec: object({}, { optional: { afterMerge: oneOf('delete', 'archive', 'keep') } }),
+      pr: object({}, { optional: { diagrams: bool } }),
       probe: object({}, {
         optional: {
           setup: arrayOf(argv),

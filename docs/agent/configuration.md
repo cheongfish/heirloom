@@ -38,6 +38,7 @@ The files are JSON, so they cannot hold comments. Unknown keys and out-of-range 
 | `probe.maxProbes` | `10` | Maximum number of probes in one probe run |
 | `probe.setupTimeoutSeconds` | `600` | Time limit of each setup command |
 | `probe.testTimeoutSeconds` | `600` | Time limit of the test command when the probes file gives none |
+| `pr.diagrams` | `true` | Whether the PR paragraph carries mermaid diagrams, folded after the summary: the code flow (modules as boxes, changed nodes and modules marked) and, when the before and after are states, the state transitions. Heirloom draws them from the checked draft; a diagram over 12 flow nodes or 15 states is replaced by its node count. Turn it off when the repository host does not render mermaid. |
 | `spec.afterMerge` | `"keep"` | The spec lifetime the judgment screen offers first when everything is accepted: `"keep"` (stays as the project's reference; the person may name an owner), `"delete"` (removed in the PR; kept in git history) or `"archive"` (moved to `docs/specs/archive/`). The person can choose another one each time. |
 
 ## Environment variables

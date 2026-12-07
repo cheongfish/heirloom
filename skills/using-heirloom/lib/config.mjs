@@ -15,6 +15,7 @@ export const DEFAULT_SPEC_GLOBS = Object.freeze(['docs/superpowers/specs/**', '*
  * @property {{ mode: 'off' | 'phase' }} testCadence opt-in rule for how often the full test suite runs
  * @property {ProbeConfig} probe how probes run
  * @property {{ afterMerge: 'delete' | 'archive' | 'keep' }} spec the spec lifetime the judgment screen offers first
+ * @property {{ diagrams: boolean }} pr whether the PR paragraph carries mermaid diagrams
  */
 
 /**
@@ -47,6 +48,7 @@ export async function loadProjectConfig(root) {
       testTimeoutSeconds: c.probe?.testTimeoutSeconds ?? 600,
     },
     spec: { afterMerge: c.spec?.afterMerge ?? 'keep' },
+    pr: { diagrams: c.pr?.diagrams ?? true },
   };
 }
 

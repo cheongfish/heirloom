@@ -20,5 +20,8 @@
   },
   "spec": {
     "afterMerge": "keep"
+  },
+  "pr": {
+    "diagrams": true
   }
 }

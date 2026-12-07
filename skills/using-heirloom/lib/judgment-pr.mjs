@@ -5,11 +5,15 @@
 // writes it. It sits between markers, so updating it never touches the rest of the body.
 
 import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
 import { loadApprovalBaseline } from './baseline.mjs';
+import { loadProjectConfig } from './config.mjs';
 import { HeirloomError } from './errors.mjs';
 import { readEvents } from './events.mjs';
+import { readJson } from './fsx.mjs';
 import { tryGit } from './git.mjs';
+import { flowDiagram, statesDiagram } from './mermaid.mjs';
 import { taskPaths } from './paths.mjs';
 import { isMarkdownCodePath } from './schema.mjs';
 import { ARCHIVE_DIR, specDecisions } from './spec-handling.mjs';
@@ -89,16 +93,29 @@ function specLines(decisions, afterMerge) {
 }
 
 /**
- * The paragraph for the PR body.
- * @param {{ judgment: any, draft: any, sha: string | null, rechecking?: { head: string | null } | null, specDecisions?: any[] }} options
+ * A diagram folded under a title, so it does not take over the PR body.
+ * @param {string} title
+ * @param {import('./mermaid.mjs').Diagram | null} diagram
+ */
+const folded = (title, diagram) =>
+  diagram ? [`<details><summary>${title}</summary>`, '', ...('source' in diagram ? ['```mermaid', diagram.source, '```'] : [`도식 생략(노드 ${diagram.omitted}개)`]), '', '</details>', ''] : [];
+
+/**
+ * The paragraph for the PR body. `explanation` is the one saved with the judgment; with it, and
+ * unless `diagrams` is off, the code flow follows the summary as a diagram.
+ * @param {{ judgment: any, draft: any, sha: string | null, rechecking?: { head: string | null } | null, specDecisions?: any[], explanation?: any, diagrams?: boolean }} options
  * @returns {string}
  */
-export function renderSection({ judgment, draft, sha, rechecking = null, specDecisions = [] }) {
+export function renderSection({ judgment, draft, sha, rechecking = null, specDecisions = [], explanation = null, diagrams = true }) {
   if (judgment.outcome !== 'accepted') throw new HeirloomError('E_CONFLICT', '되돌린 판정으로는 PR 본문을 만들 수 없음');
   const short = (/** @type {string | null} */ s) => (s ? s.slice(0, 7) : '알 수 없음');
   const lines = [SECTION_START, '### 이해 점검 결과', ''];
   if (rechecking) lines.push(`> ${short(sha)} 기준 판정. 현재 head(${short(rechecking.head)})와 다름, 재확인 중.`, '');
   if (draft?.summary) lines.push(`${oneLine(draft.summary)}`, '');
+  if (diagrams && draft) {
+    if (explanation && draft.flow) lines.push(...folded('코드 흐름', flowDiagram({ flow: draft.flow, lanes: draft.lanes, changed: explanation })));
+    lines.push(...folded('상태 전이', statesDiagram(draft.compare)));
+  }
   const steps = new Map((draft?.steps ?? []).map((/** @type {any} */ s) => [s.id, s]));
   for (const item of judgment.items.filter((/** @type {any} */ i) => i.kind === 'step')) {
     const s = /** @type {any} */ (steps.get(item.id));
@@ -155,7 +172,9 @@ export async function writePrBody({ home, taskId, bodyFile, rechecking = false }
   const sha = typeof recorded?.statusSha === 'string' ? recorded.statusSha : (await statusCommit({ input, judgedFiles: input.source.files })).sha;
   const head = rechecking ? await tryGit(['rev-parse', 'HEAD'], { cwd: input.repo.root }) : null;
   const decisions = await specDecisions({ home, taskId, events });
-  const section = renderSection({ judgment: approval, draft, sha, rechecking: rechecking ? { head } : null, specDecisions: decisions });
+  const { diagrams } = (await loadProjectConfig(input.repo.root)).pr;
+  const explanation = diagrams ? await readJson(path.join(paths.approvals, `${approvalId}.explain.json`)) : null;
+  const section = renderSection({ judgment: approval, draft, sha, rechecking: rechecking ? { head } : null, specDecisions: decisions, explanation, diagrams });
   let body = '';
   try {
     body = await readFile(bodyFile, 'utf8');
