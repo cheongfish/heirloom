@@ -122,9 +122,13 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await prevButton(page).innerText(), '← 수정 전·후');
   assert.equal(await nextButton(page).innerText(), '결정 기록 →');
   const stepText = await page.locator('.hl-x-step').innerText();
-  assert.match(stepText, /src\/cart\.mjs:3/);
   assert.match(stepText, /할인 경계를 100개로 바꾼다\.”? docs\/specs\/cart\.md 3행/);
-  assert.doesNotMatch(stepText, /return qty/, 'a step shows no code');
+  // The step shows the code it explains, under the location it names.
+  const stepCode = page.locator('.hl-x-step .hl-x-code');
+  assert.equal(await stepCode.count(), 1);
+  assert.equal(await stepCode.locator('.hl-x-code-head').innerText(), 'src/cart.mjs:3');
+  assert.match(await stepCode.locator('.hl-x-code-body').innerText(), /return qty >= 100 \?/);
+  assert.equal(await page.locator('.hl-x-step .hl-x-chips .hl-x-chip--mono').count(), 0, 'the code box replaces the location chips');
   // The evidence chip opens the probe run it rests on.
   const evidence = page.locator('.hl-x-step .hl-x-evidence');
   assert.equal(await evidence.locator('summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120');
@@ -211,6 +215,23 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.deepEqual(record.decisions.map((/** @type {any} */ d) => [d.id, d.keep]), [['bulk', true]]);
   assert.deepEqual(record.specAfterMerge, { action: 'keep', specs: ['docs/specs/cart.md'], owner: '결제팀' });
   assert.ok(record.signature, 'the judgment is signed');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: a step shows its code beside the explanation, stacked on a narrow screen', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '이해 점검').click();
+  const body = page.locator('.hl-x-step .hl-x-body');
+  const code = page.locator('.hl-x-step .hl-x-code');
+  await code.waitFor();
+  let b = await body.boundingBox();
+  let c = await code.boundingBox();
+  assert.ok(c.x >= b.x + b.width, 'wide: the code sits right of the explanation');
+  assert.notEqual(await code.locator('.hl-x-code-body').evaluate((/** @type {any} */ el) => /** @type {any} */ (globalThis).getComputedStyle(el).maxHeight), 'none', 'long code scrolls inside its box');
+  await page.setViewportSize({ width: 400, height: 800 });
+  b = await body.boundingBox();
+  c = await code.boundingBox();
+  assert.ok(c.y >= b.y + b.height, 'narrow: the code sits below the explanation');
   assert.deepEqual(errors, []);
 });
 

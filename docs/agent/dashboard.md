@@ -40,7 +40,7 @@ The screen is used with a pointer only: buttons, tabs and checkboxes take no key
 
 ### Explanation steps
 
-Each step is one feature: its name, the title, how the feature behaved 수정 전 and 수정 후, up to three sentences, location chips (`file:line`), the spec lines or your own words it rests on, and a "실행 확인 · …" chip when a probe backs it (opening it shows the base and head output). A step shows no code; the code is in 수정 전·후. Choose:
+Each step is one feature: its name, the title, how the feature behaved 수정 전 and 수정 후, up to three sentences, the spec lines or your own words it rests on, and a "실행 확인 · …" chip when a probe backs it (opening it shows the base and head output). Beside the words, on the right, is the code at each of the step's locations, headed `file:line` and marked as context, added and deleted lines; long code scrolls inside its box. On a narrow screen the code goes below the words. Choose:
 
 - **이해함** (understood).
 - **질문 있음** (question): write what to ask the agent (required).

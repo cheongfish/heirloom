@@ -146,7 +146,7 @@ Write the texts in the project's language, for a reader who knows the product bu
 
 - `flow`: the functions the changed behavior passes through, in call order, including unchanged ones that matter for understanding. Heirloom marks the nodes whose lines changed.
 - `lanes`: the modules involved and what each is responsible for. `delta` says how a module's responsibility changed (`before`? → `after`, or `subject` + `after` such as `{ "subject": "매니저", "after": "+ 환불 승인" }`). `notes`: short badges such as `책임 이동 없음` (no responsibility moved).
-- `steps`: the explanation the person judges, one step at a time. Split the work by feature, not by file or line: one step per feature the change touches, saying how that feature changed. Aim for 2 to 5 steps; more than 7 warns. The step screen shows no code (the code is in 수정 전·후), so the words must carry the change. Each step (`unit`, `before` and `after` are required):
+- `steps`: the explanation the person judges, one step at a time. Split the work by feature, not by file or line: one step per feature the change touches, saying how that feature changed. Aim for 2 to 5 steps; more than 7 warns. The step screen shows the code at the step's `locs` beside the words, so the words say what changed and why without repeating the code. Each step (`unit`, `before` and `after` are required):
   - `unit`: the feature, in a few words (`무료 배송 판단`, `장바구니 안내`).
   - `title`: one line, how that feature changed.
   - `before` / `after`: one line each, how the feature behaved before and after the change.

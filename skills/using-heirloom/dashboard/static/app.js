@@ -1587,7 +1587,7 @@ function drawStepNav(f) {
   );
 }
 
-/** A step: the feature it is about, how that feature behaved before and after, and why. @param {JudgeForm} f @param {JudgedItem} item @param {number} i */
+/** A step: the feature it is about, how that feature behaved before and after, and why, beside the code it explains. @param {JudgeForm} f @param {JudgedItem} item @param {number} i */
 function stepArticle(f, item, i) {
   const s = item.data;
   const j = f.task.judge;
@@ -1598,18 +1598,26 @@ function stepArticle(f, item, i) {
     h('h3', { class: 'hl-x-step-title' }, `${i + 1}. ${s.title}`),
     stepRedesign(s, j.redesignAfter, verdictOf(f, item)),
     lastRound(s),
-    s.before || s.after
-      ? h(
-          'dl',
-          { class: 'hl-x-ba' },
-          s.before ? [h('dt', {}, '수정 전'), h('dd', {}, s.before)] : null,
-          s.after ? [h('dt', {}, '수정 후'), h('dd', { class: 'hl-x-ba-after' }, s.after)] : null,
-        )
-      : null,
-    h('ul', { class: 'hl-x-body' }, s.body.map((/** @type {string} */ t) => h('li', {}, t))),
-    h('div', { class: 'hl-x-chips' }, s.locs.map((/** @type {any} */ l) => chip(locText(l), 'mono'))),
-    evidenceBlock(f, s.evidence, `step:${s.id}`),
-    sourceList(s.sources),
+    h(
+      'div',
+      { class: 'hl-x-split' },
+      h(
+        'div',
+        { class: 'hl-x-step-text' },
+        s.before || s.after
+          ? h(
+              'dl',
+              { class: 'hl-x-ba' },
+              s.before ? [h('dt', {}, '수정 전'), h('dd', {}, s.before)] : null,
+              s.after ? [h('dt', {}, '수정 후'), h('dd', { class: 'hl-x-ba-after' }, s.after)] : null,
+            )
+          : null,
+        h('ul', { class: 'hl-x-body' }, s.body.map((/** @type {string} */ t) => h('li', {}, t))),
+        evidenceBlock(f, s.evidence, `step:${s.id}`),
+        sourceList(s.sources),
+      ),
+      h('div', { class: 'hl-x-step-code' }, s.code.map((/** @type {any} */ loc) => codeBox(locText(loc), loc.code))),
+    ),
     verdictBlock(f, item),
   );
 }
