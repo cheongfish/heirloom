@@ -156,7 +156,7 @@ Write the texts in the project's language, for a reader who knows the product bu
   - `sources`? spec lines or the user's words the step rests on (see below).
   - `reply`?: only when the last judgment asked a question about this step: the direct answer.
 - Never quote code in the draft. Heirloom shows the code at each location from the files and the diff.
-- Every changed code line should belong to a step's `locs`. Lines no step covers are listed as **설명되지 않은 변경** (unexplained changes) and the person checks each one; submit warns how many there are. Markdown files are not code and are left out.
+- Every changed code line should belong to a step's `locs`. Lines no step covers are listed as **설명되지 않은 변경** (unexplained changes) and the person checks each one; submit warns how many there are. Markdown files are not code and are left out, and so are runs of blank lines only, such as the spacing between two steps' ranges.
 - `inferences`: claims about behavior that neither the shown code nor a probe backs, with the reason.
 
 Sources: documents `{"ref": "<path>", "lines": [from, to], "quote": "<exact text from those lines>"}`; the conversation `{"ref": "@conversation", "quote": "<exact text from one message>"}`, without `lines`. Read `conversation.path`; cite only text the user typed, never agent or tool output. A bare agreement to your proposal is not a stated choice. If `reviewMatchesSource` is false, report that code changed after review without judging it an error.

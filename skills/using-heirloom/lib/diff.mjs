@@ -166,7 +166,8 @@ function covers(range, hunk, line) {
 
 /**
  * Changed lines no location of `locs` covers, grouped into runs within each hunk. Markdown files
- * are documents, not code, and are left out. A binary file is one item.
+ * are documents, not code, and are left out, and so is a run whose lines are all blank. A binary
+ * file is one item.
  * @param {Map<string, FileDiff>} diffs
  * @param {Loc[]} locs
  * @returns {Unexplained[]}
@@ -187,7 +188,11 @@ export function unexplainedChanges(diffs, locs) {
       /** @type {DiffLine[]} */
       let run = [];
       const flush = () => {
-        if (!run.length) return;
+        // A run of blank lines only (the spacing between or beside step ranges) explains nothing.
+        if (run.every((l) => l.text.trim() === '')) {
+          run = [];
+          return;
+        }
         const ns = run.filter((l) => l.kind === 'add').map((l) => /** @type {number} */ (l.n));
         const at = deletionAt(h);
         const lines = diff.status === 'D' ? null : /** @type {[number, number]} */ (ns.length ? [Math.min(...ns), Math.max(...ns)] : [Math.max(1, at - 1), Math.max(1, at - 1)]);
