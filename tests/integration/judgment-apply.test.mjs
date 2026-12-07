@@ -71,7 +71,7 @@ test('github: apply a judgment, write the paragraph into the body, record the PR
   assert.equal(written.status, 0, written.stderr);
   const text = await readFile(body, 'utf8');
   assert.ok(text.startsWith('## 요약\n\n템플릿 내용\n\n<!-- heirloom:understood:start -->'), text);
-  assert.match(text, /### 사람이 이해한 변경/);
+  assert.match(text, /### 이해 점검 결과/);
   assert.match(text, /\n대량 할인 경계를 10개에서 100개로 올림\n/);
   assert.match(text, /- 할인 경계가 10개에서 100개로 바뀜 \(`src\/cart\.mjs:3`\) · 실행 확인: 12개 구매 결제액 108 → 120 → 이해함/);
   assert.match(text, /- 합계 계산은 그대로 \(`src\/cart\.mjs:1`\) → 이해함/);

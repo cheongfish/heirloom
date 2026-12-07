@@ -1,4 +1,4 @@
-// What a signed judgment puts on the pull request: the "사람이 이해한 변경"
+// What a signed judgment puts on the pull request: the "이해 점검 결과"
 // paragraph of the PR body and the `heirloom/understood` commit status.
 //
 // The paragraph is built from the judgment record only; neither the person nor the agent
@@ -96,7 +96,7 @@ function specLines(decisions, afterMerge) {
 export function renderSection({ judgment, draft, sha, rechecking = null, specDecisions = [] }) {
   if (judgment.outcome !== 'accepted') throw new HeirloomError('E_CONFLICT', '되돌린 판정으로는 PR 본문을 만들 수 없음');
   const short = (/** @type {string | null} */ s) => (s ? s.slice(0, 7) : '알 수 없음');
-  const lines = [SECTION_START, '### 사람이 이해한 변경', ''];
+  const lines = [SECTION_START, '### 이해 점검 결과', ''];
   if (rechecking) lines.push(`> ${short(sha)} 기준 판정. 현재 head(${short(rechecking.head)})와 다름, 재확인 중.`, '');
   if (draft?.summary) lines.push(`${oneLine(draft.summary)}`, '');
   const steps = new Map((draft?.steps ?? []).map((/** @type {any} */ s) => [s.id, s]));
