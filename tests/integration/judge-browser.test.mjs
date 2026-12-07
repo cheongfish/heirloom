@@ -235,6 +235,40 @@ test('browser: a step shows its code beside the explanation, stacked on a narrow
   assert.deepEqual(errors, []);
 });
 
+/** How a changed value is marked: filled or only underlined. @param {any} mark */
+const markStyle = (mark) =>
+  mark.evaluate((/** @type {any} */ el) => {
+    const st = /** @type {any} */ (globalThis).getComputedStyle(el);
+    return { filled: st.backgroundColor !== 'rgba(0, 0, 0, 0)', dotted: st.textDecorationLine.includes('underline') && st.textDecorationStyle === 'dotted' };
+  });
+
+test('browser: values no probe ran are marked as the agent\'s claim, not filled like run values', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { editDraft: (d) => void delete d.steps[0].evidence });
+  await page.locator('.hl-x-nav').waitFor();
+  await page.getByRole('button', { name: '수정 후', exact: true }).click();
+  const behave = page.locator('.hl-x-split > .hl-x-code').first();
+  assert.match(await behave.locator('.hl-x-code-head').innerText(), /동작\s*에이전트 설명 · 실행으로 확인 안 됨/);
+  assert.doesNotMatch(await behave.locator('.hl-x-code-head').innerText(), /실행 확인(?! 안)/);
+  assert.deepEqual(await markStyle(behave.locator('.hl-x-behave mark').first()), { filled: false, dotted: true });
+  await tab(page, '이해 점검').click();
+  assert.equal(await page.locator('.hl-x-ba-after mark').innerText(), '100개');
+  assert.deepEqual(await markStyle(page.locator('.hl-x-ba-after mark')), { filled: false, dotted: true }, 'a step without evidence is a claim too');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: a behavior and a step a probe backs say 실행 확인 and keep the filled mark', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { editDraft: (d) => void (d.compare.evidence = { probe: 'p1', text: '12개 구매 결제액 108 → 120' }) });
+  await page.locator('.hl-x-nav').waitFor();
+  await page.getByRole('button', { name: '수정 후', exact: true }).click();
+  const behave = page.locator('.hl-x-split > .hl-x-code').first();
+  assert.match(await behave.locator('.hl-x-code-head').innerText(), /동작\s*실행 확인$/);
+  assert.deepEqual(await markStyle(behave.locator('.hl-x-behave mark').first()), { filled: true, dotted: false });
+  assert.equal(await page.locator('.hl-x-panel > .hl-x-evidence summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120', 'the evidence chip stays');
+  await tab(page, '이해 점검').click();
+  assert.deepEqual(await markStyle(page.locator('.hl-x-ba-after mark')), { filled: true, dotted: false });
+  assert.deepEqual(errors, []);
+});
+
 test('browser: an unexplained change can be asked about; questions go back without decisions', { skip, timeout: 120_000 }, async (t) => {
   // Step 1 points at lines 1-2, so the changed line 3 is explained by no step.
   const { page, errors, home, taskId } = await openTask(t, {

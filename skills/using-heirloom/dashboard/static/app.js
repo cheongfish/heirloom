@@ -1386,7 +1386,12 @@ function panelCompare(f) {
     h(
       'div',
       { class: 'hl-x-split' },
-      h('div', { class: 'hl-x-code' }, h('div', { class: 'hl-x-code-head hl-x-code-title' }, '동작'), h('div', { class: 'hl-x-behave' }, draw ? draw(f, c) : callout('warning', `알 수 없는 형식: ${c?.type}`))),
+      h(
+        'div',
+        { class: 'hl-x-code' },
+        h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, '동작'), c?.evidence ? badge('positive', '실행 확인') : badge('neutral', '에이전트 설명 · 실행으로 확인 안 됨')),
+        h('div', { class: `hl-x-behave${c?.evidence ? '' : ' hl-x-behave--claimed'}` }, draw ? draw(f, c) : callout('warning', `알 수 없는 형식: ${c?.type}`)),
+      ),
       code,
     ),
     evidenceBlock(f, c?.evidence, 'compare'),
@@ -1607,9 +1612,9 @@ function stepArticle(f, item, i) {
         s.before || s.after
           ? h(
               'dl',
-              { class: 'hl-x-ba' },
+              { class: `hl-x-ba${s.evidence ? '' : ' hl-x-ba--claimed'}` },
               s.before ? [h('dt', {}, '수정 전'), h('dd', {}, s.before)] : null,
-              s.after ? [h('dt', {}, '수정 후'), h('dd', { class: 'hl-x-ba-after' }, s.after)] : null,
+              s.after ? [h('dt', {}, '수정 후'), h('dd', { class: 'hl-x-ba-after' }, s.before ? diffMarked(s.before, s.after, 'after') : s.after)] : null,
             )
           : null,
         h('ul', { class: 'hl-x-body' }, s.body.map((/** @type {string} */ t) => h('li', {}, t))),
