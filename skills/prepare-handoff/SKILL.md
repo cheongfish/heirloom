@@ -151,7 +151,7 @@ Write the texts in the project's language, for a reader who knows the product bu
   - `title`: one line, how that feature changed.
   - `before` / `after`: one line each, how the feature behaved before and after the change.
   - `body`: 1 to 3 sentences, each at most 160 characters. Say why it changed and what else it affects; do not restate the code.
-  - `locs`: the lines this step explains, at head: `{ "file", "lines": [from, to], "symbol"? }`. A deleted file is named without `lines`. Keep ranges tight: they decide which changed lines count as explained.
+  - `locs`: the lines this step explains, at head: `{ "file", "lines": [from, to], "symbol"? }`. A deleted file is named without `lines`. Keep ranges tight: they decide which changed lines count as explained. A range may hold at most 40 unchanged lines (lines in it that are not added lines); a wider one is refused. A range over a wholly added file has none, so a new file can be named whole. `flow` nodes have no such cap.
   - `evidence`? `{ "probe", "text" }`: a probe that shows the step. Every number and every string in double quotes in `text` must appear in that probe's command or outputs.
   - `sources`? spec lines or the user's words the step rests on (see below).
   - `reply`?: only when the last judgment asked a question about this step: the direct answer.
