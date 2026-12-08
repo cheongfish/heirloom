@@ -1425,6 +1425,7 @@ const allItems = (f) => [
 /** What still keeps one item from being saved, or null when it is complete. @param {JudgeForm} f @param {JudgedItem} item */
 function itemMissing(f, item) {
   if (item.data.carried) return null;
+  if (item.data.pathCheck === null) return 'pick';
   const v = f.verdicts.get(item.id);
   if (!v) return 'verdict';
   if (NEEDS_TEXT.has(v) && !f.reasons.get(item.id)?.trim()) return 'text';
@@ -1454,6 +1455,8 @@ function verdictBlock(f, item) {
   const carried = item.data.carried;
   const v = verdictOf(f, item);
   const options = VERDICT_OPTIONS[item.kind];
+  // In require mode a step whose line was missed cannot be 이해함.
+  const barred = f.task.judge.pathCheck?.mode === 'require' && item.data.pathCheck?.hit === false ? 'understood' : null;
   const pills = h(
     'div',
     { class: 'hl-x-pills', role: 'group', 'aria-label': `${item.data.title} 판정` },
@@ -1465,7 +1468,8 @@ function verdictBlock(f, item) {
           class: `hl-x-pill hl-x-pill--${tone}`,
           'aria-pressed': String(v === value),
           'data-key': `pill:${item.id}:${value}`,
-          disabled: Boolean(carried) || f.busy,
+          disabled: Boolean(carried) || f.busy || value === barred,
+          title: value === barred ? '줄 짚기가 틀린 단계는 이해함을 고를 수 없습니다' : undefined,
           onclick: () => {
             f.verdicts.set(item.id, value);
             f.dirty = true;
@@ -1592,31 +1596,131 @@ function drawStepNav(f) {
   );
 }
 
+/** A step's before and after, as the agent wrote them. @param {any} s */
+const beforeAfter = (s) =>
+  s.before || s.after
+    ? h(
+        'dl',
+        { class: `hl-x-ba${s.evidence ? '' : ' hl-x-ba--claimed'}` },
+        s.before ? [h('dt', {}, '수정 전'), h('dd', {}, s.before)] : null,
+        s.after ? [h('dt', {}, '수정 후'), h('dd', { class: 'hl-x-ba-after' }, s.before ? diffMarked(s.before, s.after, 'after') : s.after)] : null,
+      )
+    : null;
+
+/**
+ * 줄 짚기: every changed hunk of the handoff at head, grouped by file, each line a button to click.
+ * @param {JudgeForm} f
+ * @param {any} s the step asked
+ */
+function pickBlock(f, s) {
+  /** @type {Map<string, any[]>} */
+  const files = new Map();
+  for (const hunk of f.task.judge.pathCheck.pool) files.set(hunk.file, [...(files.get(hunk.file) ?? []), hunk]);
+  return h(
+    'section',
+    { class: 'hl-x-pick', 'aria-labelledby': `pick-${s.id}` },
+    h('h4', { class: 'hl-x-pick-title', id: `pick-${s.id}` }, '이 동작이 결정되는 줄을 고르세요'),
+    h(
+      'div',
+      { class: 'hl-x-pick-files', role: 'group', 'aria-label': '바뀐 코드' },
+      [...files].map(([file, hunks]) =>
+        h(
+          'div',
+          { class: 'hl-x-code' },
+          h('div', { class: 'hl-x-code-head' }, file),
+          h(
+            'div',
+            { class: 'hl-x-code-body' },
+            hunks.map((hunk, k) => [
+              k ? h('div', { class: 'hl-x-pick-gap', 'aria-hidden': 'true' }, '⋯') : null,
+              hunk.lines.map((/** @type {{ n: number, text: string }} */ l) =>
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'hl-x-ln hl-x-pick-ln',
+                    'data-key': `pick:${file}:${l.n}`,
+                    'aria-label': `${file} ${l.n}행: ${l.text.trim() || '빈 줄'}`,
+                    disabled: f.busy,
+                    onclick: () => void pickLine(f, s.id, file, l.n),
+                  },
+                  h('span', { class: 'hl-x-ln-n', 'aria-hidden': 'true' }, l.n),
+                  h('span', { 'aria-hidden': 'true' }, l.text),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    ),
+    h('div', { class: 'hl-row' }, button(BUTTON.outline, '모르겠음', () => void pickLine(f, s.id, null, null), { 'data-key': `pick:${s.id}:unknown`, disabled: f.busy })),
+  );
+}
+
+/** Where a pick had to land, as `file:line` names. @param {any} s */
+const answerText = (s) => (s.answer ?? []).map(locText).join(', ');
+
+/** What the pick of a step came to: right, or wrong with the line picked and the answer. @param {any} s */
+function pickResult(s) {
+  const c = s.pathCheck;
+  const picked = c.line === null ? '모르겠음' : `고른 줄 ${c.file}:${c.line}`;
+  return h(
+    'div',
+    { class: `hl-x-pick-result hl-x-pick-result--${c.hit ? 'hit' : 'miss'}`, role: 'status', 'data-key': `result:${s.id}` },
+    badge(c.hit ? 'positive' : 'warning', c.hit ? '줄 짚기 맞음' : '줄 짚기 틀림'),
+    h('span', {}, c.hit ? picked : `${picked} · 정답 ${answerText(s)}`),
+  );
+}
+
+/**
+ * Record the line picked for a step and show the step whole. The judgment chosen so far stays,
+ * so the task is not reloaded: the step from the answer takes its place.
+ * @param {JudgeForm} f
+ * @param {string} stepId
+ * @param {string | null} file
+ * @param {number | null} line
+ */
+async function pickLine(f, stepId, file, line) {
+  if (f.busy) return;
+  f.busy = true;
+  clearBanner();
+  refreshChrome(f);
+  try {
+    const r = await post(`/api/tasks/${encodeURIComponent(f.task.taskId)}/path-check`, { stepId, file, line });
+    const steps = f.task.judge.steps;
+    steps[steps.findIndex((/** @type {any} */ x) => x.id === stepId)] = r.step;
+  } catch (err) {
+    const e = /** @type {ApiError} */ (err);
+    showBanner('critical', '고른 줄을 기록하지 못함', e.message, e.status === 409 ? { label: '새로 불러오기', onclick: () => void loadTask(f.task.taskId, { force: true }).catch(showError) } : undefined);
+  }
+  f.busy = false;
+  redraw(f);
+}
+
 /** A step: the feature it is about, how that feature behaved before and after, and why, beside the code it explains. @param {JudgeForm} f @param {JudgedItem} item @param {number} i */
 function stepArticle(f, item, i) {
   const s = item.data;
   const j = f.task.judge;
-  return h(
-    'article',
-    { class: 'hl-x-step', 'aria-label': `${i + 1}단계` },
+  const head = [
     s.unit ? h('span', { class: 'hl-x-unit' }, s.unit) : null,
     h('h3', { class: 'hl-x-step-title' }, `${i + 1}. ${s.title}`),
     stepRedesign(s, j.redesignAfter, verdictOf(f, item)),
     lastRound(s),
+  ];
+  // 줄 짚기 first: the claim only, then the changed lines to pick from.
+  if (s.pathCheck === null) return h('article', { class: 'hl-x-step', 'aria-label': `${i + 1}단계` }, head, beforeAfter(s), pickBlock(f, s));
+  return h(
+    'article',
+    { class: 'hl-x-step', 'aria-label': `${i + 1}단계` },
+    head,
+    s.pathCheck ? pickResult(s) : null,
     h(
       'div',
       { class: 'hl-x-split' },
       h(
         'div',
         { class: 'hl-x-step-text' },
-        s.before || s.after
-          ? h(
-              'dl',
-              { class: `hl-x-ba${s.evidence ? '' : ' hl-x-ba--claimed'}` },
-              s.before ? [h('dt', {}, '수정 전'), h('dd', {}, s.before)] : null,
-              s.after ? [h('dt', {}, '수정 후'), h('dd', { class: 'hl-x-ba-after' }, s.before ? diffMarked(s.before, s.after, 'after') : s.after)] : null,
-            )
-          : null,
+        beforeAfter(s),
         h('ul', { class: 'hl-x-body' }, s.body.map((/** @type {string} */ t) => h('li', {}, t))),
         evidenceBlock(f, s.evidence, `step:${s.id}`),
         sourceList(s.sources),
@@ -1854,6 +1958,8 @@ function judgeBlockers(f) {
   const count = (why) => items.filter((i) => itemMissing(f, i) === why).length;
   /** @type {string[]} */
   const out = [];
+  const pick = count('pick');
+  if (pick) out.push(`줄을 고르지 않은 단계 ${pick}개`);
   const open = count('verdict');
   if (open) out.push(`판정하지 않은 항목 ${open}개`);
   const text = count('text');
@@ -1894,7 +2000,7 @@ const panelHead = (f, title, under) =>
 
 /**
  * The judgment screen is used with a pointer only: its controls take no keyboard focus. Text
- * fields keep it, since typing needs it.
+ * fields keep it, since typing needs it, and so do the lines of 줄 짚기.
  * @param {ParentNode} root
  */
 function noKeyboard(root) {

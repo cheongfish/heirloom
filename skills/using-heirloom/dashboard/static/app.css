@@ -431,6 +431,16 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-pill[aria-pressed="false"]:disabled { color: var(--seed-color-fg-disabled); }
 .hl-x-step .seed-field__root, .hl-x-extra .seed-field__root { max-width: 40em; }
 
+/* 줄 짚기: the changed lines as buttons, then what the pick came to. */
+.hl-x-pick { display: flex; flex-direction: column; gap: var(--seed-dimension-x3); }
+.hl-x-pick-title { margin: 0; font-size: var(--seed-font-size-t5); font-weight: var(--seed-font-weight-bold); }
+.hl-x-pick-files { display: flex; flex-direction: column; gap: var(--seed-dimension-x3); }
+.hl-x-pick-ln { border: 0; margin: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.hl-x-pick-ln:hover:not(:disabled) { background: var(--seed-color-bg-neutral-weak); }
+.hl-x-pick-ln:disabled { cursor: default; }
+.hl-x-pick-gap { font-family: var(--hl-mono); font-size: 13px; line-height: 1.7; padding-left: 3.5em; color: var(--seed-color-fg-neutral-subtle); }
+.hl-x-pick-result { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1_5) var(--seed-dimension-x3); align-self: flex-start; overflow-wrap: anywhere; }
+
 /* 결정 기록 */
 .hl-x-keep {
   display: inline-flex; align-items: center; gap: var(--seed-dimension-x2_5); align-self: flex-start;

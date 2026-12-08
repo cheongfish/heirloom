@@ -46,6 +46,8 @@ Each step is one feature: its name, the title, how the feature behaved 수정 �
 - **질문 있음** (question): write what to ask the agent (required).
 - **되돌림** (revert): write why (required). When the step cites the spec, also choose **spec 처리**: spec이 틀렸다, 미룬다, spec은 스냅샷.
 
+**줄 짚기 (pick the line).** Up to two steps of a judgment first show only their name, title and 수정 전 / 수정 후, then **이 동작이 결정되는 줄을 고르세요** (pick the line where this behavior is decided) with every changed hunk of the handoff at head, grouped by file, without diff marks or deleted lines, and a **모르겠음** (don't know) button. The steps are those judged this round whose locations hold a changed line: one a probe backs first, then the narrowest; the same draft always asks the same steps. Click a line. The pick is recorded once and cannot be changed; then a line says **줄 짚기 맞음** (right) with the line picked, or **줄 짚기 틀림** (wrong) with the line picked and the answer (`file:line` of the step's locations), and the step opens as above. A pick is right when it is inside one of the step's locations and no more than two lines from a changed line there; 모르겠음 counts as wrong. A wrong pick still allows 이해함 unless the project sets `judge.pathCheck` to `"require"`; then 이해함 is disabled for that step. Nothing is asked when the change has fewer than two hunks of code or `judge.pathCheck` is `"off"`. The save button stays disabled until every step asked is picked.
+
 A step asked about in the last round shows your question and the agent's answer. A step whose words and code did not change since you understood it is locked as **이전 판정 유지** (previous judgment kept). When the same step was reverted before, the step shows that reason, and the second time **설계부터 다시 합의하세요** (agree on the design first) appears: another round of fixes is unlikely to converge. It is only a recommendation.
 
 An unexplained change (설명 안 된 줄) shows the changed lines as code. Choose **확인함** (checked) or **설명 요청** (ask, with an optional note).
@@ -56,7 +58,7 @@ Decisions, removals, discussions and the spec lifetime are answered only when ev
 
 ### Saving
 
-The save button says what happens and is enabled once every step and unexplained change is judged and the required notes and choices are filled:
+The save button says what happens and is enabled once every line of 줄 짚기 is picked, every step and unexplained change is judged and the required notes and choices are filled:
 
 | Button | When | Result |
 | --- | --- | --- |

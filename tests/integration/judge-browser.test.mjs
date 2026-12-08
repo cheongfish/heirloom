@@ -9,7 +9,7 @@ import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { judgedTask } from '../helpers/judge-fixture.mjs';
+import { judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
 import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -32,11 +32,12 @@ const DECISION = {
  * Start the dashboard on a task and open its page at the size of a laptop screen.
  * @param {import('node:test').TestContext} t
  * @param {Parameters<typeof judgedTask>[0]} [options]
+ * @param {typeof judgedTask} [make] the fixture
  */
-async function openTask(t, options) {
+async function openTask(t, options, make = judgedTask) {
   const pw = await import(pathToFileURL(path.join(/** @type {string} */ (PLAYWRIGHT_CORE), 'index.mjs')).href);
   const { chromium } = pw.default ?? pw;
-  const task = await judgedTask(options);
+  const task = await make(options);
   const server = await createDashboardServer({ home: task.home, port: 0, version: '0.0.0-test', codeHash: 'test', keystore: 'file' });
   t.after(() => server.close());
   const browser = await chromium.launch({ executablePath: CHROMIUM, headless: true });
@@ -395,4 +396,73 @@ test('browser: without the explanation data the page says the draft must be hand
   await page.getByText('설명 자료가 없음').waitFor();
   assert.match(await page.locator('main').innerText(), /에이전트에게 초안을 다시 제출하게 하세요/);
   assert.equal(await page.locator('#judge-submit').count(), 0);
+});
+
+/** A line offered in 줄 짚기. @param {any} page @param {string} file @param {number} n */
+const pickLine = (page, file, n) => page.locator(`.hl-x-pick-ln[data-key="pick:${file}:${n}"]`);
+
+test('browser: 줄 짚기 — a step asked shows only its claim and the changed lines; a pick opens it, 모르겠음 shows the answer', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, home, taskId } = await openTask(t, {}, twoHunkTask);
+  await tab(page, '이해 점검').click();
+  const step = page.locator('.hl-x-step');
+  assert.equal(await step.locator('h3').innerText(), '1. 할인 경계가 10개에서 100개로 바뀜');
+  assert.match(await step.innerText(), /수정 전\s*10개 이상 사면 10% 할인\s*수정 후\s*100개 이상 사면 10% 할인/);
+  assert.equal(await page.getByRole('heading', { name: '이 동작이 결정되는 줄을 고르세요' }).isVisible(), true);
+  assert.equal(await step.locator('.hl-x-body, .hl-x-step-code, .hl-x-evidence, .hl-x-pills').count(), 0, 'no body, code, evidence or verdict yet');
+  assert.deepEqual(await step.locator('.hl-x-code-head').allInnerTexts(), ['src/cart.mjs', 'src/ship.mjs']);
+  assert.equal(await step.locator('.hl-x-pick-ln').count(), 7, 'every changed hunk with its context');
+  assert.equal(await step.locator('.hl-x-ln--add, .hl-x-ln--del').count(), 0, 'no diff marks');
+  assert.doesNotMatch(await step.innerText(), /return qty >= 10 \?/, 'no deleted line');
+  assert.match(await save(page).getAttribute('title'), /줄을 고르지 않은 단계 2개/);
+
+  // A click records the pick; the step opens with its code, body and evidence.
+  await pickLine(page, 'src/cart.mjs', 3).click();
+  await step.locator('.hl-x-pick-result').waitFor();
+  assert.match(await step.locator('.hl-x-pick-result').innerText(), /줄 짚기 맞음\s*고른 줄 src\/cart\.mjs:3/);
+  assert.match(await step.locator('.hl-x-body').innerText(), /total\(\)의 비교 기준이 10에서 100으로/);
+  assert.equal(await step.locator('.hl-x-step-code .hl-x-code-head').innerText(), 'src/cart.mjs:3');
+  assert.equal(await step.locator('.hl-x-evidence summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120');
+  assert.equal(await step.locator('.hl-x-pick-ln').count(), 0);
+  await pill(page, '이해함').click();
+
+  // 모르겠음 counts as a miss and shows where the answer was; the verdict chosen before stays.
+  await page.getByRole('button', { name: '3단계', exact: true }).click();
+  assert.equal(await step.locator('.hl-x-pills').count(), 0);
+  await page.getByRole('button', { name: '모르겠음', exact: true }).click();
+  await step.locator('.hl-x-pick-result').waitFor();
+  assert.match(await step.locator('.hl-x-pick-result').innerText(), /줄 짚기 틀림\s*모르겠음 · 정답 src\/ship\.mjs:2/);
+  assert.equal(await step.locator('.hl-x-step-code .hl-x-code-head').innerText(), 'src/ship.mjs:2');
+  assert.equal(await pill(page, '이해함').isDisabled(), false, 'record mode lets a miss be understood');
+  await pill(page, '이해함').click();
+  await page.getByRole('button', { name: /^1단계/ }).click();
+  assert.equal(await pill(page, '이해함').getAttribute('aria-pressed'), 'true', 'picking did not reset the judgment');
+  await page.getByRole('button', { name: /^2단계/ }).click();
+  await pill(page, '이해함').click();
+
+  await tab(page, '결정 기록').click();
+  await save(page).click();
+  await page.getByText('서명 완료 · 에이전트가 PR을 만들 수 있음').waitFor();
+  const { record } = await signedJudgment(home, taskId);
+  assert.deepEqual(record.items.map((/** @type {any} */ i) => [i.id, i.pathCheck]), [
+    ['s1', { file: 'src/cart.mjs', line: 3, hit: true }],
+    ['s2', undefined],
+    ['s3', { file: null, line: null, hit: false }],
+  ]);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: 줄 짚기 takes no keyboard focus; with require a missed step cannot be 이해함', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { config: { schemaVersion: 1, judge: { pathCheck: 'require' } } }, twoHunkTask);
+  await tab(page, '이해 점검').click();
+  const lines = page.locator('.hl-x-pick-ln');
+  assert.deepEqual(await lines.evaluateAll((/** @type {any[]} */ els) => els.map((el) => el.tabIndex)), [-1, -1, -1, -1, -1, -1, -1], 'no tab stop on the lines');
+  assert.equal(await page.getByRole('button', { name: '모르겠음', exact: true }).evaluate((/** @type {any} */ el) => el.tabIndex), -1);
+  await lines.nth(1).click();
+  const result = page.locator('.hl-x-pick-result');
+  await result.waitFor();
+  assert.match(await result.innerText(), /줄 짚기 틀림\s*고른 줄 src\/cart\.mjs:2 · 정답 src\/cart\.mjs:3/);
+  assert.equal(await pill(page, '이해함').isDisabled(), true);
+  assert.equal(await pill(page, '질문 있음').isDisabled(), false);
+  assert.equal(await pill(page, '되돌림').isDisabled(), false);
+  assert.deepEqual(errors, []);
 });
