@@ -2,13 +2,11 @@
 
 [English](README.en.md)
 
-* AI 에이전트가 만든 변경을 머지하기 전에, 그 변경이 지나는 코드 경로를 내가 이해했는지 확인하는 플러그인입니다.
-
-* 에이전트가 변경 전후와 코드 흐름을 도식과 단계별 설명으로 보여 주면 나는 단계마다 이해했는지 판정합니다.
+AI 에이전트가 만든 변경을 머지하기 전에 그 변경이 지나는 코드 경로를 내가 이해했는지 확인하는 플러그인입니다. 에이전트가 변경 전후와 코드 흐름을 도식과 단계별 설명으로 보여 주면 나는 단계마다 이해했는지 판정합니다.
 
 ## 사용 예시
 
-`에이전트가 "5만 원 이상 무료 배송" 규칙을 고쳤습니다. 리뷰와 테스트는 모두 통과했지만 이 변경이 정확히 어디를 어떻게 바꿨는지는 아직 모릅니다.`
+`에이전트가 "5만 원 이상 무료 배송" 규칙을 고쳤습니다. 리뷰와 테스트는 다 통과했는데 이 변경이 어디를 어떻게 바꿨는지는 아직 모릅니다.`
 
 
 ![](docs/assets/heirloom-demo.gif)
@@ -33,14 +31,14 @@
 
 ### 작업 흐름 속 위치
 
-[Superpowers](https://github.com/obra/superpowers) 같은 SDLC 도구가 구현과 리뷰를 끝낸 뒤에 인계를 받도록 만들었고 채팅으로만 일해도 쓸 수 있습니다.
+[Superpowers](https://github.com/obra/superpowers) 같은 SDLC 도구로 구현과 리뷰를 끝낸 작업을 넘겨받도록 만들었습니다. 스펙 없이 채팅으로 맡긴 작업은 에이전트가 push나 PR을 만들기 전에 인계합니다.
 
 ```mermaid
 flowchart LR
   subgraph SDLC["SDLC 도구 (예: Superpowers)"]
     A[스펙] --> B[계획] --> C[구현] --> R[최종 리뷰]
   end
-  F[채팅으로 맡긴 작업] -.->|요청하면 인계| H
+  F[채팅으로 맡긴 작업] -->|push·PR 전에 인계| H
   R -->|인계| H[대시보드<br/>수정 전·후와 코드 흐름 설명]
   H --> J{단계별 판정<br/>사람}
   J -->|질문 있음| Q[에이전트가 설명을 고침]
@@ -54,7 +52,7 @@ flowchart LR
 
 ## 설치
 
-Node 20 이상과 git이 필요합니다. PR을 만들려면 `gh`(GitHub)나 `glab`(GitLab)도 필요합니다.
+Node 20 이상과 git이 필요하고 PR을 만들려면 `gh`(GitHub)나 `glab`(GitLab)도 있어야 합니다.
 
 ```text
 # Claude Code
@@ -80,7 +78,7 @@ git clone -b release https://github.com/cheongfish/heirloom ~/tools/heirloom
 agent --plugin-dir ~/tools/heirloom
 ```
 
-설치를 확인하고 설정을 바꾸고 문제를 해결하는 방법은 에이전트가 읽도록 [`docs/agent/`](docs/agent/README.md)에 영어로 정리해 두었습니다. 에이전트에게 이렇게 맡기면 됩니다.
+설치 확인, 설정 변경, 문제 해결 방법은 에이전트가 읽을 수 있게 [`docs/agent/`](docs/agent/README.md)에 영어로 정리해 두었습니다. 에이전트에게 아래처럼 맡기면 됩니다.
 
 > https://github.com/cheongfish/heirloom/blob/main/docs/agent/README.md 를 읽고 이 머신에 Heirloom을 설치하고 확인해 줘.
 
@@ -88,8 +86,7 @@ agent --plugin-dir ~/tools/heirloom
 
 - 작업 상태, 설명, 판정은 내 컴퓨터의 `~/.heirloom/`에만 남고 어디로도 보내지 않습니다.
 - 저장소에는 내가 "저장소에 계속 유지"를 고른 결정 기록만 `.heirloom/decisions/`에 커밋됩니다.
-- 대시보드 서버는 인계가 있을 때만 `127.0.0.1:17380`에서 뜹니다.
-  - 포트는 `~/.heirloom/config.json`의 `dashboard.port`로 바꿀 수 있습니다([참고](docs/agent/configuration.md)).
+- 대시보드 서버는 인계가 있을 때만 `127.0.0.1:17380`에서 뜨며 포트는 `~/.heirloom/config.json`의 `dashboard.port`로 바꿀 수 있습니다([설정 참고](docs/agent/configuration.md)).
 
 ## 라이선스
 [Apache License 2.0](LICENSE)
