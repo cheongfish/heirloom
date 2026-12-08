@@ -16,6 +16,12 @@ import { readRecords } from './records.mjs';
 import { draftV3Schema, isMarkdownCodePath, validate } from './schema.mjs';
 import { createHash } from 'node:crypto';
 
+/**
+ * Unchanged lines a step's location may hold: enough context around the changed lines, while
+ * the range still decides which changed lines count as explained. Flow nodes are exempt.
+ */
+export const STEP_CONTEXT_MAX = 40;
+
 /** @param {string} s */
 export const normalize = (s) => s.replace(/\s+/g, ' ').trim();
 
@@ -211,8 +217,8 @@ async function checkDraftV3({ root, input, draft, repoFiles, diffs, conversation
   const present = new Set(repoFiles);
   const deleted = new Set(input.source.files.filter((/** @type {any} */ f) => f.status === 'D').map((/** @type {any} */ f) => f.path));
   const head = headReader(root, diffs);
-  /** @param {any} loc @param {string} at */
-  const checkLoc = async (loc, at) => {
+  /** @param {any} loc @param {string} at @param {{ step?: boolean }} [options] `step`: cap the unchanged lines */
+  const checkLoc = async (loc, at, { step = false } = {}) => {
     if (!isObject(loc) || typeof loc.file !== 'string') return;
     if (deleted.has(loc.file)) {
       if (loc.lines !== undefined) errors.push(`${at}.lines: 지운 파일(${loc.file})은 줄 범위 없이 가리킨다`);
@@ -227,6 +233,11 @@ async function checkDraftV3({ root, input, draft, repoFiles, diffs, conversation
     // An emptied file still has line 1 to point at its deleted lines.
     if (to > Math.max(lines.length, 1)) return void errors.push(`${at}.lines: ${loc.file}은(는) ${lines.length}행까지 있음 (${from}-${to})`);
     if (to - from + 1 > EXCERPT_MAX) warnings.push(`${at}.lines: ${to - from + 1}행. 설명이 가리키는 범위는 좁을수록 읽기 쉬움`);
+    if (step) {
+      const added = (diffs.get(loc.file)?.hunks ?? []).flatMap((h) => h.lines).filter((l) => l.kind === 'add' && /** @type {number} */ (l.n) >= from && /** @type {number} */ (l.n) <= to).length;
+      const unchanged = Math.min(to, lines.length) - from + 1 - added;
+      if (unchanged > STEP_CONTEXT_MAX) errors.push(`${at}.lines: ${loc.file} ${from}-${to}행에 바뀌지 않은 줄이 ${unchanged}행으로 ${STEP_CONTEXT_MAX}행을 넘음. 단계가 설명하는 바뀐 줄 둘레로 범위를 좁혀야 함`);
+    }
     if (typeof loc.symbol === 'string' && !hasSymbol(lines.slice(from - 1, to).join('\n'), loc.symbol)) errors.push(`${at}.symbol: ${loc.file} ${from}-${to}행에 없는 이름 (${loc.symbol})`);
   };
 
@@ -238,7 +249,7 @@ async function checkDraftV3({ root, input, draft, repoFiles, diffs, conversation
     if (!isObject(s)) continue;
     const at = `$.steps[${i}]`;
     const locs = Array.isArray(s.locs) ? s.locs : [];
-    for (let j = 0; j < locs.length; j += 1) await checkLoc(locs[j], `${at}.locs[${j}]`);
+    for (let j = 0; j < locs.length; j += 1) await checkLoc(locs[j], `${at}.locs[${j}]`, { step: true });
     const sources = Array.isArray(s.sources) ? s.sources : [];
     for (let k = 0; k < sources.length; k += 1) await checkSource(sources[k], `${at}.sources[${k}]`, true);
   }

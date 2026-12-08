@@ -15,6 +15,7 @@ import { appendEvent, deriveState, readEvents, REDESIGN_AFTER, returnsByQuestion
 import { readJson, writeJsonAtomic } from '../lib/fsx.mjs';
 import { tryGit } from '../lib/git.mjs';
 import { newApprovalId, newRecordId } from '../lib/ids.mjs';
+import { isHit, pickTargets } from '../lib/path-check.mjs';
 import { approvalFiles, taskPaths } from '../lib/paths.mjs';
 import { recall } from '../lib/recall.mjs';
 import { ACCEPTING, STEP_VERDICTS, UNEXPLAINED_VERDICTS, assertValid, judgmentSchema } from '../lib/schema.mjs';
@@ -91,6 +92,39 @@ function carriedItems(prior, explanation) {
   return out;
 }
 
+/** Fields of a step that give away where its behavior is decided, held back until 줄 짚기. */
+const HIDDEN = ['locs', 'code', 'body', 'evidence'];
+
+/** @param {Record<string, any>} step */
+const withoutHidden = (step) => Object.fromEntries(Object.entries(step).filter(([k]) => !HIDDEN.includes(k)));
+
+/**
+ * 줄 짚기 of this round: the steps asked for the line where their behavior is decided, the lines
+ * offered, and what was picked so far. Steps carried from the last judgment are not asked, and
+ * `off` asks nothing. Picks of another draft are another round's and count for nothing.
+ * @param {{ paths: ReturnType<typeof taskPaths>, mode: 'off' | 'record' | 'require', draft: any, explanation: import('../lib/explain.mjs').Explanation, carried: Map<string, any> }} options
+ */
+async function pathCheckRound({ paths, mode, draft, explanation, carried }) {
+  const pool = explanation.pool ?? [];
+  const steps = draft.steps.map((/** @type {any} */ s, /** @type {number} */ i) => ({ id: s.id, evidence: Boolean(s.evidence), anchors: explanation.steps[i].anchors ?? [] }));
+  const targets = mode === 'off' ? [] : pickTargets({ pool, steps: steps.filter((/** @type {any} */ s) => !carried.has(s.id)), draftSha256: explanation.draftSha256 });
+  const stored = /** @type {{ draftSha256: string, checks: Record<string, import('../lib/path-check.mjs').PathCheck> } | undefined} */ (await readJson(paths.pathChecks));
+  /** @type {Map<string, import('../lib/path-check.mjs').StepAnchor[]>} */
+  const anchors = new Map(steps.map((/** @type {any} */ s) => [s.id, s.anchors]));
+  return { mode, pool, targets, checks: stored?.draftSha256 === explanation.draftSha256 ? stored.checks : {}, anchors };
+}
+
+/**
+ * The task's draft as the screen may see it: a step still waiting for 줄 짚기 without the fields
+ * that give the answer away.
+ * @param {any} draft
+ * @param {any} view what judgeView returned
+ */
+export function visibleDraft(draft, view) {
+  const waiting = new Set((view?.steps ?? []).filter((/** @type {any} */ s) => s.pathCheck === null).map((/** @type {any} */ s) => s.id));
+  return waiting.size ? { ...draft, steps: draft.steps.map((/** @type {any} */ s) => (waiting.has(s.id) ? withoutHidden(s) : s)) } : draft;
+}
+
 /** @param {any} run */
 const side = (run) => ({ exitCode: run.exitCode, timedOut: run.timedOut, error: run.error, stdout: run.stdout, stderr: run.stderr });
 
@@ -106,12 +140,14 @@ const unexplainedTitle = (u) => (u.lines ? `${u.file}:${u.lines[0]}` : u.file);
  * @param {{ home: string, taskId: string }} options
  */
 export async function judgeView({ home, taskId }) {
-  const { input, draft, explanation: stored, probes, events, state } = await loadTask(home, taskId);
+  const { paths, input, draft, explanation: stored, probes, events, state } = await loadTask(home, taskId);
   if (!isJudgedDraft(draft)) return null;
   const explanation = explanationFor(stored, draft, input);
   if (!explanation) return { ready: false };
   const prior = await priorJudgment(home, taskId, events);
   const carried = carriedItems(prior, explanation);
+  const config = await loadProjectConfig(input.repo.root);
+  const round = await pathCheckRound({ paths, mode: config.judge.pathCheck, draft, explanation, carried });
   const returned = returnsByQuestion(events);
   /** @param {string} id */
   const previous = (id) => {
@@ -141,16 +177,25 @@ export async function judgeView({ home, taskId }) {
       module: draft.lanes.modules.findIndex((/** @type {any} */ m) => m.files.some((/** @type {string} */ g) => g === n.file || globToRegExp(g).test(n.file))),
     })),
     lanes: { modules: draft.lanes.modules.map((/** @type {any} */ m, /** @type {number} */ i) => ({ ...m, changed: explanation.lanes[i].changed })), notes: draft.lanes.notes },
-    steps: draft.steps.map((/** @type {any} */ s, /** @type {number} */ i) => ({
-      ...s,
-      code: explanation.steps[i].code,
-      citesSpec: specSourcesOf(s, input).length > 0,
-      carried: kept(s.id),
-      previous: previous(s.id),
-      // Earlier rounds that reverted this step. One more makes REDESIGN_AFTER: the screen
-      // then recommends agreeing on the design again.
-      returns: returned.get(s.id) ?? [],
-    })),
+    steps: draft.steps.map((/** @type {any} */ s, /** @type {number} */ i) => {
+      const step = {
+        ...s,
+        code: explanation.steps[i].code,
+        citesSpec: specSourcesOf(s, input).length > 0,
+        carried: kept(s.id),
+        previous: previous(s.id),
+        // Earlier rounds that reverted this step. One more makes REDESIGN_AFTER: the screen
+        // then recommends agreeing on the design again.
+        returns: returned.get(s.id) ?? [],
+      };
+      if (!round.targets.includes(s.id)) return step;
+      const check = round.checks[s.id];
+      if (!check) return { ...withoutHidden(step), pathCheck: null };
+      // `answer`: the locations whose changed lines a pick had to land near.
+      return { ...step, pathCheck: check, answer: (round.anchors.get(s.id) ?? []).map((a) => ({ file: a.file, lines: a.lines })) };
+    }),
+    // 줄 짚기: the steps asked first and the changed lines offered to click.
+    pathCheck: round.targets.length ? { mode: round.mode, pool: round.pool, targets: round.targets } : null,
     unexplained: explanation.unexplained.map((u) => ({ id: u.id, file: u.file, lines: u.lines, code: u.code, title: unexplainedTitle(u), carried: kept(u.id), previous: previous(u.id) })),
     decisions: draft.decisions ?? [],
     retires: (draft.retires ?? []).map((/** @type {any} */ r) => {
@@ -162,11 +207,41 @@ export async function judgeView({ home, taskId }) {
     notes: draft.notes ?? '',
     probes: (probes?.probes ?? []).filter((/** @type {any} */ p) => cited.has(p.id)).map(probeView),
     specs: specRefs(input),
-    specAfterMergeDefault: input ? (await loadProjectConfig(input.repo.root)).spec.afterMerge : 'delete',
+    specAfterMergeDefault: config.spec.afterMerge,
     basedOn: prior?.id ?? null,
     redesignAfter: REDESIGN_AFTER,
     unlinked: input?.recheck ? input.recheck.unlinked : [],
   };
+}
+
+/**
+ * Record the line the person picked as where a step's behavior is decided, once per step and
+ * round. Returns the pick and the step whole, with the fields held back until now.
+ * @param {{ home: string, taskId: string, request: unknown }} options
+ */
+export async function recordPathCheck({ home, taskId, request }) {
+  if (!isObject(request) || typeof request.stepId !== 'string') throw bad('stepId가 필요함');
+  const { stepId } = request;
+  const line = request.line ?? null;
+  const file = line === null ? null : request.file;
+  if (line !== null && (!Number.isInteger(line) || typeof file !== 'string')) throw bad('file과 줄 번호(line)가 필요함. 모르겠음이면 line을 null로 보냄');
+  const check = await withTaskLock(home, taskId, async () => {
+    const { paths, input, draft, explanation: stored, events, state } = await loadTask(home, taskId);
+    if (state !== 'awaiting_approval') throw new HeirloomError('E_CONFLICT', `판정 대기 상태가 아님 (현재: ${state})`);
+    const explanation = isJudgedDraft(draft) ? explanationFor(stored, draft, input) : null;
+    if (!explanation) throw new HeirloomError('E_CONFLICT', '판정할 초안이 없거나 설명 자료가 초안과 맞지 않음');
+    const carried = carriedItems(await priorJudgment(home, taskId, events), explanation);
+    const round = await pathCheckRound({ paths, mode: (await loadProjectConfig(input.repo.root)).judge.pathCheck, draft, explanation, carried });
+    if (!round.targets.includes(stepId)) throw bad(`${stepId}: 줄 짚기를 묻는 단계가 아님`);
+    if (round.checks[stepId]) throw new HeirloomError('E_CONFLICT', `${stepId}: 줄 짚기는 단계마다 한 번만 기록함`);
+    if (line !== null && !round.pool.some((p) => p.file === file && p.lines.some((l) => l.n === line))) throw bad(`${file}:${line}: 고를 수 있는 줄이 아님`);
+    /** @type {import('../lib/path-check.mjs').PathCheck} */
+    const picked = { file, line, hit: isHit(round.anchors.get(stepId) ?? [], file, line) };
+    await writeJsonAtomic(paths.pathChecks, { draftSha256: explanation.draftSha256, checks: { ...round.checks, [stepId]: picked } });
+    return picked;
+  });
+  const view = /** @type {any} */ (await judgeView({ home, taskId }));
+  return { check, step: view.steps.find((/** @type {any} */ s) => s.id === stepId) };
 }
 
 /**
@@ -217,6 +292,9 @@ export async function judgeTask({ home, taskId, request, keystore, now = new Dat
     }
     const prior = await priorJudgment(home, taskId, events);
     const carried = carriedItems(prior, explanation);
+    const round = await pathCheckRound({ paths, mode: (await loadProjectConfig(input.repo.root)).judge.pathCheck, draft, explanation, carried });
+    const unpicked = round.targets.filter((id) => !round.checks[id]);
+    if (unpicked.length) throw bad(`${unpicked.join(', ')}: 줄 짚기를 하지 않은 단계가 있음. 단계를 열어 동작이 결정되는 줄을 먼저 고른다`);
     /** @param {string} id */
     const take = (id) => {
       if (carried.has(id)) {
@@ -244,7 +322,20 @@ export async function judgeTask({ home, taskId, request, keystore, now = new Dat
       if (item.verdict === 'revert' && cited.length && !SPEC_CHOICES.includes(spec)) {
         throw bad(`${s.id}: spec을 인용한 단계를 되돌릴 때는 spec 처리(${SPEC_CHOICES.join(', ')})를 골라야 함`);
       }
-      items.push({ id: s.id, kind: 'step', title: s.title, fingerprint, verdict: item.verdict, ...(reason ? { reason } : {}), ...(spec !== null ? { spec: { choice: spec, cited } } : {}) });
+      const check = round.checks[s.id];
+      if (check && !check.hit && round.mode === 'require' && item.verdict === 'understood') {
+        throw bad(`${s.id}: 줄 짚기가 틀린 단계는 이해함을 고를 수 없음. 질문 있음이나 되돌림을 고른다`);
+      }
+      items.push({
+        id: s.id,
+        kind: 'step',
+        title: s.title,
+        fingerprint,
+        verdict: item.verdict,
+        ...(reason ? { reason } : {}),
+        ...(spec !== null ? { spec: { choice: spec, cited } } : {}),
+        ...(round.targets.includes(s.id) ? { pathCheck: check } : {}),
+      });
     }
     for (const u of explanation.unexplained) {
       const item = take(u.id);

@@ -15,6 +15,9 @@ export const DEFAULT_SPEC_GLOBS = Object.freeze(['docs/superpowers/specs/**', '*
  * @property {{ mode: 'off' | 'phase' }} testCadence opt-in rule for how often the full test suite runs
  * @property {ProbeConfig} probe how probes run
  * @property {{ afterMerge: 'delete' | 'archive' | 'keep' }} spec the spec lifetime the judgment screen offers first
+ * @property {{ diagrams: boolean }} pr whether the PR paragraph carries mermaid diagrams
+ * @property {{ pathCheck: 'off' | 'record' | 'require' }} judge whether a step asks for the line
+ *   where its behavior is decided before it opens, and whether a miss keeps it from 이해함
  */
 
 /**
@@ -47,6 +50,8 @@ export async function loadProjectConfig(root) {
       testTimeoutSeconds: c.probe?.testTimeoutSeconds ?? 600,
     },
     spec: { afterMerge: c.spec?.afterMerge ?? 'keep' },
+    pr: { diagrams: c.pr?.diagrams ?? true },
+    judge: { pathCheck: c.judge?.pathCheck ?? 'record' },
   };
 }
 

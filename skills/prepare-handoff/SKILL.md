@@ -33,6 +33,8 @@ Read the result:
 
     For `spec-wrong` and `defer`, submit refuses the draft while the cited lines are still there word for word: change text inside the cited lines, not only next to them. Cite the edited lines (not the old quote) if a step still rests on that spec part.
 
+  - `pathMiss` lists the ids of steps judged in that round whose line the person missed in 줄 짚기 (picking the line where the step's behavior is decided, before the step's body and code open). The outcome stays as judged; you may rewrite such a step so its title and `before`/`after` point more clearly at the code that decides the behavior (name the function or condition), or narrow its `locs` to that code. Do not change the code for it.
+
   Steps the person understood keep their verdict and are not asked again as long as the step and the code at its locations stay exactly the same: change only what the judgment asks about.
 - `ok: false`: report `error.message` and `error.hint`; stop. `E_INPUT` (exit 2) requires clarification, not guessing; `E_CONFLICT` (3) means concurrent processing; `E_TRANSIENT` (75) already retried, so do not rerun.
 - Otherwise use `taskId`, `draftPath`, `source.files`, `materials`, `unknowns`, `relatedRecords`, and `reviewMatchesSource`.
@@ -146,17 +148,17 @@ Write the texts in the project's language, for a reader who knows the product bu
 
 - `flow`: the functions the changed behavior passes through, in call order, including unchanged ones that matter for understanding. Heirloom marks the nodes whose lines changed.
 - `lanes`: the modules involved and what each is responsible for. `delta` says how a module's responsibility changed (`before`? → `after`, or `subject` + `after` such as `{ "subject": "매니저", "after": "+ 환불 승인" }`). `notes`: short badges such as `책임 이동 없음` (no responsibility moved).
-- `steps`: the explanation the person judges, one step at a time. Split the work by feature, not by file or line: one step per feature the change touches, saying how that feature changed. Aim for 2 to 5 steps; more than 7 warns. The step screen shows no code (the code is in 수정 전·후), so the words must carry the change. Each step (`unit`, `before` and `after` are required):
+- `steps`: the explanation the person judges, one step at a time. Split the work by feature, not by file or line: one step per feature the change touches, saying how that feature changed. Aim for 2 to 5 steps; more than 7 warns. The step screen shows the code at the step's `locs` beside the words, so the words say what changed and why without repeating the code. Each step (`unit`, `before` and `after` are required):
   - `unit`: the feature, in a few words (`무료 배송 판단`, `장바구니 안내`).
   - `title`: one line, how that feature changed.
   - `before` / `after`: one line each, how the feature behaved before and after the change.
   - `body`: 1 to 3 sentences, each at most 160 characters. Say why it changed and what else it affects; do not restate the code.
-  - `locs`: the lines this step explains, at head: `{ "file", "lines": [from, to], "symbol"? }`. A deleted file is named without `lines`. Keep ranges tight: they decide which changed lines count as explained.
+  - `locs`: the lines this step explains, at head: `{ "file", "lines": [from, to], "symbol"? }`. A deleted file is named without `lines`. Keep ranges tight: they decide which changed lines count as explained. A range may hold at most 40 unchanged lines (lines in it that are not added lines); a wider one is refused. A range over a wholly added file has none, so a new file can be named whole. `flow` nodes have no such cap.
   - `evidence`? `{ "probe", "text" }`: a probe that shows the step. Every number and every string in double quotes in `text` must appear in that probe's command or outputs.
   - `sources`? spec lines or the user's words the step rests on (see below).
   - `reply`?: only when the last judgment asked a question about this step: the direct answer.
 - Never quote code in the draft. Heirloom shows the code at each location from the files and the diff.
-- Every changed code line should belong to a step's `locs`. Lines no step covers are listed as **설명되지 않은 변경** (unexplained changes) and the person checks each one; submit warns how many there are. Markdown files are not code and are left out.
+- Every changed code line should belong to a step's `locs`. Lines no step covers are listed as **설명되지 않은 변경** (unexplained changes) and the person checks each one; submit warns how many there are. Markdown files are not code and are left out, and so are runs of blank lines only, such as the spacing between two steps' ranges.
 - `inferences`: claims about behavior that neither the shown code nor a probe backs, with the reason.
 
 Sources: documents `{"ref": "<path>", "lines": [from, to], "quote": "<exact text from those lines>"}`; the conversation `{"ref": "@conversation", "quote": "<exact text from one message>"}`, without `lines`. Read `conversation.path`; cite only text the user typed, never agent or tool output. A bare agreement to your proposal is not a stated choice. If `reviewMatchesSource` is false, report that code changed after review without judging it an error.

@@ -88,7 +88,7 @@ Continue to step 5 with `pr.existing.url`.
 2. **Body:** write a temporary file outside the repository.
    - Read/use `pr.template` when set (GitLab selects `Default.md` among templates). If multiple `pr.templates` exist without a selected template, ask the user. If both are empty, use no template.
    - Fill template sections only with known facts; otherwise preserve them.
-   - Write the rest of the body (template, a short description of the change in your words, without observed values), then add the paragraph. Never write or edit the paragraph yourself:
+   - Write the rest of the body (template, a short description of the change in your words, without observed values), then add the paragraph. Never write or edit the paragraph yourself, its mermaid diagrams included:
 
      ```sh
      node <this skill>/scripts/pr-body.mjs --task <taskId> --body-file <file>
