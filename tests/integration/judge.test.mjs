@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CART_HEAD, SPEC, STEPS, handIn, judgedTask } from '../helpers/judge-fixture.mjs';
+import { CART_HEAD, SHIP_STEP, SPEC, STEPS, handIn, judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
 import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { approvalFiles, taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -225,4 +225,111 @@ test('the same step reverted a second time: the screen and the agent are told to
   const again = /** @type {any} */ (await prepareHandoff({ cwd: repo.dir, home, specs: [SPEC] }));
   assert.equal(again.previousJudgment.returned[0].timesReturned, 2);
   assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'returned', 'nothing is done beyond sending the work back');
+});
+
+/** Fields of a step that give away where its behavior is decided. */
+const HIDDEN = ['locs', 'code', 'body', 'evidence'];
+
+test('줄 짚기: a target step comes without its code, body and evidence until the line is picked', async (t) => {
+  const { home, taskId } = await twoHunkTask();
+  const { get, post } = await server(t, home);
+  const res = await get(taskId);
+  const j = res.body.judge;
+  assert.equal(j.pathCheck.mode, 'record', 'record is the default');
+  assert.deepEqual(j.pathCheck.targets, ['s1', 's3'], 'the probe-backed step first, then the other one with a changed line');
+  assert.deepEqual(j.pathCheck.pool.map((/** @type {any} */ p) => [p.file, p.lines.map((/** @type {any} */ l) => l.n)]), [['src/cart.mjs', [1, 2, 3, 4]], ['src/ship.mjs', [1, 2, 3]]]);
+  assert.deepEqual(j.pathCheck.pool[0].lines[2], { n: 3, text: '  return qty >= 100 ? sum * 0.9 : sum;' }, 'head text, no diff marks');
+  for (const id of ['s1', 's3']) {
+    const s = j.steps.find((/** @type {any} */ x) => x.id === id);
+    assert.deepEqual(HIDDEN.filter((k) => k in s), [], `${id}: hidden`);
+    assert.equal(s.pathCheck, null);
+    assert.ok(s.title && s.before && s.after, `${id}: the claim stays`);
+    assert.deepEqual(HIDDEN.filter((k) => k in res.body.draft.steps.find((/** @type {any} */ x) => x.id === id)), [], `${id}: hidden in the draft too`);
+  }
+  assert.ok(j.steps[1].locs && !('pathCheck' in j.steps[1]), 's2 changes no line and is shown whole');
+  assert.doesNotMatch(res.text, /비교 기준이 10에서 100으로|무료 기준이 5만 원에서|12개 구매 결제액 108/, 'no hidden text anywhere in the response');
+
+  /** @param {any} body */
+  const pick = (body) => post(taskId, 'path-check', { stepId: 's1', file: 'src/cart.mjs', line: 3, ...body });
+  assert.equal((await pick({ stepId: 's2' })).status, 400, 'not a target');
+  assert.equal((await pick({ line: 9 })).status, 400, 'not a line offered');
+  assert.equal((await pick({ file: 'src/other.mjs' })).status, 400, 'not a file offered');
+  const hit = await pick({});
+  assert.equal(hit.status, 200, hit.text);
+  assert.deepEqual(hit.body.check, { file: 'src/cart.mjs', line: 3, hit: true });
+  assert.deepEqual(hit.body.step.locs, STEPS[0].locs, 'the hidden fields come with the result');
+  assert.deepEqual(hit.body.step.body, STEPS[0].body);
+  assert.deepEqual(hit.body.step.evidence, STEPS[0].evidence);
+  assert.equal(hit.body.step.code[0].code.length, 2);
+  assert.deepEqual(hit.body.step.answer, [{ file: 'src/cart.mjs', lines: [3, 3] }]);
+  const again = await pick({ line: 1 });
+  assert.equal(again.status, 409, 'a step is picked once');
+  assert.equal(again.body.error.code, 'E_CONFLICT');
+
+  const miss = await post(taskId, 'path-check', { stepId: 's3', file: null, line: null });
+  assert.deepEqual(miss.body.check, { file: null, line: null, hit: false }, '모르겠음 is a miss');
+  const stored = JSON.parse(await readFile(path.join(taskPaths(home, taskId).dir, 'path-checks.json'), 'utf8'));
+  assert.deepEqual(stored, { draftSha256: res.body.draftSha256, checks: { s1: { file: 'src/cart.mjs', line: 3, hit: true }, s3: { file: null, line: null, hit: false } } });
+
+  const after = (await get(taskId)).body.judge;
+  assert.deepEqual(after.pathCheck.targets, ['s1', 's3'], 'a reload asks the same steps');
+  assert.deepEqual(after.steps.find((/** @type {any} */ x) => x.id === 's3').locs, SHIP_STEP.locs, 'shown whole once picked');
+  assert.deepEqual(after.steps.find((/** @type {any} */ x) => x.id === 's3').pathCheck, { file: null, line: null, hit: false });
+});
+
+test('줄 짚기: the judgment is saved only after every target is picked, and signs each pick', async (t) => {
+  const { home, taskId } = await twoHunkTask();
+  const { get, post } = await server(t, home);
+  const task = (await get(taskId)).body;
+  const early = await post(taskId, 'judge', judgeBody(task));
+  assert.equal(early.status, 400);
+  assert.match(early.body.error.message, /s1, s3: 줄 짚기/);
+  await post(taskId, 'path-check', { stepId: 's1', file: 'src/cart.mjs', line: 1 });
+  await post(taskId, 'path-check', { stepId: 's3', file: 'src/ship.mjs', line: 2 });
+  const ok = await post(taskId, 'judge', judgeBody(task));
+  assert.equal(ok.status, 200, ok.text);
+  const judgment = ok.body.judgment;
+  assert.deepEqual(validate(judgmentSchema, judgment), []);
+  assert.deepEqual(await verify(home, judgment), { ok: true });
+  assert.deepEqual(
+    judgment.items.map((/** @type {any} */ i) => [i.id, i.verdict, i.pathCheck]),
+    [['s1', 'understood', { file: 'src/cart.mjs', line: 1, hit: false }], ['s2', 'understood', undefined], ['s3', 'understood', { file: 'src/ship.mjs', line: 2, hit: true }]],
+    'record mode signs a miss as understood',
+  );
+  const tampered = structuredClone(judgment);
+  tampered.items[0].pathCheck.hit = true;
+  assert.equal((await verify(home, tampered)).ok, false, 'the pick is inside the signature');
+});
+
+test('줄 짚기: require refuses 이해함 on a missed step; a question or a revert still goes', async (t) => {
+  const { home, taskId } = await twoHunkTask({ config: { schemaVersion: 1, judge: { pathCheck: 'require' } } });
+  const { get, post } = await server(t, home);
+  const task = (await get(taskId)).body;
+  assert.equal(task.judge.pathCheck.mode, 'require');
+  await post(taskId, 'path-check', { stepId: 's1', file: 'src/cart.mjs', line: 3 });
+  await post(taskId, 'path-check', { stepId: 's3', file: null, line: null });
+  const refused = await post(taskId, 'judge', judgeBody(task));
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error.message, /s3: 줄 짚기가 틀린 단계는 이해함을 고를 수 없음/);
+  const asked = await post(taskId, 'judge', judgeBody(task, { items: [{ id: 's1', verdict: 'understood' }, { id: 's2', verdict: 'understood' }, { id: 's3', verdict: 'question', reason: '어디서 정하나요?' }], specAfterMerge: undefined }));
+  assert.equal(asked.status, 200, asked.text);
+  assert.equal(asked.body.judgment.outcome, 'asked');
+});
+
+test('줄 짚기: off asks nothing and shows every step whole', async (t) => {
+  const { home, taskId } = await twoHunkTask({ config: { schemaVersion: 1, judge: { pathCheck: 'off' } } });
+  const { get, post } = await server(t, home);
+  const task = (await get(taskId)).body;
+  assert.equal(task.judge.pathCheck, null);
+  assert.ok(task.judge.steps.every((/** @type {any} */ s) => s.locs && s.body && !('pathCheck' in s)));
+  assert.equal((await post(taskId, 'path-check', { stepId: 's1', file: 'src/cart.mjs', line: 3 })).status, 400);
+  const ok = await post(taskId, 'judge', judgeBody(task));
+  assert.equal(ok.status, 200, ok.text);
+  assert.ok(ok.body.judgment.items.every((/** @type {any} */ i) => !('pathCheck' in i)));
+});
+
+test('줄 짚기: one hunk to choose from asks nothing', async (t) => {
+  const { home, taskId } = await judgedTask();
+  const { get } = await server(t, home);
+  assert.equal((await get(taskId)).body.judge.pathCheck, null);
 });

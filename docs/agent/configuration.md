@@ -39,6 +39,7 @@ The files are JSON, so they cannot hold comments. Unknown keys and out-of-range 
 | `probe.setupTimeoutSeconds` | `600` | Time limit of each setup command |
 | `probe.testTimeoutSeconds` | `600` | Time limit of the test command when the probes file gives none |
 | `pr.diagrams` | `true` | Whether the PR paragraph carries mermaid diagrams, folded after the summary: the code flow (modules as boxes, changed nodes and modules marked) and, when the before and after are states, the state transitions. Heirloom draws them from the checked draft; a diagram over 12 flow nodes or 15 states is replaced by its node count. Turn it off when the repository host does not render mermaid. |
+| `judge.pathCheck` | `"record"` | 줄 짚기 (picking the line): before up to two explanation steps open, the person clicks the line where the step's behavior is decided, among this handoff's changed hunks. The answer is the step's own `locs`. `"record"` asks and signs the pick with the judgment; a miss still allows 이해함. `"require"` also refuses 이해함 for a missed step (질문 있음 and 되돌림 remain). `"off"` asks nothing. A handoff with fewer than two changed hunks of code is never asked. |
 | `spec.afterMerge` | `"keep"` | The spec lifetime the judgment screen offers first when everything is accepted: `"keep"` (stays as the project's reference; the person may name an owner), `"delete"` (removed in the PR; kept in git history) or `"archive"` (moved to `docs/specs/archive/`). The person can choose another one each time. |
 
 ## Environment variables

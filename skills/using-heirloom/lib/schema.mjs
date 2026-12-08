@@ -488,6 +488,9 @@ const specAfterMerge = object(
   { optional: { owner: nonEmpty }, check: (o) => o.action === 'keep' || o.owner === undefined ? [] : ['owner는 keep일 때만 쓴다'] },
 );
 
+/** The line the person picked as where a step's behavior is decided (줄 짚기); null is 모르겠음. */
+const pathCheck = object({ file: nullable(nonEmpty), line: nullable(int({ min: 1 })), hit: bool });
+
 /**
  * The signed judgment of a schema 3 draft, kept where approvals are kept. One item per
  * explanation step and per unexplained change, each with a fingerprint of what it showed
@@ -503,7 +506,7 @@ export const judgmentSchema = object({
     tagged('kind', {
       step: object(
         { id: shortId, kind: oneOf('step'), title: nonEmpty, fingerprint: sha256, verdict: oneOf(...STEP_VERDICTS) },
-        { optional: { reason: nonEmpty, carried: bool, spec: specChoice } },
+        { optional: { reason: nonEmpty, carried: bool, spec: specChoice, pathCheck } },
       ),
       unexplained: object(
         { id: str({ pattern: /^u-[0-9a-f]{10}$/ }), kind: oneOf('unexplained'), title: nonEmpty, fingerprint: sha256, verdict: oneOf(...UNEXPLAINED_VERDICTS) },
@@ -639,6 +642,7 @@ export const projectConfigSchema = object(
       testCadence: object({}, { optional: { mode: oneOf('off', 'phase') } }),
       spec: object({}, { optional: { afterMerge: oneOf('delete', 'archive', 'keep') } }),
       pr: object({}, { optional: { diagrams: bool } }),
+      judge: object({}, { optional: { pathCheck: oneOf('off', 'record', 'require') } }),
       probe: object({}, {
         optional: {
           setup: arrayOf(argv),

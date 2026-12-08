@@ -98,7 +98,7 @@ export async function readFileDiffs({ root, mergeBase, files }) {
  * Where the deleted lines of a hunk sit in the head file: before head line `at`.
  * @param {Hunk} h
  */
-const deletionAt = (h) => (h.newCount > 0 ? h.newStart : h.newStart + 1);
+export const deletionAt = (h) => (h.newCount > 0 ? h.newStart : h.newStart + 1);
 
 /**
  * The head lines `from`..`to` of a file with the deleted lines put back where they were, each

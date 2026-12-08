@@ -19,7 +19,7 @@ import { refreshPrExpiry } from '../lib/pr-expiry.mjs';
 import { appliedTaskMerged } from '../lib/record-status.mjs';
 import { PATTERNS } from '../lib/schema.mjs';
 import { VERSION } from '../lib/version.mjs';
-import { isJudgedDraft, judgeTask, judgeView } from './judge.mjs';
+import { isJudgedDraft, judgeTask, judgeView, recordPathCheck, visibleDraft } from './judge.mjs';
 import { decideProbePermit, permitPending, probePermitView } from '../lib/probe-permit.mjs';
 
 const MAX_BODY = 1024 * 1024;
@@ -247,7 +247,8 @@ export async function createDashboardServer(options) {
       taskId,
       state: deriveState(events),
       input: input ?? null,
-      draft: draft === undefined ? null : draft,
+      // A step waiting for 줄 짚기 comes without its answer here too.
+      draft: draft === undefined ? null : visibleDraft(draft, judge),
       judge,
       check: (await readJson(paths.check)) ?? null,
       draftSha256: draft === undefined ? null : draftDigest(draft),
@@ -311,7 +312,7 @@ export async function createDashboardServer(options) {
       if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) {
         return fail(res, 415, 'E_INPUT', 'application/json 본문만 받음');
       }
-      const action = /^\/api\/tasks\/([^/]+)\/(discard|judge|probe-permit)$/.exec(pathname);
+      const action = /^\/api\/tasks\/([^/]+)\/(discard|judge|path-check|probe-permit)$/.exec(pathname);
       if (!action) return fail(res, 404, 'E_NOT_FOUND', '경로가 없음');
       const taskId = decodeURIComponent(action[1]);
       if (!(await exists(taskPaths(home, taskId).dir))) return fail(res, 404, 'E_NOT_FOUND', '작업이 없음');
@@ -321,6 +322,7 @@ export async function createDashboardServer(options) {
         const permit = await decideProbePermit({ home, taskId, request: body, keystore });
         return json(res, 200, { ok: true, permit });
       }
+      if (action[2] === 'path-check') return json(res, 200, { ok: true, ...(await recordPathCheck({ home, taskId, request: body })) });
       if (action[2] === 'judge') {
         log(`judge ${taskId} ua=${JSON.stringify(req.headers['user-agent'] ?? '')} sec-fetch-site=${req.headers['sec-fetch-site'] ?? '-'} origin=${req.headers.origin ?? '-'}`);
         const judgment = await judgeTask({ home, taskId, request: body, keystore });

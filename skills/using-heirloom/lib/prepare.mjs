@@ -151,7 +151,7 @@ export async function prepareHandoff(options) {
       if (recheck) input.recheck = recheck;
       // A new state invalidates the previous draft and its derived files (input.json is
       // immutable only within one source/material state).
-      await Promise.all([paths.draft, paths.check, paths.handoff, paths.explain].map((f) => rm(f, { force: true })));
+      await Promise.all([paths.draft, paths.check, paths.handoff, paths.explain, paths.pathChecks].map((f) => rm(f, { force: true })));
       await writeJsonAtomic(paths.input, input);
       current = await appendEvent(paths.events, {
         type: 'prepared',
