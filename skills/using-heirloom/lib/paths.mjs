@@ -55,6 +55,8 @@ export function taskPaths(home, taskId) {
     probePermits: path.join(dir, 'probe-permits'),
     // What the explanation screen shows next to the draft, computed when the draft is submitted.
     explain: path.join(dir, 'explain.json'),
+    // The lines the person picked in 줄 짚기 this round, before the judgment is signed.
+    pathChecks: path.join(dir, 'path-checks.json'),
   };
 }
 

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { canonicalJson, draftDigest, sha256Hex } from './canonical.mjs';
 import { excerpt, touchesChange, unexplainedChanges } from './diff.mjs';
 import { globToRegExp } from './glob.mjs';
+import { changePool, stepAnchors } from './path-check.mjs';
 
 /** @typedef {import('./diff.mjs').FileDiff} FileDiff */
 /** @typedef {import('./diff.mjs').CodeLine} CodeLine */
@@ -65,8 +66,10 @@ export const stepFingerprint = (step, code) => sha256Hex(canonicalJson({ step, c
  * @property {string} sourceHash
  * @property {{ id: string, changed: boolean, code: CodeLine[] }[]} flow
  * @property {{ changed: boolean }[]} lanes
- * @property {{ id: string, fingerprint: string, code: { file: string, lines: [number, number] | null, code: CodeLine[] }[] }[]} steps
+ * @property {{ id: string, fingerprint: string, code: { file: string, lines: [number, number] | null, code: CodeLine[] }[], anchors?: import('./path-check.mjs').StepAnchor[] }[]} steps
+ *   anchors: the changed lines each location covers (absent before 줄 짚기)
  * @property {(import('./diff.mjs').Unexplained & { fingerprint: string })[]} unexplained
+ * @property {import('./path-check.mjs').PoolHunk[]} [pool] the changed hunks 줄 짚기 offers (absent before it)
  */
 
 /**
@@ -90,7 +93,7 @@ export async function buildExplanation({ root, draft, input, diffs }) {
   for (const s of draft.steps) {
     const code = [];
     for (const loc of s.locs) code.push(await codeAt(loc));
-    steps.push({ id: s.id, fingerprint: stepFingerprint(s, code), code });
+    steps.push({ id: s.id, fingerprint: stepFingerprint(s, code), code, anchors: stepAnchors(diffs, s.locs) });
   }
   const changed = input.source.files.map((/** @type {any} */ f) => f.path);
   const lanes = draft.lanes.modules.map((/** @type {any} */ m) => ({ changed: m.files.some((/** @type {string} */ g) => matchesSome(g, changed)) }));
@@ -98,5 +101,5 @@ export async function buildExplanation({ root, draft, input, diffs }) {
     ...u,
     fingerprint: sha256Hex(canonicalJson({ file: u.file, code: u.code })),
   }));
-  return { schemaVersion: 1, draftSha256: draftDigest(draft), sourceHash: input.source.hash, flow, lanes, steps, unexplained };
+  return { schemaVersion: 1, draftSha256: draftDigest(draft), sourceHash: input.source.hash, flow, lanes, steps, unexplained, pool: changePool(diffs) };
 }

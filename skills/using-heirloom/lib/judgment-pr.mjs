@@ -1,15 +1,19 @@
-// What a signed judgment puts on the pull request: the "사람이 이해한 변경"
+// What a signed judgment puts on the pull request: the "이해 점검 결과"
 // paragraph of the PR body and the `heirloom/understood` commit status.
 //
 // The paragraph is built from the judgment record only; neither the person nor the agent
 // writes it. It sits between markers, so updating it never touches the rest of the body.
 
 import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
 import { loadApprovalBaseline } from './baseline.mjs';
+import { loadProjectConfig } from './config.mjs';
 import { HeirloomError } from './errors.mjs';
 import { readEvents } from './events.mjs';
+import { readJson } from './fsx.mjs';
 import { tryGit } from './git.mjs';
+import { flowDiagram, statesDiagram } from './mermaid.mjs';
 import { taskPaths } from './paths.mjs';
 import { isMarkdownCodePath } from './schema.mjs';
 import { ARCHIVE_DIR, specDecisions } from './spec-handling.mjs';
@@ -61,6 +65,14 @@ const SPEC_CHOICE_TEXT = {
   snapshot: '구현하지 않음. spec은 작성 시점의 스냅샷이라 고치지 않음',
 };
 
+/**
+ * What a step's verdict rests on: kept from an earlier round, or for a step asked in 줄 짚기
+ * whether the person picked its line right before reading it.
+ * @param {any} item
+ */
+const verdictNote = (item) =>
+  item.carried ? ' (이전 판정 유지)' : item.pathCheck ? (item.pathCheck.hit ? ' (줄 짚기 맞음)' : ' (줄 짚기 틀림, 정답 확인 후)') : '';
+
 /** @param {any} part */
 const partName = (part) => `\`${part.ref}${part.lines ? `:${part.lines[0]}-${part.lines[1]}` : ''}\``;
 
@@ -89,22 +101,35 @@ function specLines(decisions, afterMerge) {
 }
 
 /**
- * The paragraph for the PR body.
- * @param {{ judgment: any, draft: any, sha: string | null, rechecking?: { head: string | null } | null, specDecisions?: any[] }} options
+ * A diagram folded under a title, so it does not take over the PR body.
+ * @param {string} title
+ * @param {import('./mermaid.mjs').Diagram | null} diagram
+ */
+const folded = (title, diagram) =>
+  diagram ? [`<details><summary>${title}</summary>`, '', ...('source' in diagram ? ['```mermaid', diagram.source, '```'] : [`도식 생략(노드 ${diagram.omitted}개)`]), '', '</details>', ''] : [];
+
+/**
+ * The paragraph for the PR body. `explanation` is the one saved with the judgment; with it, and
+ * unless `diagrams` is off, the code flow follows the summary as a diagram.
+ * @param {{ judgment: any, draft: any, sha: string | null, rechecking?: { head: string | null } | null, specDecisions?: any[], explanation?: any, diagrams?: boolean }} options
  * @returns {string}
  */
-export function renderSection({ judgment, draft, sha, rechecking = null, specDecisions = [] }) {
+export function renderSection({ judgment, draft, sha, rechecking = null, specDecisions = [], explanation = null, diagrams = true }) {
   if (judgment.outcome !== 'accepted') throw new HeirloomError('E_CONFLICT', '되돌린 판정으로는 PR 본문을 만들 수 없음');
   const short = (/** @type {string | null} */ s) => (s ? s.slice(0, 7) : '알 수 없음');
-  const lines = [SECTION_START, '### 사람이 이해한 변경', ''];
+  const lines = [SECTION_START, '### 이해 점검 결과', ''];
   if (rechecking) lines.push(`> ${short(sha)} 기준 판정. 현재 head(${short(rechecking.head)})와 다름, 재확인 중.`, '');
   if (draft?.summary) lines.push(`${oneLine(draft.summary)}`, '');
+  if (diagrams && draft) {
+    if (explanation && draft.flow) lines.push(...folded('코드 흐름', flowDiagram({ flow: draft.flow, lanes: draft.lanes, changed: explanation })));
+    lines.push(...folded('상태 전이', statesDiagram(draft.compare)));
+  }
   const steps = new Map((draft?.steps ?? []).map((/** @type {any} */ s) => [s.id, s]));
   for (const item of judgment.items.filter((/** @type {any} */ i) => i.kind === 'step')) {
     const s = /** @type {any} */ (steps.get(item.id));
     const where = s ? ` (${s.locs.map((/** @type {any} */ l) => `\`${l.lines ? `${l.file}:${l.lines[0]}` : l.file}\``).join(', ')})` : '';
     const evidence = s?.evidence ? ` · 실행 확인: ${oneLine(s.evidence.text)}` : '';
-    lines.push(`- ${oneLine(item.title)}${where}${evidence} → 이해함${item.carried ? ' (이전 판정 유지)' : ''}`);
+    lines.push(`- ${oneLine(item.title)}${where}${evidence} → 이해함${verdictNote(item)}`);
   }
   const checked = judgment.items.filter((/** @type {any} */ i) => i.kind === 'unexplained');
   if (checked.length) lines.push(`- 설명 단계 밖의 변경 ${checked.length}곳은 사람이 코드를 직접 확인함 (${[...new Set(checked.map((/** @type {any} */ i) => `\`${i.title}\``))].join(', ')})`);
@@ -155,7 +180,9 @@ export async function writePrBody({ home, taskId, bodyFile, rechecking = false }
   const sha = typeof recorded?.statusSha === 'string' ? recorded.statusSha : (await statusCommit({ input, judgedFiles: input.source.files })).sha;
   const head = rechecking ? await tryGit(['rev-parse', 'HEAD'], { cwd: input.repo.root }) : null;
   const decisions = await specDecisions({ home, taskId, events });
-  const section = renderSection({ judgment: approval, draft, sha, rechecking: rechecking ? { head } : null, specDecisions: decisions });
+  const { diagrams } = (await loadProjectConfig(input.repo.root)).pr;
+  const explanation = diagrams ? await readJson(path.join(paths.approvals, `${approvalId}.explain.json`)) : null;
+  const section = renderSection({ judgment: approval, draft, sha, rechecking: rechecking ? { head } : null, specDecisions: decisions, explanation, diagrams });
   let body = '';
   try {
     body = await readFile(bodyFile, 'utf8');
