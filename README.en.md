@@ -2,9 +2,7 @@
 
 [한국어](README.md)
 
-* A plugin that checks, before you merge a change an AI agent made, that you understand the code path it changed.
-
-* The agent shows the before and after and the code flow as diagrams and step-by-step explanations, and you judge each step.
+A plugin that checks, before you merge a change an AI agent made, that you understand the code path it changed. The agent shows the before and after and the code flow as diagrams and step-by-step explanations, and you judge each step.
 
 ## An example
 
@@ -33,14 +31,14 @@ Logic whose rules or flow change.
 
 ### Where it fits in your workflow
 
-Heirloom was built to take the handoff after an SDLC tool such as [Superpowers](https://github.com/obra/superpowers) has finished implementation and review. It also works if you only work in the chat.
+Heirloom was built to take the handoff after an SDLC tool such as [Superpowers](https://github.com/obra/superpowers) has finished implementation and review. Work asked for in the chat, without a spec, is handed off by the agent before it pushes or opens a PR.
 
 ```mermaid
 flowchart LR
   subgraph SDLC["SDLC tool (e.g. Superpowers)"]
     A[spec] --> B[plan] --> C[implementation] --> R[final review]
   end
-  F[work asked for in the chat] -.->|handoff on request| H
+  F[work asked for in the chat] -->|handoff before push/PR| H
   R -->|handoff| H[dashboard<br/>before/after and code-path explanation]
   H --> J{judge each step<br/>human}
   J -->|question| Q[agent revises the explanation]
@@ -88,8 +86,7 @@ Checking the install, changing settings and troubleshooting are written for agen
 
 - Task state, explanations and judgments stay in `~/.heirloom/` on your computer only. Nothing is sent anywhere.
 - Only the decision records you chose to "keep in the repository" are committed to the repository, in `.heirloom/decisions/`.
-- The dashboard server starts on `127.0.0.1:17380` only when there is a handoff.
-  - Change the port with `dashboard.port` in `~/.heirloom/config.json` ([more](docs/agent/configuration.md)).
+- The dashboard server starts on `127.0.0.1:17380` only when there is a handoff; change the port with `dashboard.port` in `~/.heirloom/config.json` ([settings](docs/agent/configuration.md)).
 
 ## License
 [Apache License 2.0](LICENSE)
