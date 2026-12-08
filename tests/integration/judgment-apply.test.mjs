@@ -10,7 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { tempDir } from '../helpers/git-fixture.mjs';
-import { CART_HEAD, SPEC, judge, judgedTask } from '../helpers/judge-fixture.mjs';
+import { CART_HEAD, SPEC, judge, judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
+import { recordPathCheck } from '../../skills/using-heirloom/dashboard/judge.mjs';
 import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { SECTION_END, SECTION_START, mergeSection } from '../../skills/using-heirloom/lib/judgment-pr.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -22,10 +23,13 @@ const script = (/** @type {string} */ name) => path.join(ROOT, 'skills', 'apply-
 
 /**
  * A judged task on a GitHub or GitLab remote, with the fake gh or glab on PATH.
- * @param {{ provider?: 'github' | 'gitlab', commit?: boolean, verdicts?: any, config?: object, editDraft?: (draft: any) => void }} [options]
+ * `twoHunks`: the fixture with a second changed file, so 줄 짚기 asks s1 and s3; `picks` are
+ * the lines picked for them (the rest are picked right).
+ * @param {{ provider?: 'github' | 'gitlab', commit?: boolean, verdicts?: any, config?: object, editDraft?: (draft: any) => void, twoHunks?: boolean, picks?: Record<string, { file: string | null, line: number | null }> }} [options]
  */
-async function setup({ provider = 'github', commit = true, verdicts, config, editDraft } = {}) {
-  const t = await judgedTask({ commit, config, editDraft });
+async function setup({ provider = 'github', commit = true, verdicts, config, editDraft, twoHunks = false, picks = {} } = {}) {
+  const t = await (twoHunks ? twoHunkTask : judgedTask)({ commit, config, editDraft });
+  for (const [stepId, pick] of Object.entries(picks)) await recordPathCheck({ home: t.home, taskId: t.taskId, request: { stepId, ...pick } });
   const judgment = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts });
   t.repo.git('remote', 'set-url', 'origin', provider === 'github' ? 'https://github.com/acme/widgets.git' : 'https://gitlab.com/acme/tools/widgets.git');
   const dir = await tempDir('fakes');
@@ -126,6 +130,14 @@ test('a states comparison adds the folded state diagram after the code flow', as
   });
   const text = await prBody(t);
   assert.match(text, /<\/details>\n\n<details><summary>상태 전이<\/summary>\n\n```mermaid\nstateDiagram-v2\n[^]*\n {2}s0 --> s2 : \+ 추가\n[^]*```\n\n<\/details>\n/);
+});
+
+test('a step asked in 줄 짚기 says in the paragraph whether its line was picked right', async () => {
+  const t = await setup({ twoHunks: true, picks: { s3: { file: null, line: null } } });
+  const text = await prBody(t);
+  assert.match(text, /- 할인 경계가 10개에서 100개로 바뀜 \(`src\/cart\.mjs:3`\) · 실행 확인: [^\n]* → 이해함 \(줄 짚기 맞음\)\n/);
+  assert.match(text, /- 합계 계산은 그대로 \(`src\/cart\.mjs:1`\) → 이해함\n/, 'a step not asked says nothing of it');
+  assert.match(text, /- 무료 배송 기준이 3만 원으로 내려감 \(`src\/ship\.mjs:2`\) → 이해함 \(줄 짚기 틀림, 정답 확인 후\)\n/);
 });
 
 test('pr.diagrams false leaves the diagrams out of the paragraph', async () => {

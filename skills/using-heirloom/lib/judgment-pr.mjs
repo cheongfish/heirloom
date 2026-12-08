@@ -65,6 +65,14 @@ const SPEC_CHOICE_TEXT = {
   snapshot: '구현하지 않음. spec은 작성 시점의 스냅샷이라 고치지 않음',
 };
 
+/**
+ * What a step's verdict rests on: kept from an earlier round, or for a step asked in 줄 짚기
+ * whether the person picked its line right before reading it.
+ * @param {any} item
+ */
+const verdictNote = (item) =>
+  item.carried ? ' (이전 판정 유지)' : item.pathCheck ? (item.pathCheck.hit ? ' (줄 짚기 맞음)' : ' (줄 짚기 틀림, 정답 확인 후)') : '';
+
 /** @param {any} part */
 const partName = (part) => `\`${part.ref}${part.lines ? `:${part.lines[0]}-${part.lines[1]}` : ''}\``;
 
@@ -121,7 +129,7 @@ export function renderSection({ judgment, draft, sha, rechecking = null, specDec
     const s = /** @type {any} */ (steps.get(item.id));
     const where = s ? ` (${s.locs.map((/** @type {any} */ l) => `\`${l.lines ? `${l.file}:${l.lines[0]}` : l.file}\``).join(', ')})` : '';
     const evidence = s?.evidence ? ` · 실행 확인: ${oneLine(s.evidence.text)}` : '';
-    lines.push(`- ${oneLine(item.title)}${where}${evidence} → 이해함${item.carried ? ' (이전 판정 유지)' : ''}`);
+    lines.push(`- ${oneLine(item.title)}${where}${evidence} → 이해함${verdictNote(item)}`);
   }
   const checked = judgment.items.filter((/** @type {any} */ i) => i.kind === 'unexplained');
   if (checked.length) lines.push(`- 설명 단계 밖의 변경 ${checked.length}곳은 사람이 코드를 직접 확인함 (${[...new Set(checked.map((/** @type {any} */ i) => `\`${i.title}\``))].join(', ')})`);

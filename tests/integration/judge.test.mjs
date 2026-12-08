@@ -10,7 +10,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CART_HEAD, SHIP_STEP, SPEC, STEPS, handIn, judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
+import { CART_HEAD, SHIP_STEP, SPEC, STEPS, handIn, judge, judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
+import { recordPathCheck } from '../../skills/using-heirloom/dashboard/judge.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
 import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { approvalFiles, taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -332,4 +333,14 @@ test('줄 짚기: one hunk to choose from asks nothing', async (t) => {
   const { home, taskId } = await judgedTask();
   const { get } = await server(t, home);
   assert.equal((await get(taskId)).body.judge.pathCheck, null);
+});
+
+test('줄 짚기: prepare names the steps whose line was missed, so the agent can make their location clearer', async () => {
+  const { repo, home, taskId, sourceHash } = await twoHunkTask();
+  await recordPathCheck({ home, taskId, request: { stepId: 's3', file: 'src/ship.mjs', line: 1 } });
+  const returned = await judge({ home, taskId, sourceHash, verdicts: { s1: { verdict: 'question', reason: '100개는 어디서 정하나요?' } } });
+  assert.equal(returned.outcome, 'asked');
+  const next = /** @type {any} */ (await prepareHandoff({ cwd: repo.dir, home, specs: [SPEC] }));
+  assert.deepEqual(next.previousJudgment.pathMiss, ['s3'], 'the right pick of s1 is not named');
+  assert.deepEqual(next.previousJudgment.returned.map((/** @type {any} */ i) => i.id), ['s1'], 'a miss understood is not sent back');
 });
