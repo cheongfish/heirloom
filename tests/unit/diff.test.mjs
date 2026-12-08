@@ -110,3 +110,15 @@ test('unexplainedChanges: Markdown is left out, a deleted file is covered by nam
   assert.deepEqual(unexplainedChanges(map, [{ file: 'src/old.mjs' }, { file: 'img.png', lines: [1, 1] }]), []);
   assert.deepEqual(excerpt(del, [], undefined).map((l) => l.text), ['a', 'b']);
 });
+
+test('unexplainedChanges: blank lines between or beside step ranges are not unexplained', () => {
+  const text = ['', 'export const a = 1;', '', '', 'export const b = 2;', '  ', ''];
+  /** @type {any} */
+  const added = { path: 'src/new.mjs', status: 'A', head: text, hunks: [{ newStart: 1, newCount: text.length, lines: text.map((t, i) => ({ kind: 'add', text: t, n: i + 1 })) }] };
+  const map = new Map([[added.path, added]]);
+  assert.deepEqual(unexplainedChanges(map, [{ file: 'src/new.mjs', lines: [2, 2] }, { file: 'src/new.mjs', lines: [5, 5] }]), []);
+  // A run with any non-blank line stays, so an indentation-only change is still listed.
+  /** @type {any} */
+  const indent = { path: 'src/x.py', status: 'M', head: ['if a:', 'x = 1', ''], ...parseUnifiedDiff('@@ -2 +2 @@\n-    x = 1\n+x = 1\n@@ -2,0 +3 @@\n+\n') };
+  assert.deepEqual(unexplainedChanges(new Map([[indent.path, indent]]), []).map((u) => u.lines), [[2, 2]]);
+});

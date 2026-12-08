@@ -33,7 +33,8 @@ The environment variable `HEIRLOOM_HOME` changes this location. Directories are 
 | `tasks/<taskId>/draft.json` | The agent's draft (schema 3: summary, before and after, code and responsibility flow, explanation steps, decision proposals, discussions) |
 | `tasks/<taskId>/check.json` | Draft check result |
 | `tasks/<taskId>/handoff.md` | Readable handoff file |
-| `tasks/<taskId>/explain.json` | What Heirloom computed for the current draft: the code at every location with the diff marked, which flow nodes and modules changed, the unexplained changes and a fingerprint per step |
+| `tasks/<taskId>/explain.json` | What Heirloom computed for the current draft: the code at every location with the diff marked, which flow nodes and modules changed, the unexplained changes, a fingerprint per step, and for 줄 짚기 the changed hunks at head and the changed lines each step location covers |
+| `tasks/<taskId>/path-checks.json` | The lines you picked in 줄 짚기 this round, per step: `{ file, line, hit }`, `line: null` for 모르겠음. Written once per step; a new draft starts a new round. The judgment signs them. |
 | `tasks/<taskId>/approvals/ap-<id>.json` | Signed judgments, with the input, draft, explanation and probe run each was made on (`.input.json`, `.draft.json`, `.explain.json`, `.probes.json`). Approvals from before 0.4 and prediction judgments from before 0.6 may also be here; they are no longer applied. |
 | `tasks/<taskId>/events.jsonl` | Task event log |
 | `tasks/<taskId>/probes/` | The last probe run: the probes file it ran (`spec.json`), outputs and hashes on base and head (`result.json`, with the allowance it ran under in `permit`), the test command's output (`tests-base.log`, `tests-head.log`) |

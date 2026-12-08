@@ -151,7 +151,7 @@ export async function prepareHandoff(options) {
       if (recheck) input.recheck = recheck;
       // A new state invalidates the previous draft and its derived files (input.json is
       // immutable only within one source/material state).
-      await Promise.all([paths.draft, paths.check, paths.handoff, paths.explain].map((f) => rm(f, { force: true })));
+      await Promise.all([paths.draft, paths.check, paths.handoff, paths.explain, paths.pathChecks].map((f) => rm(f, { force: true })));
       await writeJsonAtomic(paths.input, input);
       current = await appendEvent(paths.events, {
         type: 'prepared',
@@ -207,7 +207,9 @@ function openPr(events) {
 /**
  * What the person sent back in the task's last judgment, when that judgment returned the work:
  * reverted steps (the code changes), questions about steps and unexplained changes they asked
- * about (the explanation changes). The agent addresses them in this round. Null otherwise.
+ * about (the explanation changes). The agent addresses them in this round. `pathMiss`: steps
+ * judged in that round whose line the person missed in 줄 짚기; the agent may make their
+ * location clearer. Null otherwise.
  * @param {ReturnType<typeof taskPaths>} paths
  * @param {import('./events.mjs').TaskEvent[]} events
  */
@@ -221,6 +223,7 @@ async function previousJudgment(paths, events) {
   return {
     approvalId: last.approvalId,
     outcome: record.outcome,
+    pathMiss: (record.items ?? []).filter((/** @type {any} */ i) => i.kind === 'step' && !i.carried && i.pathCheck?.hit === false).map((/** @type {any} */ i) => i.id),
     returned: items.map((/** @type {any} */ i) => ({
       id: i.id,
       kind: i.kind,

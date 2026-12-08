@@ -60,6 +60,16 @@ test('loadProjectConfig: defaults without a file, merges and validates a file', 
   await assert.rejects(loadProjectConfig(root), (err) => /** @type {any} */ (err).code === 'E_INPUT');
 });
 
+test('loadProjectConfig: 줄 짚기 records by default and takes only off, record or require', async () => {
+  const root = await tempDir('cfg');
+  assert.deepEqual((await loadProjectConfig(root)).judge, { pathCheck: 'record' });
+  await mkdir(path.join(root, '.heirloom'));
+  await writeFile(path.join(root, '.heirloom', 'config.json'), JSON.stringify({ schemaVersion: 1, judge: { pathCheck: 'require' } }));
+  assert.deepEqual((await loadProjectConfig(root)).judge, { pathCheck: 'require' });
+  await writeFile(path.join(root, '.heirloom', 'config.json'), JSON.stringify({ schemaVersion: 1, judge: { pathCheck: 'always' } }));
+  await assert.rejects(loadProjectConfig(root), (err) => /** @type {any} */ (err).code === 'E_INPUT');
+});
+
 test('loadUserConfig: dashboard defaults; a curation setting from before 0.4 is accepted and ignored', async () => {
   const home = await tempDir('home');
   assert.deepEqual(await loadUserConfig(home), {

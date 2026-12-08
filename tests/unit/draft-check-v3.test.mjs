@@ -8,7 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { tempDir } from '../helpers/git-fixture.mjs';
-import { checkDraft } from '../../skills/using-heirloom/lib/draft-check.mjs';
+import { STEP_CONTEXT_MAX, checkDraft } from '../../skills/using-heirloom/lib/draft-check.mjs';
 import { sha256Of } from '../../skills/using-heirloom/lib/conversation.mjs';
 import { parseUnifiedDiff } from '../../skills/using-heirloom/lib/diff.mjs';
 
@@ -287,6 +287,28 @@ test('v3: changed lines no step points at are reported as unexplained; too many 
   assert.deepEqual((await run(root, many)).warnings, ['$.steps: 설명 단계가 8개. 이 변경은 한 번에 이해하기에 클 수 있음(기본 7개 이하)']);
   const recheck = { kind: 'explanation', basedOn: 'ap-0123456789ab', mergeBaseChanged: false, changes: [], unlinked: ['src/order.mjs', 'src/cart.mjs'] };
   assert.deepEqual((await run(root, draft(), { input: input({ recheck }) })).warnings, ['재확인: 어느 설명 단계도 가리키지 않는 바뀐 파일 (src/order.mjs)']);
+});
+
+test('v3: a step range holds at most STEP_CONTEXT_MAX unchanged lines; a new file and flow nodes are exempt', async () => {
+  const root = await fixture();
+  const fresh = Array.from({ length: 60 }, (_, i) => `export const n${i + 1} = ${i + 1};`);
+  const wide = Array.from({ length: 42 }, (_, i) => `const w${i + 1} = ${i + 1};`);
+  await writeFile(path.join(root, 'src/fresh.mjs'), `${fresh.join('\n')}\n`);
+  await writeFile(path.join(root, 'src/wide.mjs'), `${wide.join('\n')}\n`);
+  const map = diffs();
+  map.set('src/fresh.mjs', { path: 'src/fresh.mjs', status: 'A', head: fresh, ...parseUnifiedDiff(`@@ -0,0 +1,60 @@\n${fresh.map((l) => `+${l}`).join('\n')}\n`) });
+  map.set('src/wide.mjs', { path: 'src/wide.mjs', status: 'M', head: wide, ...parseUnifiedDiff('@@ -42 +42 @@\n-const w42 = 0;\n+const w42 = 42;\n') });
+  const files = [...input().source.files, { path: 'src/fresh.mjs', status: 'A', sha256: H }, { path: 'src/wide.mjs', status: 'M', sha256: H }];
+  const d = draft();
+  d.steps[1].locs.push({ file: 'src/fresh.mjs', lines: [1, 60] });
+  d.steps[0].locs.push({ file: 'src/wide.mjs', lines: [1, 42] });
+  d.flow.push({ id: 'wide', label: '넓은 노드', file: 'src/wide.mjs', lines: [1, 42], explain: '흐름 노드는 넓어도 된다' });
+  const check = (/** @type {any} */ draftValue) =>
+    checkDraft({ root, input: input({ source: { hash: SOURCE_HASH, files } }), draft: draftValue, repoFiles: ['docs/specs/cart.md', 'src/cart.mjs', 'src/order.mjs', 'src/log.mjs', 'src/fresh.mjs', 'src/wide.mjs'], diffs: map, conversation: null, probes: probes() });
+  assert.equal(STEP_CONTEXT_MAX, 40);
+  assert.deepEqual((await check(d)).errors, ['$.steps[0].locs[1].lines: src/wide.mjs 1-42행에 바뀌지 않은 줄이 41행으로 40행을 넘음. 단계가 설명하는 바뀐 줄 둘레로 범위를 좁혀야 함']);
+  d.steps[0].locs[1].lines = [2, 42];
+  assert.deepEqual((await check(d)).errors, [], '40 unchanged lines pass');
 });
 
 test('a draft of another schema version is refused (prediction drafts are no longer written)', async () => {

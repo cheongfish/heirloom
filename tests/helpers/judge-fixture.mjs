@@ -8,7 +8,7 @@ import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 import { runProbes } from '../../skills/using-heirloom/lib/probe.mjs';
 import { submitDraft } from '../../skills/using-heirloom/lib/submit.mjs';
-import { judgeTask, judgeView } from '../../skills/using-heirloom/dashboard/judge.mjs';
+import { judgeTask, judgeView, recordPathCheck } from '../../skills/using-heirloom/dashboard/judge.mjs';
 import { draftDigest } from '../../skills/using-heirloom/lib/canonical.mjs';
 import { readJson } from '../../skills/using-heirloom/lib/fsx.mjs';
 
@@ -30,18 +30,20 @@ test('bulk discount for 12', () => {
 export const OBSERVED = { base: '108', head: '120' };
 
 /**
- * @param {{ commit?: boolean, config?: object, baseFiles?: Record<string, string>, editDraft?: (draft: any) => void, remote?: string }} [options]
+ * @param {{ commit?: boolean, config?: object, baseFiles?: Record<string, string>, headFiles?: Record<string, string>, editDraft?: (draft: any) => void, remote?: string }} [options]
  *   commit: false leaves the judged change uncommitted; config is written as the project's
- *   .heirloom/config.json; baseFiles are added to the target branch; editDraft changes the
- *   draft before it is submitted; remote replaces the origin URL before the handoff
+ *   .heirloom/config.json; baseFiles are added to the target branch; headFiles are written on
+ *   the work branch with the change; editDraft changes the draft before it is submitted; remote
+ *   replaces the origin URL before the handoff
  */
-export async function judgedTask({ commit = true, config, baseFiles = {}, editDraft = () => {}, remote } = {}) {
+export async function judgedTask({ commit = true, config, baseFiles = {}, headFiles = {}, editDraft = () => {}, remote } = {}) {
   const upstream = await makeRepo({ 'package.json': '{ "type": "module" }\n', 'src/cart.mjs': CART_BASE, 'test/cart.test.mjs': CART_TEST, ...baseFiles });
   const repo = await cloneRepo(upstream);
   repo.git('checkout', '-q', '-b', 'feat');
   if (remote) repo.git('remote', 'set-url', 'origin', remote);
   await repo.write(SPEC, '# cart\n\n할인 경계를 100개로 바꾼다.\n');
   await repo.write('src/cart.mjs', CART_HEAD);
+  for (const [file, text] of Object.entries(headFiles)) await repo.write(file, text);
   if (config) await repo.write('.heirloom/config.json', `${JSON.stringify(config)}\n`);
   if (commit) repo.commitAll('threshold');
   const home = await tempDir('home');
@@ -50,6 +52,36 @@ export async function judgedTask({ commit = true, config, baseFiles = {}, editDr
   const { probeSetHash } = await handIn({ home, taskId, sourceHash: prepared.source.hash, editDraft });
   return { upstream, repo, home, taskId, sourceHash: prepared.source.hash, probeSetHash };
 }
+
+const SHIP_BASE = 'export function fee(total) {\n  return total >= 50000 ? 0 : 3000;\n}\n';
+const SHIP_HEAD = 'export function fee(total) {\n  return total >= 30000 ? 0 : 3000;\n}\n';
+/** A step on a second changed file, so the change has two hunks to pick the line from. */
+export const SHIP_STEP = {
+  id: 's3',
+  unit: '배송비',
+  title: '무료 배송 기준이 3만 원으로 내려감',
+  before: '5만 원 이상 무료',
+  after: '3만 원 이상 무료',
+  body: ['fee()의 무료 기준이 5만 원에서 3만 원으로 바뀌었습니다.'],
+  locs: [{ file: 'src/ship.mjs', lines: [2, 2], symbol: 'total' }],
+};
+
+/**
+ * The fixture with a second changed file and a step on it: two hunks, and two steps (s1 with
+ * probe evidence, s3 without) a judgment asks 줄 짚기 for.
+ * @param {Parameters<typeof judgedTask>[0]} [options]
+ */
+export const twoHunkTask = (options = {}) =>
+  judgedTask({
+    ...options,
+    baseFiles: { 'src/ship.mjs': SHIP_BASE, ...options.baseFiles },
+    headFiles: { 'src/ship.mjs': SHIP_HEAD, ...options.headFiles },
+    editDraft: (d) => {
+      d.steps.push(structuredClone(SHIP_STEP));
+      d.lanes.modules.push({ name: '배송', role: '배송비 계산', files: ['src/ship.mjs'], delta: [{ before: '5만 원 이상 무료', after: '3만 원 이상 무료' }] });
+      options.editDraft?.(d);
+    },
+  });
 
 /** Probes file of the fixture. */
 export const PROBE_SPEC = {
@@ -118,7 +150,21 @@ export async function handIn({ home, taskId, sourceHash, editDraft = () => {}, p
 }
 
 /**
- * Judge the fixture's explanation as the dashboard would: every step understood and every
+ * 줄 짚기 as a person who knows the code: for every step still asked, pick its first changed line.
+ * @param {{ home: string, taskId: string }} options
+ */
+export async function pickRightLines({ home, taskId }) {
+  const view = /** @type {any} */ (await judgeView({ home, taskId }));
+  const explanation = /** @type {any} */ (await readJson(taskPaths(home, taskId).explain));
+  for (const id of view.pathCheck?.targets ?? []) {
+    if (view.steps.find((/** @type {any} */ s) => s.id === id).pathCheck) continue;
+    const [anchor] = explanation.steps.find((/** @type {any} */ s) => s.id === id).anchors;
+    await recordPathCheck({ home, taskId, request: { stepId: id, file: anchor.file, line: anchor.changed[0] } });
+  }
+}
+
+/**
+ * Judge the fixture's explanation as the dashboard would: 줄 짚기 answered right, every step understood and every
  * unexplained change checked unless `verdicts` says otherwise. Steps whose verdict carries over
  * from an earlier round are not sent. `decisions` answers the draft's proposals (default: keep
  * all), `lifetime` is the spec lifetime sent with the judgment.
@@ -126,6 +172,7 @@ export async function handIn({ home, taskId, sourceHash, editDraft = () => {}, p
  */
 export async function judge({ home, taskId, sourceHash, verdicts = {}, decisions = {}, retires = {}, discussions = {}, lifetime }) {
   const draft = /** @type {any} */ (await readJson(taskPaths(home, taskId).draft));
+  await pickRightLines({ home, taskId });
   const view = /** @type {any} */ (await judgeView({ home, taskId }));
   const draftSha256 = draftDigest(draft);
   const items = [

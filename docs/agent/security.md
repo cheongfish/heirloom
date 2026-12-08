@@ -7,12 +7,13 @@ The development agent has shell and file write access. Heirloom therefore does n
 - The dashboard signs each judgment with a per-user ed25519 key.
 - The signature covers:
   - the judged source state, head commit, material hashes, draft digest and probe run hash (when the draft cites probes),
-  - per explanation step and per unexplained change: a fingerprint of what was shown (the step's words and the code at its locations), the verdict, the note and spec choices,
+  - per explanation step and per unexplained change: a fingerprint of what was shown (the step's words and the code at its locations), the verdict, the note and spec choices, and for a step asked in 줄 짚기 the line picked and whether it was right,
   - the decision records kept or removed, the spec lifetime and the confirmed discussions,
   - the judgment time and the approver (key fingerprint and git user).
 - The signature is verified before records are written, the PR paragraph is built or the commit status is posted. In these cases the handoff is treated as not judged, and nothing is written:
   - the signature is missing or wrong,
   - the draft changed after the judgment.
+- In 줄 짚기 the server holds back the step's locations, code, body and evidence until the line is picked, decides whether the pick is right itself, and records it once. The page never has the answer before the pick. This keeps the check honest for the person, not against someone who can read `~/.heirloom`.
 - The code excerpts the person reads are cut by Heirloom from the files and the diff when the draft is submitted, never copied from the draft, and the judgment is refused if the source changed since.
 - The private key is kept in the first available of:
   1. the macOS keychain,

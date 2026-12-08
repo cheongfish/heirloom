@@ -9,7 +9,7 @@ import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { judgedTask } from '../helpers/judge-fixture.mjs';
+import { judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
 import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -32,11 +32,12 @@ const DECISION = {
  * Start the dashboard on a task and open its page at the size of a laptop screen.
  * @param {import('node:test').TestContext} t
  * @param {Parameters<typeof judgedTask>[0]} [options]
+ * @param {typeof judgedTask} [make] the fixture
  */
-async function openTask(t, options) {
+async function openTask(t, options, make = judgedTask) {
   const pw = await import(pathToFileURL(path.join(/** @type {string} */ (PLAYWRIGHT_CORE), 'index.mjs')).href);
   const { chromium } = pw.default ?? pw;
-  const task = await judgedTask(options);
+  const task = await make(options);
   const server = await createDashboardServer({ home: task.home, port: 0, version: '0.0.0-test', codeHash: 'test', keystore: 'file' });
   t.after(() => server.close());
   const browser = await chromium.launch({ executablePath: CHROMIUM, headless: true });
@@ -122,9 +123,13 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await prevButton(page).innerText(), '← 수정 전·후');
   assert.equal(await nextButton(page).innerText(), '결정 기록 →');
   const stepText = await page.locator('.hl-x-step').innerText();
-  assert.match(stepText, /src\/cart\.mjs:3/);
   assert.match(stepText, /할인 경계를 100개로 바꾼다\.”? docs\/specs\/cart\.md 3행/);
-  assert.doesNotMatch(stepText, /return qty/, 'a step shows no code');
+  // The step shows the code it explains, under the location it names.
+  const stepCode = page.locator('.hl-x-step .hl-x-code');
+  assert.equal(await stepCode.count(), 1);
+  assert.equal(await stepCode.locator('.hl-x-code-head').innerText(), 'src/cart.mjs:3');
+  assert.match(await stepCode.locator('.hl-x-code-body').innerText(), /return qty >= 100 \?/);
+  assert.equal(await page.locator('.hl-x-step .hl-x-chips .hl-x-chip--mono').count(), 0, 'the code box replaces the location chips');
   // The evidence chip opens the probe run it rests on.
   const evidence = page.locator('.hl-x-step .hl-x-evidence');
   assert.equal(await evidence.locator('summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120');
@@ -211,6 +216,57 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.deepEqual(record.decisions.map((/** @type {any} */ d) => [d.id, d.keep]), [['bulk', true]]);
   assert.deepEqual(record.specAfterMerge, { action: 'keep', specs: ['docs/specs/cart.md'], owner: '결제팀' });
   assert.ok(record.signature, 'the judgment is signed');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: a step shows its code beside the explanation, stacked on a narrow screen', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '이해 점검').click();
+  const body = page.locator('.hl-x-step .hl-x-body');
+  const code = page.locator('.hl-x-step .hl-x-code');
+  await code.waitFor();
+  let b = await body.boundingBox();
+  let c = await code.boundingBox();
+  assert.ok(c.x >= b.x + b.width, 'wide: the code sits right of the explanation');
+  assert.notEqual(await code.locator('.hl-x-code-body').evaluate((/** @type {any} */ el) => /** @type {any} */ (globalThis).getComputedStyle(el).maxHeight), 'none', 'long code scrolls inside its box');
+  await page.setViewportSize({ width: 400, height: 800 });
+  b = await body.boundingBox();
+  c = await code.boundingBox();
+  assert.ok(c.y >= b.y + b.height, 'narrow: the code sits below the explanation');
+  assert.deepEqual(errors, []);
+});
+
+/** How a changed value is marked: filled or only underlined. @param {any} mark */
+const markStyle = (mark) =>
+  mark.evaluate((/** @type {any} */ el) => {
+    const st = /** @type {any} */ (globalThis).getComputedStyle(el);
+    return { filled: st.backgroundColor !== 'rgba(0, 0, 0, 0)', dotted: st.textDecorationLine.includes('underline') && st.textDecorationStyle === 'dotted' };
+  });
+
+test('browser: values no probe ran are marked as the agent\'s claim, not filled like run values', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { editDraft: (d) => void delete d.steps[0].evidence });
+  await page.locator('.hl-x-nav').waitFor();
+  await page.getByRole('button', { name: '수정 후', exact: true }).click();
+  const behave = page.locator('.hl-x-split > .hl-x-code').first();
+  assert.match(await behave.locator('.hl-x-code-head').innerText(), /동작\s*에이전트 설명 · 실행으로 확인 안 됨/);
+  assert.doesNotMatch(await behave.locator('.hl-x-code-head').innerText(), /실행 확인(?! 안)/);
+  assert.deepEqual(await markStyle(behave.locator('.hl-x-behave mark').first()), { filled: false, dotted: true });
+  await tab(page, '이해 점검').click();
+  assert.equal(await page.locator('.hl-x-ba-after mark').innerText(), '100개');
+  assert.deepEqual(await markStyle(page.locator('.hl-x-ba-after mark')), { filled: false, dotted: true }, 'a step without evidence is a claim too');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: a behavior and a step a probe backs say 실행 확인 and keep the filled mark', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { editDraft: (d) => void (d.compare.evidence = { probe: 'p1', text: '12개 구매 결제액 108 → 120' }) });
+  await page.locator('.hl-x-nav').waitFor();
+  await page.getByRole('button', { name: '수정 후', exact: true }).click();
+  const behave = page.locator('.hl-x-split > .hl-x-code').first();
+  assert.match(await behave.locator('.hl-x-code-head').innerText(), /동작\s*실행 확인$/);
+  assert.deepEqual(await markStyle(behave.locator('.hl-x-behave mark').first()), { filled: true, dotted: false });
+  assert.equal(await page.locator('.hl-x-panel > .hl-x-evidence summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120', 'the evidence chip stays');
+  await tab(page, '이해 점검').click();
+  assert.deepEqual(await markStyle(page.locator('.hl-x-ba-after mark')), { filled: true, dotted: false });
   assert.deepEqual(errors, []);
 });
 
@@ -340,4 +396,73 @@ test('browser: without the explanation data the page says the draft must be hand
   await page.getByText('설명 자료가 없음').waitFor();
   assert.match(await page.locator('main').innerText(), /에이전트에게 초안을 다시 제출하게 하세요/);
   assert.equal(await page.locator('#judge-submit').count(), 0);
+});
+
+/** A line offered in 줄 짚기. @param {any} page @param {string} file @param {number} n */
+const pickLine = (page, file, n) => page.locator(`.hl-x-pick-ln[data-key="pick:${file}:${n}"]`);
+
+test('browser: 줄 짚기 — a step asked shows only its claim and the changed lines; a pick opens it, 모르겠음 shows the answer', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, home, taskId } = await openTask(t, {}, twoHunkTask);
+  await tab(page, '이해 점검').click();
+  const step = page.locator('.hl-x-step');
+  assert.equal(await step.locator('h3').innerText(), '1. 할인 경계가 10개에서 100개로 바뀜');
+  assert.match(await step.innerText(), /수정 전\s*10개 이상 사면 10% 할인\s*수정 후\s*100개 이상 사면 10% 할인/);
+  assert.equal(await page.getByRole('heading', { name: '이 동작이 결정되는 줄을 고르세요' }).isVisible(), true);
+  assert.equal(await step.locator('.hl-x-body, .hl-x-step-code, .hl-x-evidence, .hl-x-pills').count(), 0, 'no body, code, evidence or verdict yet');
+  assert.deepEqual(await step.locator('.hl-x-code-head').allInnerTexts(), ['src/cart.mjs', 'src/ship.mjs']);
+  assert.equal(await step.locator('.hl-x-pick-ln').count(), 7, 'every changed hunk with its context');
+  assert.equal(await step.locator('.hl-x-ln--add, .hl-x-ln--del').count(), 0, 'no diff marks');
+  assert.doesNotMatch(await step.innerText(), /return qty >= 10 \?/, 'no deleted line');
+  assert.match(await save(page).getAttribute('title'), /줄을 고르지 않은 단계 2개/);
+
+  // A click records the pick; the step opens with its code, body and evidence.
+  await pickLine(page, 'src/cart.mjs', 3).click();
+  await step.locator('.hl-x-pick-result').waitFor();
+  assert.match(await step.locator('.hl-x-pick-result').innerText(), /줄 짚기 맞음\s*고른 줄 src\/cart\.mjs:3/);
+  assert.match(await step.locator('.hl-x-body').innerText(), /total\(\)의 비교 기준이 10에서 100으로/);
+  assert.equal(await step.locator('.hl-x-step-code .hl-x-code-head').innerText(), 'src/cart.mjs:3');
+  assert.equal(await step.locator('.hl-x-evidence summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120');
+  assert.equal(await step.locator('.hl-x-pick-ln').count(), 0);
+  await pill(page, '이해함').click();
+
+  // 모르겠음 counts as a miss and shows where the answer was; the verdict chosen before stays.
+  await page.getByRole('button', { name: '3단계', exact: true }).click();
+  assert.equal(await step.locator('.hl-x-pills').count(), 0);
+  await page.getByRole('button', { name: '모르겠음', exact: true }).click();
+  await step.locator('.hl-x-pick-result').waitFor();
+  assert.match(await step.locator('.hl-x-pick-result').innerText(), /줄 짚기 틀림\s*모르겠음 · 정답 src\/ship\.mjs:2/);
+  assert.equal(await step.locator('.hl-x-step-code .hl-x-code-head').innerText(), 'src/ship.mjs:2');
+  assert.equal(await pill(page, '이해함').isDisabled(), false, 'record mode lets a miss be understood');
+  await pill(page, '이해함').click();
+  await page.getByRole('button', { name: /^1단계/ }).click();
+  assert.equal(await pill(page, '이해함').getAttribute('aria-pressed'), 'true', 'picking did not reset the judgment');
+  await page.getByRole('button', { name: /^2단계/ }).click();
+  await pill(page, '이해함').click();
+
+  await tab(page, '결정 기록').click();
+  await save(page).click();
+  await page.getByText('서명 완료 · 에이전트가 PR을 만들 수 있음').waitFor();
+  const { record } = await signedJudgment(home, taskId);
+  assert.deepEqual(record.items.map((/** @type {any} */ i) => [i.id, i.pathCheck]), [
+    ['s1', { file: 'src/cart.mjs', line: 3, hit: true }],
+    ['s2', undefined],
+    ['s3', { file: null, line: null, hit: false }],
+  ]);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: 줄 짚기 takes no keyboard focus; with require a missed step cannot be 이해함', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { config: { schemaVersion: 1, judge: { pathCheck: 'require' } } }, twoHunkTask);
+  await tab(page, '이해 점검').click();
+  const lines = page.locator('.hl-x-pick-ln');
+  assert.deepEqual(await lines.evaluateAll((/** @type {any[]} */ els) => els.map((el) => el.tabIndex)), [-1, -1, -1, -1, -1, -1, -1], 'no tab stop on the lines');
+  assert.equal(await page.getByRole('button', { name: '모르겠음', exact: true }).evaluate((/** @type {any} */ el) => el.tabIndex), -1);
+  await lines.nth(1).click();
+  const result = page.locator('.hl-x-pick-result');
+  await result.waitFor();
+  assert.match(await result.innerText(), /줄 짚기 틀림\s*고른 줄 src\/cart\.mjs:2 · 정답 src\/cart\.mjs:3/);
+  assert.equal(await pill(page, '이해함').isDisabled(), true);
+  assert.equal(await pill(page, '질문 있음').isDisabled(), false);
+  assert.equal(await pill(page, '되돌림').isDisabled(), false);
+  assert.deepEqual(errors, []);
 });

@@ -4,12 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { submittedTask } from '../helpers/handoff-fixture.mjs';
-import { judge } from '../helpers/judge-fixture.mjs';
+import { judge, twoHunkTask } from '../helpers/judge-fixture.mjs';
 import { tempDir } from '../helpers/git-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
 import { readEvents, deriveState, appendEvent } from '../../skills/using-heirloom/lib/events.mjs';
@@ -98,6 +98,24 @@ test('state-changing requests need the session token and JSON', async (t) => {
   assert.equal((await post(s, p, {}, { 'x-heirloom-token': 'x'.repeat(s.token.length) })).status, 403);
   assert.equal((await post(s, p, 'reason=x', { 'content-type': 'application/x-www-form-urlencoded' })).status, 415);
   assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'awaiting_approval');
+});
+
+test('줄 짚기 needs the session token and the dashboard Origin like every state-changing request', async (t) => {
+  const { home, taskId } = await twoHunkTask();
+  const s = await start(home);
+  t.after(() => s.close());
+  const p = `/api/tasks/${taskId}/path-check`;
+  const body = { stepId: 's1', file: 'src/cart.mjs', line: 3 };
+  assert.equal((await post(s, p, body, { 'x-heirloom-token': '' })).status, 403);
+  assert.equal((await post(s, p, body, { origin: 'http://evil.example' })).status, 403);
+  assert.equal((await post(s, p, body, { 'sec-fetch-site': 'cross-site' })).status, 403);
+  const denied = await post(s, p, JSON.stringify(body), { 'content-type': 'text/plain' });
+  assert.equal(denied.status, 415);
+  assert.equal(denied.headers['access-control-allow-origin'], undefined);
+  await assert.rejects(readFile(path.join(taskPaths(home, taskId).dir, 'path-checks.json')), 'nothing was recorded');
+  const ok = await post(s, p, body);
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.headers['access-control-allow-origin'], undefined);
 });
 
 test('the page carries the session token; the API never returns it', async (t) => {

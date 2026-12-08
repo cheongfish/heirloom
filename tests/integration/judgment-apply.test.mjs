@@ -10,7 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { tempDir } from '../helpers/git-fixture.mjs';
-import { CART_HEAD, SPEC, judge, judgedTask } from '../helpers/judge-fixture.mjs';
+import { CART_HEAD, SPEC, judge, judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
+import { recordPathCheck } from '../../skills/using-heirloom/dashboard/judge.mjs';
 import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { SECTION_END, SECTION_START, mergeSection } from '../../skills/using-heirloom/lib/judgment-pr.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -22,10 +23,13 @@ const script = (/** @type {string} */ name) => path.join(ROOT, 'skills', 'apply-
 
 /**
  * A judged task on a GitHub or GitLab remote, with the fake gh or glab on PATH.
- * @param {{ provider?: 'github' | 'gitlab', commit?: boolean, verdicts?: any }} [options]
+ * `twoHunks`: the fixture with a second changed file, so 줄 짚기 asks s1 and s3; `picks` are
+ * the lines picked for them (the rest are picked right).
+ * @param {{ provider?: 'github' | 'gitlab', commit?: boolean, verdicts?: any, config?: object, editDraft?: (draft: any) => void, twoHunks?: boolean, picks?: Record<string, { file: string | null, line: number | null }> }} [options]
  */
-async function setup({ provider = 'github', commit = true, verdicts } = {}) {
-  const t = await judgedTask({ commit });
+async function setup({ provider = 'github', commit = true, verdicts, config, editDraft, twoHunks = false, picks = {} } = {}) {
+  const t = await (twoHunks ? twoHunkTask : judgedTask)({ commit, config, editDraft });
+  for (const [stepId, pick] of Object.entries(picks)) await recordPathCheck({ home: t.home, taskId: t.taskId, request: { stepId, ...pick } });
   const judgment = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash, verdicts });
   t.repo.git('remote', 'set-url', 'origin', provider === 'github' ? 'https://github.com/acme/widgets.git' : 'https://gitlab.com/acme/tools/widgets.git');
   const dir = await tempDir('fakes');
@@ -71,12 +75,16 @@ test('github: apply a judgment, write the paragraph into the body, record the PR
   assert.equal(written.status, 0, written.stderr);
   const text = await readFile(body, 'utf8');
   assert.ok(text.startsWith('## 요약\n\n템플릿 내용\n\n<!-- heirloom:understood:start -->'), text);
-  assert.match(text, /### 사람이 이해한 변경/);
+  assert.match(text, /### 이해 점검 결과/);
   assert.match(text, /\n대량 할인 경계를 10개에서 100개로 올림\n/);
   assert.match(text, /- 할인 경계가 10개에서 100개로 바뀜 \(`src\/cart\.mjs:3`\) · 실행 확인: 12개 구매 결제액 108 → 120 → 이해함/);
   assert.match(text, /- 합계 계산은 그대로 \(`src\/cart\.mjs:1`\) → 이해함/);
   assert.match(text, /- 실행 증거 없음: 다른 통화에서도 같다/);
   assert.match(text, new RegExp(`<sub>Heirloom 판정 ${t.judgment.id} · 설명 단계 2개 · head ${head.slice(0, 7)}</sub>`));
+  // The code flow, folded after the summary, with the changed node and module marked.
+  assert.match(text, /\n대량 할인 경계를 10개에서 100개로 올림\n\n<details><summary>코드 흐름<\/summary>\n\n```mermaid\nflowchart LR\n/);
+  assert.match(text, /\n {4}n0\["결제액 계산<br\/>total"\]\n[^]*\n {2}class n0,m0 changed\n```\n\n<\/details>\n/);
+  assert.doesNotMatch(text, /상태 전이/, 'a numberline gets no state diagram');
   // Running it again replaces the paragraph instead of adding a second one.
   assert.equal(t.run('pr-body', ['--task', t.taskId, '--body-file', body]).status, 0);
   assert.equal((await readFile(body, 'utf8')).split(SECTION_START).length, 2);
@@ -100,6 +108,43 @@ test('github: apply a judgment, write the paragraph into the body, record the PR
   assert.equal(stale.status, 3);
   assert.match(stale.out.error.message, /판정 이후 코드가 바뀜/);
   assert.equal(deriveState(await readEvents(taskPaths(t.home, t.taskId).events)), 'stale');
+});
+
+const prBody = async (/** @type {Awaited<ReturnType<typeof setup>>} */ t) => {
+  const body = path.join(t.dir, 'body.md');
+  const written = t.run('pr-body', ['--task', t.taskId, '--body-file', body]);
+  assert.equal(written.status, 0, written.stderr);
+  return readFile(body, 'utf8');
+};
+
+test('a states comparison adds the folded state diagram after the code flow', async () => {
+  const t = await setup({
+    editDraft: (d) => {
+      d.compare = {
+        type: 'states',
+        node: 'total',
+        states: [{ id: 'cart', label: '장바구니' }, { id: 'paid', label: '할인 결제', end: true }, { id: 'full', label: '정가 결제', end: true }],
+        transitions: [{ from: 'cart', to: 'paid', change: 'same' }, { from: 'cart', to: 'full', change: 'added' }],
+      };
+    },
+  });
+  const text = await prBody(t);
+  assert.match(text, /<\/details>\n\n<details><summary>상태 전이<\/summary>\n\n```mermaid\nstateDiagram-v2\n[^]*\n {2}s0 --> s2 : \+ 추가\n[^]*```\n\n<\/details>\n/);
+});
+
+test('a step asked in 줄 짚기 says in the paragraph whether its line was picked right', async () => {
+  const t = await setup({ twoHunks: true, picks: { s3: { file: null, line: null } } });
+  const text = await prBody(t);
+  assert.match(text, /- 할인 경계가 10개에서 100개로 바뀜 \(`src\/cart\.mjs:3`\) · 실행 확인: [^\n]* → 이해함 \(줄 짚기 맞음\)\n/);
+  assert.match(text, /- 합계 계산은 그대로 \(`src\/cart\.mjs:1`\) → 이해함\n/, 'a step not asked says nothing of it');
+  assert.match(text, /- 무료 배송 기준이 3만 원으로 내려감 \(`src\/ship\.mjs:2`\) → 이해함 \(줄 짚기 틀림, 정답 확인 후\)\n/);
+});
+
+test('pr.diagrams false leaves the diagrams out of the paragraph', async () => {
+  const t = await setup({ config: { schemaVersion: 1, pr: { diagrams: false } } });
+  const text = await prBody(t);
+  assert.match(text, /### 이해 점검 결과/);
+  assert.doesNotMatch(text, /<details>|```mermaid/);
 });
 
 test('uncommitted judged code: no status commit until it is committed; then the status goes on that commit', async () => {
