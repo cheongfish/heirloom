@@ -150,8 +150,11 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-head { background: var(--seed-color-bg-layer-default); padding: var(--seed-dimension-x2) var(--seed-dimension-x6) var(--seed-dimension-x1); display: flex; flex-direction: column; gap: var(--seed-dimension-x1_5); }
 .hl-x-head-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1) var(--seed-dimension-x3); }
 .hl-x-head-state { margin-left: auto; }
-/* The task's name sits on the left of the tab row; a long name is cut and shown whole on hover. */
-.hl-x-h1 { min-width: 0; font-size: var(--seed-font-size-t7); line-height: var(--seed-line-height-t7); font-weight: var(--seed-font-weight-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The task's name sits on the left of the tab row: up to two lines, then cut; shown whole on hover. */
+.hl-x-h1 {
+  min-width: 0; padding-block: var(--seed-dimension-x1); font-size: var(--seed-font-size-t7); line-height: var(--seed-line-height-t7); font-weight: var(--seed-font-weight-bold);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere;
+}
 .hl-x-h2 { font-size: var(--seed-font-size-t7); line-height: var(--seed-line-height-t7); font-weight: var(--seed-font-weight-bold); }
 .hl-x-h3 { font-size: var(--seed-font-size-t5); line-height: var(--seed-line-height-t5); font-weight: var(--seed-font-weight-bold); }
 
@@ -161,6 +164,8 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-chip--mono { font-family: var(--hl-mono); }
 
 .hl-x-nav { background: var(--seed-color-bg-layer-default); border-bottom: 1px solid var(--seed-color-stroke-neutral-muted); padding: 0 var(--seed-dimension-x4) 0 var(--seed-dimension-x6); display: flex; align-items: center; justify-content: space-between; gap: var(--seed-dimension-x4); }
+/* A title on two lines is taller than the tabs: they stay on the row's bottom edge. */
+.hl-x-nav .seed-tabs__list { align-self: flex-end; }
 .hl-x-nav .seed-tabs__list { flex-shrink: 0; --tabs-list-padding-left: 0px; --tabs-list-padding-right: 0px; background: transparent; box-shadow: none; }
 .hl-x-tabs-sep { flex: none; align-self: center; width: 1px; height: 22px; margin: 0 var(--seed-dimension-x2_5); background: var(--seed-color-stroke-neutral-muted); }
 

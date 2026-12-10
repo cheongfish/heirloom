@@ -27,7 +27,7 @@ When the overview is shown, tasks whose PR or MR was created are checked with `g
 
 ## Task screen
 
-While a task waits for judgment, the screen fits the window and does not scroll; only the panel in the middle scrolls. At the top are ← 전체 목록, the repository and `branch → base`, and the state. Below them, the work summary (`summary`) is the title on the left of the tab row, and the tabs are on the right. Each panel's head has its title on the left and on the right **← / →** buttons that name the tab they go to (they move between tabs only; 작업 정보 is outside that order) and the save button.
+While a task waits for judgment, the screen fits the window and does not scroll; only the panel in the middle scrolls. At the top are ← 전체 목록, the repository and `branch → base`, and the state. Below them, the work summary (`summary`) is the title on the left of the tab row, on up to two lines (a longer one is cut and shown whole on hover), and the tabs are on the right. Each panel's head has its title on the left and on the right **← / →** buttons that name the tab they go to (they move between tabs only; 작업 정보 is outside that order) and the save button.
 
 The screen is used with a pointer only: buttons, tabs and checkboxes take no keyboard focus and there are no key shortcuts. Text fields still take focus for typing.
 
