@@ -903,14 +903,11 @@ const codeLines = (lines) =>
   );
 
 /**
- * A code box: where it is, the lines, and an optional footer.
+ * A code box: where it is, then the lines.
  * @param {Child} head
  * @param {{ kind: string, text: string, n?: number }[]} lines
- * @param {Child} [foot]
- * @param {boolean} [grow]
  */
-const codeBox = (head, lines, foot = null, grow = false) =>
-  h('div', { class: `hl-x-code${grow ? ' hl-x-code--grow' : ''}` }, h('div', { class: 'hl-x-code-head' }, head), codeLines(lines), foot ? h('div', { class: 'hl-x-code-foot' }, foot) : null);
+const codeBox = (head, lines) => h('div', { class: 'hl-x-code' }, h('div', { class: 'hl-x-code-head' }, head), codeLines(lines));
 
 /**
  * A probe run that backs a claim, folded under a chip "실행 확인 · <text>".
