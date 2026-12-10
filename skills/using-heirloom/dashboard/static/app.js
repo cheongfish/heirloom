@@ -1920,7 +1920,8 @@ function anchorChips(anchors) {
 }
 
 /**
- * A checkbox kept in the form.
+ * A checkbox kept in the form: a SEED checkbox whose native input lies invisible over the mark.
+ * The mark and its icon take the input's state as data attributes.
  * @param {JudgeForm} f
  * @param {string} label
  * @param {boolean} checked
@@ -1929,13 +1930,20 @@ function anchorChips(anchors) {
  * @param {string} [describedBy]
  */
 function keepBox(f, label, checked, key, onchange, describedBy) {
-  const input = h('input', { type: 'checkbox', 'data-key': key, disabled: f.busy || !mayAccept(f), 'aria-describedby': describedBy });
+  const input = h('input', { type: 'checkbox', class: 'hl-mark-input', 'data-key': key, disabled: f.busy || !mayAccept(f), 'aria-describedby': describedBy });
   input.checked = checked;
+  const icon = svgEl('svg', { class: 'seed-checkmark__icon seed-checkmark__icon--variant_square seed-checkmark__icon--size_medium-variant_square seed-checkmark__icon--variant_square-tone_brand', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svgEl('path', { d: 'M4 12.5 9.5 18 20 6.5' }));
+  const mark = h('div', { class: 'seed-checkmark__root seed-checkmark__root--variant_square seed-checkmark__root--size_medium seed-checkmark__root--variant_square-tone_brand' }, icon, input);
+  const text = h('span', { class: 'seed-checkbox__label seed-checkbox__label--size_medium seed-checkbox__label--weight_regular' }, label);
+  const root = h('label', { class: 'seed-checkbox__root seed-checkbox__root--size_medium hl-x-keep' }, mark, text);
+  for (const el of [mark, icon]) el.toggleAttribute('data-checked', checked);
+  for (const el of [root, mark, icon, text]) el.toggleAttribute('data-disabled', input.disabled);
   input.addEventListener('change', () => {
+    for (const el of [mark, icon]) el.toggleAttribute('data-checked', input.checked);
     onchange(input.checked);
     f.dirty = true;
   });
-  return h('label', { class: 'hl-x-keep' }, input, label);
+  return root;
 }
 
 /** @param {JudgeForm} f */

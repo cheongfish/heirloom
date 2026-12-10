@@ -191,6 +191,10 @@ test('browser: read every section, then understand every step and sign', { skip,
   const keep = page.getByRole('checkbox', { name: '저장소에 계속 유지' });
   assert.equal(await keep.isChecked(), true, 'a proposed decision is kept unless unchecked');
   assert.equal(await keep.isDisabled(), false);
+  await page.getByText('저장소에 계속 유지', { exact: true }).click();
+  assert.equal(await keep.isChecked(), false, 'clicking the label clears the box');
+  await keep.click();
+  assert.equal(await keep.isChecked(), true);
   const lifetime = page.getByRole('radiogroup', { name: 'spec 수명' });
   assert.equal(await lifetime.getByRole('radio', { name: '유지' }).getAttribute('aria-checked'), 'true', 'the project default is chosen first');
   assert.equal(await save(page).isDisabled(), false, 'the owner of a kept spec is optional');

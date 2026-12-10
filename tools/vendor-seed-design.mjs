@@ -23,6 +23,8 @@ export const RECIPES = [
   'action-button',
   'badge',
   'callout',
+  'checkbox',
+  'checkmark',
   'field',
   'field-label',
   'help-bubble',
