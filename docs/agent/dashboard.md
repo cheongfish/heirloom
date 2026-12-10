@@ -21,7 +21,9 @@ The dashboard is a local web page where a human reads the agent's explanation of
 | 진행 중 (in progress) | Tasks whose draft is still being prepared, and tasks sent back (되돌림) |
 | 최근 끝난 작업 (recently finished) | The last ten finished tasks |
 
-Sections after 승인 대기 are shown only when they have rows. A task row is titled with the draft's one-line work summary (`summary`), or the branch name when the draft has none; under it are the branch, the repository's folder name and the last update. The full path and the task ID are on the task screen. Clicking a task row opens its task screen; the row turns orange on hover or keyboard focus.
+Sections after 승인 대기 are shown only when they have rows. A task row is titled with the draft's one-line work summary (`summary`), or the branch name when the draft has none; under it are the branch, the repository's folder name and when it was last updated. The full path and the task ID are on the task screen. Clicking a task row opens its task screen; the row turns orange on hover or keyboard focus.
+
+Times on the list and the task screens say how long ago they were: 방금 (just now) under a minute, then the largest whole unit, such as 3분 전, 3시간 전, 6일 전, 2개월 전. Pointing at one shows the exact time. Times on an open page keep counting every minute.
 
 When the overview is shown, tasks whose PR or MR was created are checked with `gh` or `glab` in the background, so the list never waits for the network. A PR or MR closed without merge marks its task as expired (만료됨), a merged one as merged (머지됨), and open screens update. Either way the task is not checked again; others are checked again after five minutes. Without `gh` or `glab` nothing changes.
 
@@ -72,7 +74,7 @@ Confirmations are a dialog in the page, not the browser's: focus starts on the c
 
 After 서명하고 저장 succeeds, a dialog asks 서명을 마쳤습니다. 대시보드를 닫을까요? (signed; close the dashboard?). 닫기 (close) closes the tab; the server stops by itself once no tab has been open for the idle time. A browser lets a page close only a tab a script opened or one with a single history entry, such as the tab the agent opened; otherwise a second dialog asks you to close the tab yourself. Saving questions or a revert does not ask.
 
-After saving, the judgment card shows the outcome (서명 완료, 질문 보냄 or 되돌림), when it was judged, each step and unexplained change with its verdict and note, spec choices, kept and removed records and the spec lifetime. While the task waits to be applied, a note says the next step: ask the agent to apply it (apply-approval). The signing key and approver stay in the signed file.
+After saving, the judgment card shows the outcome (서명 완료, 질문 보냄 or 되돌림), when it was judged (such as 3시간 전 판정), each step and unexplained change with its verdict and note, spec choices, kept and removed records and the spec lifetime. While the task waits to be applied, a note says the next step: ask the agent to apply it (apply-approval). The signing key and approver stay in the signed file.
 
 ### Allowing probe commands
 

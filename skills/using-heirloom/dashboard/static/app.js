@@ -2,6 +2,8 @@
 // SEED class names are written out in full (never assembled from parts) so the layout test
 // can check that each one exists in the vendored CSS.
 
+import { relativeTime } from './time.js';
+
 const TOKEN = document.querySelector('meta[name="heirloom-token"]')?.getAttribute('content') ?? '';
 
 // ------------------------------------------------------------------ theme
@@ -259,8 +261,15 @@ function confirmDialog(message, confirmLabel, { danger = false, cancel = true } 
 
 /** @param {string | null | undefined} hash */
 const short = (hash) => (hash ? hash.replace(/^sha256:/, '').slice(0, 12) : '없음');
-/** @param {string | null | undefined} iso */
-const when = (iso) => (iso ? new Date(iso).toLocaleString('ko-KR') : '알 수 없음');
+/**
+ * A timestamp as how long ago it was ("3시간 전"), the exact time in its tooltip. Every time the
+ * list and the task screens print goes through here; a timer below keeps the words current.
+ * @param {string | null | undefined} iso
+ */
+const timeAgo = (iso) => h('time', iso ? { datetime: iso, title: new Date(iso).toLocaleString('ko-KR') } : {}, relativeTime(iso));
+window.setInterval(() => {
+  for (const el of document.querySelectorAll('time[datetime]')) el.textContent = relativeTime(el.getAttribute('datetime'));
+}, 60_000);
 /**
  * A text input or textarea in SEED's outline style. Focus is mirrored to data-focus on the
  * root because the focus ring is drawn by the root. `oneLine` is a textarea that wraps long
@@ -424,7 +433,7 @@ const taskRow = (t) =>
       'div',
       { class: 'seed-list-item__content' },
       h('span', { class: 'seed-list-item__title' }, t.summary ?? t.branch ?? '(브랜치 없음)'),
-      h('span', { class: 'seed-list-item__detail' }, [t.summary ? t.branch : null, repoName(t.repoRoot), `갱신 ${when(t.updatedAt)}`].filter(Boolean).join(' · ')),
+      h('span', { class: 'seed-list-item__detail' }, [t.summary ? t.branch : null, repoName(t.repoRoot)].filter(Boolean).map((s) => `${s} · `), '갱신 ', timeAgo(t.updatedAt)),
     ),
     h('div', { class: 'seed-list-item__suffix' }, h('div', { class: 'hl-row' }, t.permitPending ? badge('warning', '허락 대기', BADGE_LARGE) : null, t.merged === true ? badge('positive', '머지됨', BADGE_LARGE) : stateBadge(t.state))),
   );
@@ -574,7 +583,7 @@ function boundaryCard(task) {
         h('dt', {}, '인계 방식'),
         h('dd', {}, input.trigger === 'manual' ? '수동 요청' : '자동', input.sdlcTaskRef ? ` · ${input.sdlcTaskRef}` : ''),
         h('dt', {}, '준비 시각'),
-        h('dd', {}, when(input.createdAt)),
+        h('dd', {}, timeAgo(input.createdAt)),
         h('dt', {}, '자료'),
         h(
           'dd',
@@ -2370,7 +2379,7 @@ function judgmentSummaryCard(task) {
     h(
       'details',
       { class: 'hl-small' },
-      h('summary', {}, `${when(a.judgedAt)}에 판정 · 자세히`),
+      h('summary', {}, timeAgo(a.judgedAt), ' 판정 · 자세히'),
       h('span', { class: 'hl-muted' }, `판정 ${a.id} · head ${a.target.headSha ? a.target.headSha.slice(0, 12) : '알 수 없음'}${a.basedOn ? ` · 이전 판정 ${a.basedOn}` : ''}`),
     ),
     h(
