@@ -39,4 +39,4 @@ Open `/tmp/heirloom-gallery/out/gallery.html`.
 - `gallery.html`: every shot labelled, with its overflow flags.
 - `server.log`: the server's output.
 
-Shots: the list, then for each task waiting for judgment 수정 전·후 (수정 전 and 수정 후), 이해 점검 (the first item; every step and unexplained change for `pathcheck` and `stress`), 결정 기록 and 작업 정보; 탐침 실행 허락 and 개요 for `permit`; 판정 내용 and 개요 for `dup-finished`. The script exits 1 when a screen failed to render.
+Shots: the list, then for each task waiting for judgment 수정 전·후 (수정 전 and 수정 후; for the first task also the help bubble of the disabled save button), 이해 점검 (the first item; every step and unexplained change for `pathcheck` and `stress`), 결정 기록 and 작업 정보; 탐침 실행 허락 and 개요 for `permit`; 판정 내용 and 개요 for `dup-finished`. The script exits 1 when a screen failed to render.

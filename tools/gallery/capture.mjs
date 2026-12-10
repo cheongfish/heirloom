@@ -49,6 +49,9 @@ function planShots(tasks, stepCounts) {
     }
     shots.push({ id: `${t.key}-compare-before`, label: `${name} · 수정 전·후 / 수정 전`, url: `${url}#compare`, clicks: [], kind: 'judge' });
     shots.push({ id: `${t.key}-compare-after`, label: `${name} · 수정 전·후 / 수정 후`, url: `${url}#compare`, clicks: ['[data-key="side:after"]'], kind: 'judge' });
+    if (!shots.some((s) => s.id.endsWith('-save-help'))) {
+      shots.push({ id: `${t.key}-save-help`, label: `${name} · 저장 버튼이 비활성인 이유`, url: `${url}#compare`, clicks: ['.hl-x-save'], kind: 'judge' });
+    }
     const items = t.everyStep ? stepCounts[t.key] : 1;
     for (let i = 0; i < items; i++) {
       shots.push({ id: `${t.key}-steps-${i + 1}`, label: `${name} · 이해 점검 / 항목 ${i + 1}`, url: `${url}#steps`, clicks: [`[data-key="stepnav:${i}"]`], kind: 'judge' });
