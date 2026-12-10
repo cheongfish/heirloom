@@ -143,7 +143,7 @@ body.hl-explain-mode { height: 100vh; height: 100dvh; overflow: hidden; display:
 body.hl-explain-mode .hl-topbar { position: static; flex: none; }
 body.hl-explain-mode .hl-banner-slot { position: static; flex: none; }
 body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin: 0; padding: 0; display: block; }
-.hl-x { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+.hl-x { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
 .hl-x { --hl-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
 .hl-x-head { background: var(--seed-color-bg-layer-default); padding: var(--seed-dimension-x2) var(--seed-dimension-x6) var(--seed-dimension-x1); display: flex; flex-direction: column; gap: var(--seed-dimension-x1_5); }
@@ -301,8 +301,8 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-behave { padding: var(--seed-dimension-x3) var(--seed-dimension-x4); overflow-x: auto; }
 .hl-x-behave > .hl-x-rows { margin: calc(-1 * var(--seed-dimension-x3)) calc(-1 * var(--seed-dimension-x4)); width: calc(100% + 2 * var(--seed-dimension-x4)); }
 .hl-x-rows tbody tr { cursor: pointer; }
-/* Situation labels stay on one line, so the value column takes the width it needs. */
-.hl-x-rows th { white-space: nowrap; }
+.hl-x-rows th { max-width: 40%; }
+.hl-x-rows td.hl-x-val { min-width: 8em; }
 .hl-x-rows tbody tr:hover > * { background: var(--seed-color-bg-neutral-weak); }
 .hl-x-row--sel > *, .hl-x-rows tbody tr.hl-x-row--sel:hover > * { background: var(--seed-color-bg-informative-weak); }
 .hl-x-rows tbody tr.hl-x-row--sel > th { box-shadow: inset 3px 0 0 var(--seed-color-stroke-informative-solid); }
@@ -380,8 +380,18 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-lane--changed { border-color: var(--seed-color-stroke-warning-weak); background: var(--seed-color-bg-warning-weak); }
 .hl-x-lane--after { border-color: var(--seed-color-stroke-positive-weak); background: var(--seed-color-bg-positive-weak); }
 .hl-x-lane--loose { border-style: dashed; background: transparent; }
-.hl-x-lane-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--seed-dimension-x1) var(--seed-dimension-x2_5); padding: 0 var(--seed-dimension-x1); font-size: var(--seed-font-size-t3); }
+.hl-x-lane-head { max-width: 360px; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--seed-dimension-x1) var(--seed-dimension-x2_5); padding: 0 var(--seed-dimension-x1); font-size: var(--seed-font-size-t3); }
 .hl-x-lane-nodes { display: flex; gap: var(--seed-dimension-x1_5); }
+/* A strip that scrolls sideways fades on the side with more content. */
+@supports (animation-timeline: scroll()) {
+  @property --hl-fog-l { syntax: '<length>'; inherits: false; initial-value: 0px; }
+  @property --hl-fog-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+  @keyframes hl-fog { from { --hl-fog-l: 0px; --hl-fog-r: 40px; } 10%, 90% { --hl-fog-l: 40px; --hl-fog-r: 40px; } to { --hl-fog-l: 40px; --hl-fog-r: 0px; } }
+  .hl-x-lanes, .hl-x-code-body, .hl-x-behave {
+    animation: hl-fog linear both; animation-timeline: scroll(self inline);
+    mask-image: linear-gradient(to right, transparent, #000 var(--hl-fog-l), #000 calc(100% - var(--hl-fog-r)), transparent);
+  }
+}
 .hl-x-delta-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1_5); }
 
 /* 이해 점검, 설명되지 않은 변경 */
