@@ -368,7 +368,9 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
   --scroll-fog-size-left: 40px; --scroll-fog-size-right: 40px; --scroll-fog-size-top: 24px; --scroll-fog-size-bottom: 24px;
 }
 
-/* 이해 점검, 설명되지 않은 변경 */
+/* 이해 점검, 설명되지 않은 변경. The step buttons and the verdict pills (JudgmentBar) stay
+   Heirloom's own: they take the verdict's colour (green, blue, red), and SEED 3.2.1 chip-tabs
+   (neutralSolid, neutralOutline) and toggle-button (brandSolid, neutralWeak) have no such tones. */
 .hl-x-stepnav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1_5); }
 .hl-x-stepnav-sep { width: 1px; height: 26px; margin: 0 var(--seed-dimension-x1_5); background: var(--seed-color-stroke-neutral-muted); }
 .hl-x-stepnav-label { font-size: var(--seed-font-size-t3); color: var(--seed-color-fg-neutral-muted); }
