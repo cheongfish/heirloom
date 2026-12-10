@@ -40,7 +40,7 @@ The screen is used with a pointer only: buttons, tabs and checkboxes take no key
 
 ### Explanation steps
 
-Each step is one feature: its name, the title, how the feature behaved 수정 전 and 수정 후, up to three sentences, the spec lines or your own words it rests on, and a "실행 확인 · …" chip when a probe backs it (opening it shows the base and head output). Beside the words, on the right, is the code at each of the step's locations, headed `file:line` and marked as context, added and deleted lines; long code scrolls inside its box. On a narrow screen the code goes below the words. The changed words of 수정 후 are filled when a probe backs the step and underlined with dots when none does, as in 수정 전·후. Choose:
+Each step is one feature: its name, the title, how the feature behaved 수정 전 and 수정 후, up to three sentences, the spec lines or your own words it rests on, and a "실행 확인 · …" chip when a probe backs it (opening it shows the base and head output). Beside the words, on the right, is the code at each of the step's locations, headed `file:line` and marked as context, added and deleted lines; long code scrolls inside its box. Wherever a box hides content sideways (code, the module strip, the behavior view), its edge on that side fades. On a narrow screen the code goes below the words. The changed words of 수정 후 are filled when a probe backs the step and underlined with dots when none does, as in 수정 전·후. Choose:
 
 - **이해함** (understood).
 - **질문 있음** (question): write what to ask the agent (required).
@@ -58,7 +58,7 @@ Decisions, removals, discussions and the spec lifetime are answered only when ev
 
 ### Saving
 
-The save button says what happens and is enabled once every line of 줄 짚기 is picked, every step and unexplained change is judged and the required notes and choices are filled:
+The save button says what happens and is enabled once every line of 줄 짚기 is picked, every step and unexplained change is judged and the required notes and choices are filled. While it is disabled, pointing at it or clicking it opens a bubble, **저장하려면 남은 것** (what is left before saving), with one line per kind, such as 판정하지 않은 항목 2개 (2 items not judged):
 
 | Button | When | Result |
 | --- | --- | --- |

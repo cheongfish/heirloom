@@ -157,7 +157,13 @@ test('browser: read every section, then understand every step and sign', { skip,
   await page.getByRole('button', { name: '2단계', exact: true }).click();
   await pill(page, '이해함').click();
   assert.equal(await save(page).isDisabled(), true, 'the question is still empty');
-  assert.match(await save(page).getAttribute('title'), /내용을 적지 않은 질문·되돌림 1개/);
+  // Hovering the disabled save opens a bubble that says what is left.
+  const why = page.locator('.hl-x-save .seed-help-bubble__content');
+  assert.equal(await why.isVisible(), false);
+  await page.locator('.hl-x-save').hover();
+  assert.equal(await why.innerText(), '저장하려면 남은 것\n내용을 적지 않은 질문·되돌림 1개');
+  await page.mouse.move(0, 0);
+  assert.equal(await why.isVisible(), false);
   await page.getByRole('button', { name: /^1단계/ }).click();
   await page.getByLabel('에이전트에게 물어볼 내용', { exact: true }).fill('12개는 왜 정가인가?');
   assert.equal(await save(page).isDisabled(), false);
@@ -413,7 +419,8 @@ test('browser: 줄 짚기 — a step asked shows only its claim and the changed 
   assert.equal(await step.locator('.hl-x-pick-ln').count(), 7, 'every changed hunk with its context');
   assert.equal(await step.locator('.hl-x-ln--add, .hl-x-ln--del').count(), 0, 'no diff marks');
   assert.doesNotMatch(await step.innerText(), /return qty >= 10 \?/, 'no deleted line');
-  assert.match(await save(page).getAttribute('title'), /줄을 고르지 않은 단계 2개/);
+  await page.locator('.hl-x-save').click();
+  assert.match(await page.locator('.hl-x-save .seed-help-bubble__content').innerText(), /줄을 고르지 않은 단계 2개/);
 
   // A click records the pick; the step opens with its code, body and evidence.
   await pickLine(page, 'src/cart.mjs', 3).click();

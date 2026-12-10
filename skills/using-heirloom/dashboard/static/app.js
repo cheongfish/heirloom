@@ -824,7 +824,7 @@ const NEEDS_TEXT = new Set(['question', 'revert']);
  * @property {string} afterMerge the spec's lifetime when everything is accepted
  * @property {string} owner who owns a kept spec
  * @property {Set<string>} openProbes evidence opened on the screen
- * @property {{ nav: HTMLElement, tabs: HTMLElement, tabIndicator: HTMLElement, panel: HTMLElement, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, stepnav: HTMLElement | null }} el
+ * @property {{ nav: HTMLElement, tabs: HTMLElement, tabIndicator: HTMLElement, panel: HTMLElement, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, saveWrap: HTMLElement, saveHelp: HTMLElement, saveWhy: HTMLElement, stepnav: HTMLElement | null }} el
  * @property {boolean} dirty
  * @property {boolean} busy
  */
@@ -1987,6 +1987,9 @@ function newJudgeForm(task) {
       prev: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'prev' })),
       next: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'next' })),
       save: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.primary, id: 'judge-submit', 'data-key': 'save' })),
+      saveWrap: h('span', { class: 'hl-x-save' }),
+      saveHelp: h('div', { class: 'seed-help-bubble__positioner hl-x-save-help', hidden: true }),
+      saveWhy: h('span', { class: 'seed-help-bubble__description', id: 'judge-save-why' }),
       stepnav: null,
     },
     dirty: false,
@@ -2044,7 +2047,7 @@ const panelHead = (f, title, under) =>
     'div',
     { class: 'hl-x-panel-head' },
     h('div', { class: 'hl-x-panel-title' }, h('h2', { class: 'hl-x-h2' }, title), under),
-    h('div', { class: 'hl-x-actions' }, f.el.prev, f.el.next, f.el.save),
+    h('div', { class: 'hl-x-actions' }, f.el.prev, f.el.next, f.el.saveWrap),
   );
 
 /**
@@ -2090,7 +2093,10 @@ function refreshChrome(f) {
   save.className = outcome === 'returned' ? BUTTON.critical : BUTTON.primary;
   save.disabled = Boolean(why.length) || f.busy;
   save.toggleAttribute('data-disabled', save.disabled);
-  save.title = why.join(', ');
+  f.el.saveWhy.textContent = why.join('\n');
+  if (why.length) save.setAttribute('aria-describedby', f.el.saveWhy.id);
+  else save.removeAttribute('aria-describedby');
+  if (!save.disabled) showSaveHelp(f, false);
   const prev = neighbour(f, -1);
   const next = neighbour(f, 1);
   f.el.prev.textContent = prev ? `← ${prev.label}` : '이전';
@@ -2100,6 +2106,17 @@ function refreshChrome(f) {
   discardButton.disabled = f.busy;
   noKeyboard(f.el.nav);
   noKeyboard(f.el.panel);
+}
+
+/**
+ * The SEED help bubble under a disabled save button lists what is left. A disabled button gets
+ * no pointer events, so its wrapper opens the bubble on hover or click.
+ * @param {JudgeForm} f @param {boolean} open
+ */
+function showSaveHelp(f, open) {
+  const on = open && f.el.save.disabled && f.el.saveWhy.textContent !== '';
+  f.el.saveHelp.hidden = !on;
+  f.el.saveHelp.querySelector('.seed-help-bubble__content')?.toggleAttribute('data-open', on);
 }
 
 /** Redraw the panel and everything around it, keeping focus on the control that had it. @param {JudgeForm} f */
@@ -2126,6 +2143,19 @@ function explainScreen(f) {
   f.el.prev.addEventListener('click', () => move(-1));
   f.el.next.addEventListener('click', () => move(1));
   f.el.save.addEventListener('click', () => void saveJudgment());
+  const arrow = document.createElementNS(SVG_NS, 'svg');
+  arrow.setAttribute('class', 'seed-help-bubble__arrowTip');
+  arrow.setAttribute('viewBox', '0 0 12 8');
+  arrow.append(svgEl('path', { d: 'M0 8 L6 0 L12 8 Z' }));
+  replace(
+    f.el.saveHelp,
+    h('div', { class: 'seed-help-bubble__arrow', 'aria-hidden': 'true' }, arrow),
+    h('div', { class: 'seed-help-bubble__content', role: 'tooltip' }, h('div', { class: 'seed-help-bubble__body' }, h('span', { class: 'seed-help-bubble__title' }, '저장하려면 남은 것'), f.el.saveWhy)),
+  );
+  replace(f.el.saveWrap, f.el.save, f.el.saveHelp);
+  f.el.saveWrap.addEventListener('mouseenter', () => showSaveHelp(f, true));
+  f.el.saveWrap.addEventListener('click', () => showSaveHelp(f, true));
+  f.el.saveWrap.addEventListener('mouseleave', () => showSaveHelp(f, false));
   replace(f.el.scroller, f.el.panel);
   return h(
     'div',
