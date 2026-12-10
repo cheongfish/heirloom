@@ -355,15 +355,11 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-lane--loose { border-style: dashed; background: transparent; }
 .hl-x-lane-head { max-width: 360px; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--seed-dimension-x1) var(--seed-dimension-x2_5); padding: 0 var(--seed-dimension-x1); font-size: var(--seed-font-size-t3); }
 .hl-x-lane-nodes { display: flex; gap: var(--seed-dimension-x1_5); }
-/* A strip that scrolls sideways fades on the side with more content. */
-@supports (animation-timeline: scroll()) {
-  @property --hl-fog-l { syntax: '<length>'; inherits: false; initial-value: 0px; }
-  @property --hl-fog-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
-  @keyframes hl-fog { from { --hl-fog-l: 0px; --hl-fog-r: 40px; } 10%, 90% { --hl-fog-l: 40px; --hl-fog-r: 40px; } to { --hl-fog-l: 40px; --hl-fog-r: 0px; } }
-  .hl-x-lanes, .hl-x-code-body, .hl-x-behave {
-    animation: hl-fog linear both; animation-timeline: scroll(self inline);
-    mask-image: linear-gradient(to right, transparent, #000 var(--hl-fog-l), #000 calc(100% - var(--hl-fog-r)), transparent);
-  }
+/* Scrollers with SEED scroll-fog (updateFog in app.js): a soft edge where content is hidden. */
+.hl-x .seed-scroll-fog {
+  height: auto;
+  --scrollable-left: 0; --scrollable-right: 0; --scrollable-top: 0; --scrollable-bottom: 0;
+  --scroll-fog-size-left: 40px; --scroll-fog-size-right: 40px; --scroll-fog-size-top: 24px; --scroll-fog-size-bottom: 24px;
 }
 .hl-x-delta-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1_5); }
 

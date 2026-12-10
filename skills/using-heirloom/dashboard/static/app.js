@@ -125,6 +125,36 @@ const INPUT_VALUE = 'seed-text-input__value seed-text-input__value--size_medium 
 
 // ------------------------------------------------------------------ DOM helpers
 
+/**
+ * SEED scroll-fog fades an edge of a scroller while content is hidden past it; it reads
+ * --scrollable-<side> (0 or 1), which this keeps in step with the scroll position.
+ * @param {HTMLElement} el
+ */
+function updateFog(el) {
+  const x = el.scrollLeft;
+  const y = el.scrollTop;
+  el.style.setProperty('--scrollable-left', x > 1 ? '1' : '0');
+  el.style.setProperty('--scrollable-right', x + el.clientWidth < el.scrollWidth - 1 ? '1' : '0');
+  el.style.setProperty('--scrollable-top', y > 1 ? '1' : '0');
+  el.style.setProperty('--scrollable-bottom', y + el.clientHeight < el.scrollHeight - 1 ? '1' : '0');
+}
+let fogQueued = false;
+/** Recheck every scroller once per frame after the page changed. */
+function updateFogs() {
+  if (fogQueued) return;
+  fogQueued = true;
+  window.requestAnimationFrame(() => {
+    fogQueued = false;
+    for (const el of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.seed-scroll-fog'))) updateFog(el);
+  });
+}
+document.addEventListener('scroll', (ev) => void (ev.target instanceof HTMLElement && ev.target.classList.contains('seed-scroll-fog') && updateFog(ev.target)), true);
+document.addEventListener('toggle', updateFogs, true);
+window.addEventListener('resize', updateFogs);
+void document.fonts.ready.then(updateFogs);
+new MutationObserver(updateFogs).observe(document.body, { childList: true, subtree: true });
+
+
 /** @typedef {Node | string | number | null | undefined | false | Child[]} Child */
 
 /**
@@ -866,7 +896,7 @@ const locText = (loc) => (loc.lines ? `${loc.file}:${loc.lines[0]}${loc.lines[1]
 const codeLines = (lines) =>
   h(
     'div',
-    { class: 'hl-x-code-body' },
+    { class: 'hl-x-code-body seed-scroll-fog' },
     lines.length
       ? lines.map((l) => h('div', { class: `hl-x-ln hl-x-ln--${l.kind}` }, h('span', { class: 'hl-x-ln-n', 'aria-hidden': 'true' }, l.n ?? ''), h('span', { class: 'hl-x-ln-sign', 'aria-hidden': 'true' }, l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '), h('span', {}, l.text)))
       : h('div', { class: 'hl-x-ln hl-muted' }, '(표시할 줄 없음)'),
@@ -1117,7 +1147,7 @@ function compareMatrix(f, c) {
   return h(
     'div',
     { class: 'hl-stack' },
-    h('div', { class: 'hl-x-scroll' }, h('table', { class: 'hl-x-matrix' }, h('thead', {}, h('tr', {}, h('td', {}), c.cols.map((/** @type {string} */ col) => h('th', { scope: 'col' }, col)))), h('tbody', {}, rows))),
+    h('div', { class: 'hl-x-scroll seed-scroll-fog' }, h('table', { class: 'hl-x-matrix' }, h('thead', {}, h('tr', {}, h('td', {}), c.cols.map((/** @type {string} */ col) => h('th', { scope: 'col' }, col)))), h('tbody', {}, rows))),
     h('div', { class: 'hl-x-legend' }, h('span', { class: 'hl-x-legend-item' }, h('span', { class: 'hl-x-swatch', 'data-tone': side === 'after' ? 'new' : 'chg' }), side === 'after' ? `바뀐 칸 ${changed}개` : `수정 후 달라지는 칸 ${changed}개`)),
   );
 }
@@ -1217,7 +1247,7 @@ function compareStates(f, c) {
   return h(
     'div',
     { class: 'hl-stack' },
-    h('div', { class: 'hl-x-scroll' }, svg),
+    h('div', { class: 'hl-x-scroll seed-scroll-fog' }, svg),
     h('div', { class: 'hl-x-legend' }, kinds.map((k) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: `hl-x-line hl-x-line--${k}` }), TRANSITION_LABEL[side][k] ?? k))),
   );
 }
@@ -1295,10 +1325,10 @@ function sideCode(code, side) {
     }
   }
   const lines = code.map((l, i) => ({ ...l, i })).filter((l) => l.kind === 'ctx' || l.kind === mine);
-  if (!lines.length) return h('div', { class: 'hl-x-code-body' }, h('div', { class: 'hl-x-ln hl-muted' }, side === 'before' ? '(수정 전에는 없던 코드)' : '(수정 후에는 없는 코드)'));
+  if (!lines.length) return h('div', { class: 'hl-x-code-body seed-scroll-fog' }, h('div', { class: 'hl-x-ln hl-muted' }, side === 'before' ? '(수정 전에는 없던 코드)' : '(수정 후에는 없는 코드)'));
   return h(
     'div',
-    { class: 'hl-x-code-body' },
+    { class: 'hl-x-code-body seed-scroll-fog' },
     lines.map((l) => {
       const other = partner.get(l.i);
       const text = l.kind === 'ctx' || other === undefined ? l.text : side === 'after' ? diffMarked(other, l.text, 'after', false) : diffMarked(l.text, other, 'before', false);
@@ -1354,7 +1384,7 @@ function moduleStrip(f) {
   return h(
     'div',
     { class: 'hl-stack-tight' },
-    h('div', { class: 'hl-x-lanes' }, parts.map((p, i) => [i ? chevron() : null, p])),
+    h('div', { class: 'hl-x-lanes seed-scroll-fog' }, parts.map((p, i) => [i ? chevron() : null, p])),
     j.lanes.notes.length ? h('div', { class: 'hl-x-chips' }, j.lanes.notes.map((/** @type {string} */ n) => chip(n))) : null,
   );
 }
@@ -1407,7 +1437,7 @@ function panelCompare(f) {
         'div',
         { class: 'hl-x-code' },
         h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, '동작'), c?.evidence ? badge('positive', '실행 확인') : badge('neutral', '에이전트 설명 · 실행으로 확인 안 됨')),
-        h('div', { class: `hl-x-behave${c?.evidence ? '' : ' hl-x-behave--claimed'}` }, draw ? draw(f, c) : callout('warning', `알 수 없는 형식: ${c?.type}`)),
+        h('div', { class: `hl-x-behave seed-scroll-fog${c?.evidence ? '' : ' hl-x-behave--claimed'}` }, draw ? draw(f, c) : callout('warning', `알 수 없는 형식: ${c?.type}`)),
       ),
       code,
     ),
@@ -1647,7 +1677,7 @@ function pickBlock(f, s) {
           h('div', { class: 'hl-x-code-head' }, file),
           h(
             'div',
-            { class: 'hl-x-code-body' },
+            { class: 'hl-x-code-body seed-scroll-fog' },
             hunks.map((hunk, k) => [
               k ? h('div', { class: 'hl-x-pick-gap', 'aria-hidden': 'true' }, '⋯') : null,
               hunk.lines.map((/** @type {{ n: number, text: string }} */ l) =>
