@@ -13,6 +13,10 @@ Rules for agents that change Heirloom itself in this repository. Installation, c
 - All code needed at run time lives in `skills/`. Some host packages include only `skills/`, so code outside it can be missing.
 - Code shared by several skills lives in `skills/using-heirloom/lib/`. Other skills import it by relative path, such as `../../using-heirloom/lib/...`. Installing a single skill on its own is not supported.
 - Dashboard code lives in `skills/using-heirloom/dashboard/`.
+  - The dashboard UI is built from SEED (`@seed-design/css`) recipes first. Add a recipe only through `RECIPES` in `tools/vendor-seed-design.mjs` and a rerun; never edit the vendored files by hand.
+  - What SEED has no recipe for is drawn only through the Heirloom components in `static/app.js`: `beforeAfterValue`, `codeHunk`, `flowLane`, `compareView`, `judgmentBar` and `evidenceChip`. Do not build a second copy of one of them.
+  - The step buttons and verdict buttons stay Heirloom's own: SEED's chip-tabs and toggle-button have no positive, informative or critical tone.
+  - The dashboard is mouse-only. Do not add keyboard shortcuts.
 - There is no unified CLI with subcommands. Each skill keeps single-purpose scripts in its `scripts/`, and its SKILL.md runs a script and reads the resulting JSON. Hooks also run scripts that import `lib/` directly.
 - Code that handles the signing key lives only in `lib/` and `dashboard/`. Skill scripts run by the development agent only verify signatures; they never create them.
 - Development scripts (vendor copy, release build) live in `tools/`. They are not shipped.
@@ -43,6 +47,7 @@ Rules for agents that change Heirloom itself in this repository. Installation, c
 
 - Run: `npm test` (`node --test`), `npm run typecheck`. No external test framework (`node:test`, `node:assert`).
 - Write tests first for state transitions, hashes and signatures. For a bug, write the reproducing test first.
+- For a dashboard UI change, capture `tools/gallery` before and after the change and compare the shots. Every difference must come from the change.
 - Do not test the content of drafts an LLM wrote. Test only the format checks and source checks.
 - Keep test fixtures, scenarios and authoring notes out of skill directories. An agent reading a skill directory could take a scenario sentence for a real instruction.
 
