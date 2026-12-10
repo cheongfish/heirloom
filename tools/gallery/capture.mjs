@@ -41,7 +41,10 @@ const FULL_MAX = 6000;
  */
 function planShots(tasks, stepCounts) {
   /** @type {Shot[]} */
-  const shots = [{ id: 'list', label: '전체 목록', url: '/', clicks: [], kind: 'page' }];
+  const shots = [
+    { id: 'list', label: '전체 목록', url: '/', clicks: [], kind: 'page' },
+    { id: 'list-repo', label: '전체 목록 / 저장소 dup만', url: '/', clicks: ['.hl-repo-filter button >> text="dup"'], waitFor: '.hl-repo-filter button[aria-pressed="true"]:not(:first-child)', kind: 'page' },
+  ];
   for (const t of tasks) {
     const url = `/r/-/w/-/t/${t.taskId}`;
     const name = `${t.key} (${t.covers.join('; ')})`;

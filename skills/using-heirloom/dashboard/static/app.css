@@ -127,6 +127,12 @@ a.seed-list-item__root:is(:hover, :focus-visible) .seed-list-item__title { color
 .hl-worktree .seed-badge__label { white-space: normal; overflow-wrap: anywhere; }
 a.seed-list-item__root:active { background-color: var(--seed-color-bg-brand-weak-pressed); }
 .hl-empty { padding: var(--seed-dimension-x3) var(--seed-dimension-spacing-x-global-gutter); }
+/* The repository filter: every chip in view, wrapping onto more lines instead of scrolling sideways. */
+.hl-repo-filter .seed-chip-tabs__list { flex-wrap: wrap; overflow: visible; padding: 0; }
+.hl-repo-filter .seed-chip-tabs__trigger { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+/* A repository's rows inside a section: a quieter header, set off from the rows above it. */
+.hl-repo-header { font-size: var(--seed-font-size-t3); line-height: var(--seed-line-height-t3); padding-block: var(--seed-dimension-x3) var(--seed-dimension-x1); }
+.hl-repo-header ~ .hl-repo-header { border-top: 1px solid var(--seed-color-stroke-neutral-muted); margin-top: var(--seed-dimension-x2); }
 
 
 /* Shared by the probe permit and the evidence of an explanation. */
