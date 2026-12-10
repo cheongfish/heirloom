@@ -196,6 +196,19 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/**
+ * @param {string} tag
+ * @param {Record<string, string | number>} attrs
+ * @param {...(Node | string)} children
+ */
+function svgEl(tag, attrs, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  el.append(...children);
+  return el;
+}
+
 /** @param {Element} el @param {...Child} children */
 function replace(el, ...children) {
   el.replaceChildren();
@@ -227,23 +240,54 @@ function callout(tone, title, description) {
  */
 const button = (cls, label, onclick, props = {}) => h('button', { type: 'button', class: cls, onclick, ...props }, label);
 
+/** SEED alert dialog (a confirmation) and dialog (an offer or a notice). */
+const DIALOG = {
+  alert: {
+    role: 'alertdialog',
+    positioner: 'seed-alert-dialog__positioner hl-dialog',
+    backdrop: 'seed-alert-dialog__backdrop seed-alert-dialog__backdrop--skipAnimation_false',
+    content: 'seed-alert-dialog__content seed-alert-dialog__content--skipAnimation_false',
+    header: 'seed-alert-dialog__header',
+    title: 'seed-alert-dialog__title',
+    description: 'seed-alert-dialog__description',
+    footer: 'seed-alert-dialog__footer',
+  },
+  plain: {
+    role: 'dialog',
+    positioner: 'seed-dialog__positioner hl-dialog',
+    backdrop: 'seed-dialog__backdrop',
+    content: 'seed-dialog__content seed-dialog__content--size_medium',
+    header: 'seed-dialog__header',
+    title: 'seed-dialog__title',
+    description: 'seed-dialog__description',
+    footer: 'seed-dialog__footer',
+  },
+};
+
 /**
- * Ask before a step that cannot be undone, in the page instead of window.confirm. As there,
- * focus starts on the confirming button; Escape or 취소 cancels, and focus goes back to where
- * it was.
- * @param {string} message
- * @param {string} confirmLabel
- * @param {{ danger?: boolean, cancel?: boolean }} [options] cancel: false leaves only the
- *   confirming button, for a notice
+ * Ask in the page instead of window.confirm: a SEED dialog inside a native modal <dialog>, which
+ * keeps focus inside, cancels on Escape and puts the page behind it out of reach. A step that
+ * cannot be undone asks in an alert dialog; an offer or a notice (`alert: false`) in a plain one.
+ * Focus starts on the confirming button; Escape or 취소 cancels, and focus goes back to where it
+ * was.
+ * @param {{ title: string, description: string, confirm: string, danger?: boolean, cancel?: boolean, alert?: boolean }} o
+ *   cancel: false leaves only the confirming button, for a notice
  * @returns {Promise<boolean>}
  */
-function confirmDialog(message, confirmLabel, { danger = false, cancel = true } = {}) {
+function confirmDialog({ title, description, confirm, danger = false, cancel = true, alert = true }) {
+  const c = alert ? DIALOG.alert : DIALOG.plain;
   const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const ok = h('button', { type: 'submit', value: 'ok', class: danger ? BUTTON.critical : BUTTON.primary }, confirmLabel);
+  const ok = h('button', { type: 'submit', value: 'ok', class: danger ? BUTTON.critical : BUTTON.primary }, confirm);
   const dialog = h(
     'dialog',
-    { class: 'hl-dialog', 'aria-labelledby': 'hl-dialog-message' },
-    h('form', { method: 'dialog', class: 'hl-stack' }, h('p', { id: 'hl-dialog-message' }, message), h('div', { class: 'hl-row hl-dialog-actions' }, cancel ? h('button', { type: 'submit', value: 'cancel', class: BUTTON.outline }, '취소') : null, ok)),
+    { class: c.positioner, role: c.role, 'aria-labelledby': 'hl-dialog-title', 'aria-describedby': 'hl-dialog-description' },
+    h('div', { class: c.backdrop, 'data-open': true }),
+    h(
+      'form',
+      { method: 'dialog', class: c.content, 'data-open': true },
+      h('div', { class: c.header }, h('h2', { class: c.title, id: 'hl-dialog-title' }, title), h('p', { class: c.description, id: 'hl-dialog-description' }, description)),
+      h('div', { class: c.footer }, h('div', { class: 'hl-dialog-actions' }, cancel ? h('button', { type: 'submit', value: 'cancel', class: BUTTON.outline }, '취소') : null, ok)),
+    ),
   );
   document.body.append(dialog);
   return new Promise((resolve) => {
@@ -308,6 +352,38 @@ const fieldBlock = (label, control, description) =>
     control,
     description ? h('div', { class: 'seed-field__footer' }, h('span', { class: 'seed-field__description' }, description)) : null,
   );
+
+/**
+ * A fold: a SEED accordion item on a native <details>, which opens and closes it. The chevron
+ * and the content take its state as data-open. `prefix` goes before the title.
+ * @param {{ title: Child, prefix?: Child, open?: boolean, class?: string, ontoggle?: (open: boolean) => void }} o
+ * @param {...Child} content
+ */
+function fold({ title, prefix, open = false, class: cls, ontoggle }, ...content) {
+  const icon = svgEl('svg', { class: 'seed-accordion__suffixIcon seed-accordion__suffixIcon--size_medium', viewBox: '0 0 20 20', 'aria-hidden': 'true' }, svgEl('path', { d: 'M5 7.5 10 12.5 15 7.5' }));
+  const body = h('div', { class: 'seed-accordion__content' }, content);
+  const details = h(
+    'details',
+    { class: `seed-accordion__item seed-accordion__item--variant_separated hl-fold${cls ? ` ${cls}` : ''}`, open },
+    h(
+      'summary',
+      { class: 'seed-accordion__trigger seed-accordion__trigger--variant_separated seed-accordion__trigger--size_medium' },
+      prefix ? h('span', { class: 'seed-accordion__prefix seed-accordion__prefix--size_medium' }, prefix) : null,
+      h('span', { class: 'seed-accordion__body' }, h('span', { class: 'seed-accordion__title seed-accordion__title--size_medium' }, title)),
+      icon,
+    ),
+    body,
+  );
+  const sync = () => {
+    for (const el of [icon, body]) el.toggleAttribute('data-open', details.open);
+  };
+  details.addEventListener('toggle', () => {
+    sync();
+    ontoggle?.(details.open);
+  });
+  sync();
+  return details;
+}
 
 // ------------------------------------------------------------------ API
 
@@ -403,19 +479,41 @@ function showBanner(tone, title, description, action) {
 }
 const clearBanner = () => bannerSlot.replaceChildren();
 
+const snackbarRegion = h('div', { class: 'seed-snackbar-region hl-snackbars', role: 'status', 'aria-live': 'polite' });
+document.body.append(snackbarRegion);
+/** @type {number | undefined} */
+let snackbarTimer;
+
+/**
+ * Say that a request went through: a SEED snackbar at the bottom of the window, gone after four
+ * seconds. One at a time; a failure goes to the banner instead, where it stays.
+ * @param {string} message
+ */
+function notify(message) {
+  const icon = svgEl('svg', { class: 'seed-snackbar__prefixIcon seed-snackbar__prefixIcon--variant_positive', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svgEl('circle', { cx: 12, cy: 12, r: 10 }), svgEl('path', { d: 'M7.5 12.5 10.5 15.5 16.5 9' }));
+  const bar = h('div', { class: 'seed-snackbar__root', 'data-open': true }, icon, h('div', { class: 'seed-snackbar__content' }, h('p', { class: 'seed-snackbar__message' }, message)));
+  replace(snackbarRegion, bar);
+  window.clearTimeout(snackbarTimer);
+  snackbarTimer = window.setTimeout(() => {
+    bar.removeAttribute('data-open');
+    bar.addEventListener('animationend', () => bar.remove(), { once: true });
+  }, 4000);
+}
+
 // ------------------------------------------------------------------ overview
 
 /**
  * @param {string} title
+ * @param {number} count
  * @param {Child[]} rows
  * @param {string} empty
  */
-function listSection(title, rows, empty) {
+function listSection(title, count, rows, empty) {
   return h(
     'section',
     { class: 'hl-card hl-list-card' },
-    h('div', { class: 'seed-list-header seed-list-header--variant_boldSolid' }, h('span', {}, title), h('span', { class: 'hl-muted' }, String(rows.length))),
-    rows.length ? rows : h('p', { class: 'hl-empty hl-muted hl-small' }, empty),
+    h('div', { class: 'seed-list-header seed-list-header--variant_boldSolid' }, h('span', {}, title), h('span', { class: 'hl-muted' }, String(count))),
+    count ? rows : h('p', { class: 'hl-empty hl-muted hl-small' }, empty),
   );
 }
 
@@ -425,17 +523,81 @@ const repoName = (root) => (root ? root.split(/[\\/]/).filter(Boolean).at(-1) : 
 /** @param {any} t */
 const rowTitle = (t) => t.summary ?? t.branch ?? '(브랜치 없음)';
 
+/** A task's or a change's repository, as the `repo` query parameter names it. @param {string | null} repoId */
+const repoKey = (repoId) => repoId ?? '-';
+
 /**
- * Names of the worktrees of rows that would otherwise look alike: when one title is listed from
- * more than one worktree, each of those rows gets its worktree's folder name, or the full path
- * when two folders have the same name.
+ * The repositories in the list, in name order. Each is named by the folder most of its rows come
+ * from (on a tie the shorter name, usually the main worktree's); two repositories with one name
+ * show their full paths.
+ * @param {{ repoId: string | null, root: string | null }[]} rows
+ * @returns {Map<string, { name: string, root: string | null }>} by repoKey
+ */
+function listRepos(rows) {
+  /** @type {Map<string, Map<string | null, number>>} */
+  const roots = new Map();
+  for (const r of rows) {
+    const seen = roots.get(repoKey(r.repoId)) ?? new Map();
+    roots.set(repoKey(r.repoId), seen.set(r.root, (seen.get(r.root) ?? 0) + 1));
+  }
+  const main = [...roots].map(([key, seen]) => /** @type {const} */ ([key, [...seen].sort(([a, m], [b, n]) => n - m || repoName(a).length - repoName(b).length)[0][0]]));
+  const taken = main.map(([, root]) => repoName(root));
+  const named = main.map(([key, root]) => /** @type {const} */ ([key, { name: taken.indexOf(repoName(root)) === taken.lastIndexOf(repoName(root)) ? repoName(root) : root ?? repoName(root), root }]));
+  return new Map(named.sort(([, a], [, b]) => a.name.localeCompare(b.name)));
+}
+
+/**
+ * Chips that narrow the list to one repository; 전체 shows them all. Picking one keeps it in the
+ * URL, so a reload shows the same.
+ * @param {Map<string, { name: string, root: string | null }>} repos @param {string | null} chosen
+ */
+function repoFilter(repos, chosen) {
+  const options = [[null, '전체', ''], ...[...repos].map(([key, r]) => [key, r.name, r.root ?? ''])];
+  return h(
+    'div',
+    { class: 'seed-chip-tabs__root seed-chip-tabs__root--contentLayout_hug hl-repo-filter', role: 'group', 'aria-label': '저장소' },
+    h(
+      'div',
+      { class: 'seed-chip-tabs__list seed-chip-tabs__list--size_medium' },
+      options.map(([key, name, root]) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'seed-chip-tabs__trigger seed-chip-tabs__trigger--size_medium seed-chip-tabs__trigger--variant_neutralSolid',
+            title: root,
+            'aria-pressed': String(key === chosen),
+            'data-selected': key === chosen,
+            onclick: () => {
+              const url = new URL(window.location.href);
+              if (key) url.searchParams.set('repo', key);
+              else url.searchParams.delete('repo');
+              window.history.replaceState(null, '', url);
+              renderOverview().catch(showError);
+            },
+          },
+          name,
+        ),
+      ),
+    ),
+  );
+}
+
+/**
+ * Names of the worktrees of rows that would otherwise look alike: when one repository lists one
+ * title from more than one worktree, each of those rows gets its worktree's folder name, or the
+ * full path when two folders have the same name. Rows of other repositories sit under their own
+ * repository, so they need no name.
  * @param {any[]} tasks the listed tasks
  * @returns {Map<string, string>} by task ID
  */
 function worktreeLabels(tasks) {
   /** @type {Map<string, any[]>} */
   const byTitle = new Map();
-  for (const t of tasks) byTitle.set(rowTitle(t), [...(byTitle.get(rowTitle(t)) ?? []), t]);
+  for (const t of tasks) {
+    const key = `${repoKey(t.repoId)} ${rowTitle(t)}`;
+    byTitle.set(key, [...(byTitle.get(key) ?? []), t]);
+  }
   /** @type {Map<string, string>} */
   const labels = new Map();
   for (const group of byTitle.values()) {
@@ -449,10 +611,11 @@ function worktreeLabels(tasks) {
 
 /**
  * A task row: the title, then the branch, the worktree's folder and the last update. With a
- * worktree label the title carries it, and the detail line leaves the folder out.
- * @param {any} t @param {string} [worktree]
+ * worktree label the title carries it, and the detail line leaves the folder out; so it does
+ * when `folder` is false.
+ * @param {any} t @param {string} [worktree] @param {boolean} [folder]
  */
-const taskRow = (t, worktree) =>
+const taskRow = (t, worktree, folder = true) =>
   h(
     'a',
     { class: 'seed-list-item__root', href: taskHref(t.taskId, t.repoId, t.worktreeId) },
@@ -460,7 +623,7 @@ const taskRow = (t, worktree) =>
       'div',
       { class: 'seed-list-item__content' },
       h('span', { class: 'seed-list-item__title' }, rowTitle(t), worktree ? h('span', { class: 'hl-worktree', title: t.repoRoot ?? '' }, badge('neutral', `작업 트리 ${worktree}`)) : null),
-      h('span', { class: 'seed-list-item__detail' }, [t.summary ? t.branch : null, worktree ? null : repoName(t.repoRoot)].filter(Boolean).map((s) => `${s} · `), '갱신 ', timeAgo(t.updatedAt)),
+      h('span', { class: 'seed-list-item__detail' }, [t.summary ? t.branch : null, worktree || !folder ? null : repoName(t.repoRoot)].filter(Boolean).map((s) => `${s} · `), '갱신 ', timeAgo(t.updatedAt)),
     ),
     h('div', { class: 'seed-list-item__suffix' }, h('div', { class: 'hl-row' }, t.permitPending ? badge('warning', '허락 대기', BADGE_LARGE) : null, t.merged === true ? badge('positive', '머지됨', BADGE_LARGE) : stateBadge(t.state))),
   );
@@ -470,8 +633,15 @@ const isDone = (t) => FINISHED.has(t.state) || t.merged === true;
 
 async function renderOverview() {
   const data = await api('/api/tasks');
+  // With more than one repository: a filter, and while it shows them all, rows under their repository.
+  const repos = listRepos([...data.tasks.map((/** @type {any} */ t) => ({ repoId: t.repoId, root: t.repoRoot })), ...data.unhanded.map((/** @type {any} */ c) => ({ repoId: c.repoId, root: c.path }))]);
+  const many = repos.size > 1;
+  const asked = new URLSearchParams(window.location.search).get('repo');
+  const chosen = many && asked && repos.has(asked) ? asked : null;
+  /** @param {{ repoId: string | null }} x */
+  const shown = (x) => !chosen || repoKey(x.repoId) === chosen;
   /** @type {any[]} */
-  const tasks = data.tasks;
+  const tasks = data.tasks.filter(shown);
   const permits = tasks.filter((t) => t.permitPending);
   const waiting = tasks.filter((t) => t.state === 'awaiting_approval');
   const stale = tasks.filter((t) => t.stale && t.state !== 'awaiting_approval' && !t.permitPending);
@@ -480,10 +650,22 @@ async function renderOverview() {
   const open = active.filter((t) => !APPLYING.has(t.state));
   const done = tasks.filter((t) => isDone(t) && !t.stale).slice(0, 10);
   const labels = worktreeLabels([...permits, ...waiting, ...stale, ...active, ...done]);
+  // Under a repository, or with one chosen, a row from its main folder need not name it.
   /** @param {any} t */
-  const row = (t) => taskRow(t, labels.get(t.taskId));
+  const row = (t) => taskRow(t, labels.get(t.taskId), !many || t.repoRoot !== repos.get(repoKey(t.repoId))?.root);
+  /** @param {any[]} items @param {(x: any) => Child} draw @returns {Child[]} */
+  const grouped = (items, draw) =>
+    !many || chosen
+      ? items.map(draw)
+      : [...repos].map(([key, r]) => {
+          const mine = items.filter((x) => repoKey(x.repoId) === key);
+          if (!mine.length) return null;
+          return [h('div', { class: 'seed-list-header seed-list-header--variant_mediumWeak hl-repo-header', title: r.root ?? '' }, r.name), mine.map(draw)];
+        });
 
-  const unhandedRows = data.unhanded.map((/** @type {any} */ c) =>
+  const unhanded = data.unhanded.filter(shown);
+  /** @param {any} c */
+  const unhandedRow = (c) =>
     h(
       'div',
       { class: 'seed-list-item__root', title: c.files.join('\n') },
@@ -494,8 +676,7 @@ async function renderOverview() {
         h('span', { class: 'seed-list-item__detail' }, `${c.path} · 대상 ${c.base}`),
       ),
       h('div', { class: 'seed-list-item__suffix' }, badge('warning', '인계 안 됨')),
-    ),
-  );
+    );
   const uncheckedNote = data.unchecked.length
     ? h(
         'p',
@@ -506,18 +687,19 @@ async function renderOverview() {
     : null;
 
   // Sections below the waiting approvals are drawn only when they have rows.
-  /** @param {string} title @param {Child[]} rows @param {Child} [note] */
-  const optional = (title, rows, note = null) => (rows.length || note ? h('div', {}, listSection(title, rows, `${title} 항목이 없습니다.`), note) : null);
+  /** @param {string} title @param {any[]} items @param {Child} [note] @param {(x: any) => Child} [draw] */
+  const optional = (title, items, note = null, draw = row) => (items.length || note ? h('div', {}, listSection(title, items.length, grouped(items, draw), `${title} 항목이 없습니다.`), note) : null);
   replace(
     main,
     h('h1', { class: 'hl-title' }, '전체 목록'),
-    permits.length ? listSection('탐침 실행 허락 대기', permits.map(row), '') : null,
-    listSection('승인 대기', waiting.map(row), '승인을 기다리는 인계가 없습니다.'),
-    optional('반영 대기', applying.map(row), applying.length ? h('p', { class: 'hl-empty hl-small' }, `다음 단계: ${APPLY_HINT}`) : null),
-    optional('인계되지 않은 변경', unhandedRows, uncheckedNote),
-    optional(`오래된 미처리 건 (${data.staleDays}일 이상)`, stale.map(row)),
-    optional('진행 중', open.map(row)),
-    optional('최근 끝난 작업', done.map(row)),
+    many ? repoFilter(repos, chosen) : null,
+    permits.length ? listSection('탐침 실행 허락 대기', permits.length, grouped(permits, row), '') : null,
+    listSection('승인 대기', waiting.length, grouped(waiting, row), '승인을 기다리는 인계가 없습니다.'),
+    optional('반영 대기', applying, applying.length ? h('p', { class: 'hl-empty hl-small' }, `다음 단계: ${APPLY_HINT}`) : null),
+    optional('인계되지 않은 변경', unhanded, uncheckedNote, unhandedRow),
+    optional(`오래된 미처리 건 (${data.staleDays}일 이상)`, stale),
+    optional('진행 중', open),
+    optional('최근 끝난 작업', done),
   );
 }
 
@@ -553,10 +735,8 @@ function changedFiles(files) {
   const groups = [...FILE_STATUS, ['?', 'neutral', '기타']];
   const of = (/** @type {string} */ s) => files.filter((f) => (s === '?' ? !known.has(f.status) : f.status === s));
   const counts = groups.map(([s, , label]) => [label, of(s).length]).filter(([, n]) => n);
-  return h(
-    'details',
-    {},
-    h('summary', {}, `변경 파일 ${files.length}개`, counts.length ? h('span', { class: 'hl-small' }, ` (${counts.map(([label, n]) => `${label} ${n}`).join(' · ')})`) : null),
+  return fold(
+    { title: [`변경 파일 ${files.length}개`, counts.length ? h('span', { class: 'hl-muted hl-small' }, ` (${counts.map(([label, n]) => `${label} ${n}`).join(' · ')})`) : null], class: 'hl-x-files-fold' },
     h(
       'div',
       { class: 'hl-stack' },
@@ -582,31 +762,33 @@ function boundaryCard(task) {
     'section',
     { class: 'hl-card' },
     h('h2', { class: 'hl-section-title' }, '작업 경계'),
-    changedFiles(input.source.files),
     h(
-      'details',
-      {},
-      h('summary', {}, '자세히'),
-      h(
-        'dl',
-        { class: 'hl-meta' },
-        h('dt', {}, '작업 ID'),
-        h('dd', {}, h('code', {}, task.taskId)),
-        h('dt', {}, '저장소'),
-        h('dd', {}, h('code', {}, input.repo.root)),
-        h('dt', {}, '검토 대상 상태'),
-        h('dd', {}, '소스 ', h('code', {}, short(input.source.hash)), ' · merge-base ', h('code', {}, input.base.mergeBase.slice(0, 12))),
-        h('dt', {}, '인계 방식'),
-        h('dd', {}, input.trigger === 'manual' ? '수동 요청' : '자동', input.sdlcTaskRef ? ` · ${input.sdlcTaskRef}` : ''),
-        h('dt', {}, '준비 시각'),
-        h('dd', {}, timeAgo(input.createdAt)),
-        h('dt', {}, '자료'),
+      'div',
+      { class: 'seed-accordion__root seed-accordion__root--variant_separated-size_medium' },
+      changedFiles(input.source.files),
+      fold(
+        { title: '자세히', class: 'hl-x-more' },
         h(
-          'dd',
-          {},
-          input.materials.length
-            ? h('ul', { class: 'hl-files' }, input.materials.map((/** @type {any} */ m) => h('li', {}, h('span', { class: 'hl-muted' }, `${m.role} `), h('code', {}, m.ref), h('span', { class: 'hl-muted' }, ` ${short(m.sha256)}`))))
-            : '없음',
+          'dl',
+          { class: 'hl-meta' },
+          h('dt', {}, '작업 ID'),
+          h('dd', {}, h('code', {}, task.taskId)),
+          h('dt', {}, '저장소'),
+          h('dd', {}, h('code', {}, input.repo.root)),
+          h('dt', {}, '검토 대상 상태'),
+          h('dd', {}, '소스 ', h('code', {}, short(input.source.hash)), ' · merge-base ', h('code', {}, input.base.mergeBase.slice(0, 12))),
+          h('dt', {}, '인계 방식'),
+          h('dd', {}, input.trigger === 'manual' ? '수동 요청' : '자동', input.sdlcTaskRef ? ` · ${input.sdlcTaskRef}` : ''),
+          h('dt', {}, '준비 시각'),
+          h('dd', {}, timeAgo(input.createdAt)),
+          h('dt', {}, '자료'),
+          h(
+            'dd',
+            {},
+            input.materials.length
+              ? h('ul', { class: 'hl-files' }, input.materials.map((/** @type {any} */ m) => h('li', {}, h('span', { class: 'hl-muted' }, `${m.role} `), h('code', {}, m.ref), h('span', { class: 'hl-muted' }, ` ${short(m.sha256)}`))))
+              : '없음',
+          ),
         ),
       ),
     ),
@@ -675,18 +857,16 @@ function redesignCallout(repeated) {
 
 const discardButton = button(BUTTON.critical, '작업 폐기', () => void discardTask());
 /** Discard is rare and cannot be undone: folded under 위험 영역 at the end of 작업 정보, away from the judgment. */
-const discardSection = h(
-  'details',
-  { class: 'hl-x-danger' },
-  h('summary', {}, '위험 영역'),
+const discardSection = fold(
+  { title: '위험 영역', class: 'hl-x-danger' },
   h('div', { class: 'hl-stack-tight' }, h('div', { class: 'hl-row' }, discardButton), h('p', { class: 'hl-muted hl-small' }, '이 인계를 끝냅니다. 폐기한 작업은 판정하거나 반영할 수 없습니다.')),
 );
 
 async function discardTask() {
   if (!judge) return;
   const j = judge;
-  if (!(await confirmDialog('이 인계를 폐기할까요? 폐기한 작업은 판정하거나 반영할 수 없습니다.', '폐기', { danger: true }))) return;
-  await judgeStep(j, '폐기 실패', () => post(`/api/tasks/${encodeURIComponent(j.task.taskId)}/discard`, { reason: 'user' }));
+  if (!(await confirmDialog({ title: '이 인계를 폐기할까요?', description: '폐기한 작업은 판정하거나 반영할 수 없습니다.', confirm: '폐기', danger: true }))) return;
+  await judgeStep(j, '폐기 실패', '작업을 폐기했습니다', () => post(`/api/tasks/${encodeURIComponent(j.task.taskId)}/discard`, { reason: 'user' }));
 }
 
 /** @param {any} task */
@@ -710,8 +890,6 @@ let permitReason = { sha: '', text: '' };
 function permitPanel(task) {
   const request = task.probePermit.request;
   if (permitReason.sha !== request.sha256) permitReason = { sha: request.sha256, text: '' };
-  // Shown only with a failure; empty, it would add a gap above the buttons.
-  const status = h('div', { hidden: true });
   const allow = /** @type {HTMLButtonElement} */ (button(BUTTON.primary, '허락하고 실행', () => void decide('allowed')));
   const deny = /** @type {HTMLButtonElement} */ (button(BUTTON.outline, '거절', () => void decide('denied')));
   const sync = () => {
@@ -719,17 +897,18 @@ function permitPanel(task) {
   };
   /** @param {'allowed' | 'denied'} decision */
   async function decide(decision) {
-    if (decision === 'allowed' && !(await confirmDialog('이 명령들을 base와 head 임시 worktree에서 실행해도 될까요? 이 저장소에서 같은 명령은 다시 묻지 않습니다.', '실행'))) return;
+    if (decision === 'allowed' && !(await confirmDialog({ title: '명령을 실행할까요?', description: '이 명령들을 base와 head 임시 worktree에서 실행합니다. 이 저장소에서 같은 명령은 다시 묻지 않습니다.', confirm: '실행' }))) return;
     allow.disabled = true;
     deny.disabled = true;
+    clearBanner();
     try {
       await post(`/api/tasks/${encodeURIComponent(task.taskId)}/probe-permit`, { requestSha256: request.sha256, decision, ...(decision === 'denied' ? { reason: permitReason.text.trim() } : {}) });
       permitReason = { sha: '', text: '' };
+      notify(decision === 'allowed' ? '허락했습니다. 에이전트가 탐침을 실행합니다' : '거절했습니다. 에이전트가 이유를 받습니다');
       await loadTask(task.taskId, { force: true });
     } catch (err) {
       const e = /** @type {ApiError} */ (err);
-      replace(status, callout('critical', '답을 저장하지 못함', e.message));
-      status.hidden = false;
+      showBanner('critical', '답을 저장하지 못함', e.message);
       allow.disabled = false;
       sync();
     }
@@ -752,7 +931,6 @@ function permitPanel(task) {
       ),
     ),
     fieldBlock('거절 이유 (거절할 때 필수)', textInput({ value: permitReason.text, multiline: true, label: '거절 이유', oninput: (v) => { permitReason.text = v; sync(); } }), '에이전트가 이 이유를 받아 탐침 파일을 고칩니다.'),
-    status,
     h('div', { class: 'hl-row' }, allow, deny),
   ];
 }
@@ -760,18 +938,17 @@ function permitPanel(task) {
 // ------------------------------------------------------------------ explanation and judgment
 
 /**
- * A radio group styled as a SEED segmented control, with any options. Starts empty.
- * `titles` are tooltips that say what an option means; `tones` colour an option's label while it
- * is chosen. With `key`, each option gets `data-key="<key>:<value>"`, which keeps focus across a
- * redraw.
- * @param {{ label: string, options: [string, string][], value: string | null, disabled?: boolean, titles?: Record<string, string>, tones?: Record<string, Tone>, key?: string, onchange: (value: string) => void }} o
+ * A view switch styled as a SEED segmented control, with any options. `tones` colour an option's
+ * label while it is chosen. With `key`, each option gets `data-key="<key>:<value>"`, which keeps
+ * focus across a redraw.
+ * @param {{ label: string, options: [string, string][], value: string | null, tones?: Record<string, Tone>, key?: string, onchange: (value: string) => void }} o
  */
-function choiceControl({ label, options, value, disabled = false, titles = {}, tones = {}, key, onchange }) {
+function choiceControl({ label, options, value, tones = {}, key, onchange }) {
   const root = h('div', { class: 'seed-segmented-control__root hl-decision hl-choice', role: 'radiogroup', 'aria-label': label });
   root.style.setProperty('--segment-count', String(options.length));
   root.append(h('div', { class: 'seed-segmented-control__indicator', 'aria-hidden': 'true' }));
   /** @type {HTMLButtonElement[]} */
-  const items = options.map(([v, text]) => h('button', { type: 'button', role: 'radio', class: 'seed-segmented-control__item', 'data-value': v, 'data-tone': tones[v], 'data-key': key && `${key}:${v}`, disabled, title: titles[v] }, text));
+  const items = options.map(([v, text]) => h('button', { type: 'button', role: 'radio', class: 'seed-segmented-control__item', 'data-value': v, 'data-tone': tones[v], 'data-key': key && `${key}:${v}` }, text));
   root.append(...items);
   /** @param {string | null} v */
   const set = (v) => {
@@ -792,6 +969,37 @@ function choiceControl({ label, options, value, disabled = false, titles = {}, t
   });
   set(value);
   return root;
+}
+
+/**
+ * An answer picked from a few options, each shown with what it means: a SEED radio group whose
+ * native inputs lie invisible over the marks, as in keepBox. Starts empty when `value` is null.
+ * Each input gets `data-key="<name>:<value>"`, which keeps focus across a redraw.
+ * @param {{ label: string, name: string, options: [string, string][], help: Record<string, string>, value: string | null, disabled?: boolean, onchange: (value: string) => void }} o
+ */
+function radioGroup({ label, name, options, help, value, disabled = false, onchange }) {
+  const parts = options.map(([v, text]) => {
+    const icon = svgEl('svg', { class: 'seed-radiomark__icon seed-radiomark__icon--tone_brand seed-radiomark__icon--size_medium', viewBox: '0 0 8 8', 'aria-hidden': 'true' }, svgEl('circle', { cx: 4, cy: 4, r: 4 }));
+    const descId = `${name}-${v}-help`;
+    const input = h('input', { type: 'radio', class: 'hl-mark-input', name, value: v, 'aria-label': text, 'aria-describedby': descId, 'data-key': `${name}:${v}`, disabled });
+    input.checked = v === value;
+    const mark = h('div', { class: 'seed-radiomark__root seed-radiomark__root--tone_brand seed-radiomark__root--size_medium' }, icon, input);
+    const caption = h('span', { class: 'seed-radio__label seed-radio__label--size_medium seed-radio__label--weight_regular hl-radio-label' }, h('span', {}, text), h('span', { class: 'hl-radio-help', id: descId }, help[v]));
+    const root = h('label', { class: 'seed-radio__root seed-radio__root--size_medium' }, mark, caption);
+    for (const el of [root, mark, icon, caption]) el.toggleAttribute('data-disabled', disabled);
+    return { input, marks: [mark, icon], root };
+  });
+  const sync = () => {
+    for (const p of parts) for (const el of p.marks) el.toggleAttribute('data-checked', p.input.checked);
+  };
+  for (const p of parts) {
+    p.input.addEventListener('change', () => {
+      sync();
+      onchange(p.input.value);
+    });
+  }
+  sync();
+  return h('div', { class: 'seed-radio-group hl-radios', role: 'radiogroup', 'aria-label': label }, parts.map((p) => p.root));
 }
 
 /** What the spec becomes when a reverted step cites it. @type {[string, string][]} */
@@ -880,19 +1088,6 @@ const chevron = () => {
   return svg;
 };
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-/**
- * @param {string} tag
- * @param {Record<string, string | number>} attrs
- * @param {...(Node | string)} children
- */
-function svgEl(tag, attrs, ...children) {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-  el.append(...children);
-  return el;
-}
-
 /**
  * A label on the judgment screen; `mono` sets code names in the code font.
  * @param {string} label @param {Tone} [tone] @param {Record<string, unknown> & { mono?: boolean }} [props]
@@ -920,26 +1115,24 @@ const locText = (loc) => (loc.lines ? `${loc.file}:${loc.lines[0]}${loc.lines[1]
 function evidenceChip({ f, evidence: ev, key }) {
   if (!ev) return null;
   const probe = f.task.judge.probes.find((/** @type {any} */ p) => p.id === ev.probe);
-  const open = f.openProbes.has(key);
-  const details = h(
-    'details',
-    { class: 'hl-x-evidence', open },
-    h('summary', { class: CHIP.warning }, h('span', { class: 'seed-badge__label' }, `실행 확인 · ${ev.text}`)),
+  return fold(
+    {
+      title: ev.text,
+      prefix: badge('positive', '실행 확인'),
+      open: f.openProbes.has(key),
+      class: 'hl-x-evidence',
+      ontoggle: (open) => void (open ? f.openProbes.add(key) : f.openProbes.delete(key)),
+    },
     probe
       ? h(
           'div',
-          { class: 'hl-stack-tight hl-x-evidence-body' },
+          { class: 'hl-stack-tight' },
           h('div', { class: 'hl-row' }, h('strong', {}, probe.title), probe.same ? badge('neutral', 'base와 같음') : null),
           h('code', { class: 'hl-command' }, commandText(probe.run)),
           h('div', { class: 'hl-compare' }, h('div', {}, h('span', { class: 'hl-muted hl-small' }, '변경 전'), outputBlock(probe.base)), h('div', {}, h('span', { class: 'hl-muted hl-small' }, '변경 후'), outputBlock(probe.head))),
         )
-      : h('p', { class: 'hl-muted hl-small hl-x-evidence-body' }, `탐침 ${ev.probe}의 실행 기록을 찾지 못했습니다.`),
+      : h('p', { class: 'hl-muted hl-small' }, `탐침 ${ev.probe}의 실행 기록을 찾지 못했습니다.`),
   );
-  details.addEventListener('toggle', () => {
-    if (details.open) f.openProbes.add(key);
-    else f.openProbes.delete(key);
-  });
-  return details;
 }
 
 // ---------------------------------------------- sides
@@ -1647,26 +1840,20 @@ function judgmentBar({ f, item }) {
     : null;
   let spec = null;
   if (item.kind === 'step' && v === 'revert' && item.data.citesSpec) {
-    const help = h('span', { class: 'seed-field__description' }, SPEC_CHOICE_HELP[f.specChoices.get(item.id) ?? ''] ?? '');
     spec = fieldBlock(
       'spec 처리',
-      h(
-        'div',
-        { class: 'hl-stack-tight' },
-        choiceControl({
-          label: 'spec 처리',
-          options: SPEC_CHOICE_OPTIONS,
-          value: f.specChoices.get(item.id) ?? null,
-          titles: SPEC_CHOICE_HELP,
-          onchange: (x) => {
-            f.specChoices.set(item.id, x);
-            f.dirty = true;
-            help.textContent = SPEC_CHOICE_HELP[x] ?? '';
-            refreshChrome(f);
-          },
-        }),
-        help,
-      ),
+      radioGroup({
+        label: 'spec 처리',
+        name: `spec-${item.id}`,
+        options: SPEC_CHOICE_OPTIONS,
+        help: SPEC_CHOICE_HELP,
+        value: f.specChoices.get(item.id) ?? null,
+        onchange: (x) => {
+          f.specChoices.set(item.id, x);
+          f.dirty = true;
+          refreshChrome(f);
+        },
+      }),
     );
   }
   return bar(text || spec ? h('div', { class: 'hl-stack' }, text, spec) : null);
@@ -1920,7 +2107,8 @@ function anchorChips(anchors) {
 }
 
 /**
- * A checkbox kept in the form.
+ * A checkbox kept in the form: a SEED checkbox whose native input lies invisible over the mark.
+ * The mark and its icon take the input's state as data attributes.
  * @param {JudgeForm} f
  * @param {string} label
  * @param {boolean} checked
@@ -1929,13 +2117,20 @@ function anchorChips(anchors) {
  * @param {string} [describedBy]
  */
 function keepBox(f, label, checked, key, onchange, describedBy) {
-  const input = h('input', { type: 'checkbox', 'data-key': key, disabled: f.busy || !mayAccept(f), 'aria-describedby': describedBy });
+  const input = h('input', { type: 'checkbox', class: 'hl-mark-input', 'data-key': key, disabled: f.busy || !mayAccept(f), 'aria-describedby': describedBy });
   input.checked = checked;
+  const icon = svgEl('svg', { class: 'seed-checkmark__icon seed-checkmark__icon--variant_square seed-checkmark__icon--size_medium-variant_square seed-checkmark__icon--variant_square-tone_brand', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svgEl('path', { d: 'M4 12.5 9.5 18 20 6.5' }));
+  const mark = h('div', { class: 'seed-checkmark__root seed-checkmark__root--variant_square seed-checkmark__root--size_medium seed-checkmark__root--variant_square-tone_brand' }, icon, input);
+  const text = h('span', { class: 'seed-checkbox__label seed-checkbox__label--size_medium seed-checkbox__label--weight_regular' }, label);
+  const root = h('label', { class: 'seed-checkbox__root seed-checkbox__root--size_medium hl-x-keep' }, mark, text);
+  for (const el of [mark, icon]) el.toggleAttribute('data-checked', checked);
+  for (const el of [root, mark, icon, text]) el.toggleAttribute('data-disabled', input.disabled);
   input.addEventListener('change', () => {
+    for (const el of [mark, icon]) el.toggleAttribute('data-checked', input.checked);
     onchange(input.checked);
     f.dirty = true;
   });
-  return h('label', { class: 'hl-x-keep' }, input, label);
+  return root;
 }
 
 /** @param {JudgeForm} f */
@@ -1995,7 +2190,6 @@ function panelDecision(f) {
 /** The spec's lifetime, chosen only when everything is accepted. @param {JudgeForm} f @param {boolean} accept */
 function lifetimeBlock(f, accept) {
   const j = f.task.judge;
-  const help = h('span', { class: 'seed-field__description' }, AFTER_MERGE_HELP[f.afterMerge] ?? '');
   const owner = h('div', {});
   const drawOwner = () =>
     replace(
@@ -2010,25 +2204,20 @@ function lifetimeBlock(f, accept) {
     { class: 'hl-x-decision' },
     h('h3', { class: 'hl-x-step-title' }, '머지할 때 spec 처리'),
     h('div', { class: 'hl-x-chips' }, j.specs.map((/** @type {string} */ r) => chip(r, 'neutral', { mono: true }))),
-    h(
-      'div',
-      { class: 'hl-stack-tight' },
-      choiceControl({
-        label: 'spec 수명',
-        options: AFTER_MERGE_OPTIONS,
-        value: f.afterMerge,
-        disabled: !accept || f.busy,
-        titles: AFTER_MERGE_HELP,
-        onchange: (v) => {
-          f.afterMerge = v;
-          f.dirty = true;
-          help.textContent = AFTER_MERGE_HELP[v] ?? '';
-          drawOwner();
-          refreshChrome(f);
-        },
-      }),
-      help,
-    ),
+    radioGroup({
+      label: 'spec 수명',
+      name: 'after-merge',
+      options: AFTER_MERGE_OPTIONS,
+      help: AFTER_MERGE_HELP,
+      value: f.afterMerge,
+      disabled: !accept || f.busy,
+      onchange: (v) => {
+        f.afterMerge = v;
+        f.dirty = true;
+        drawOwner();
+        refreshChrome(f);
+      },
+    }),
     owner,
   );
 }
@@ -2104,6 +2293,25 @@ function newJudgeForm(task) {
   };
 }
 
+/** The radius of the progress ring, in a 24-unit box with a 3-unit stroke (SEED progress-circle size 24). */
+const RING_R = 10.5;
+
+/**
+ * How far the judgment is: a SEED progress circle filled by the share done, then n/N.
+ * @param {{ done: number, total: number }} p
+ */
+function progressRing({ done, total }) {
+  const length = 2 * Math.PI * RING_R;
+  const ring = svgEl(
+    'svg',
+    { class: 'seed-progress-circle__root seed-progress-circle__root--tone_brand seed-progress-circle__root--size_24 hl-progress', viewBox: '0 0 24 24', role: 'progressbar', 'aria-label': '판정한 항목', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': done },
+    svgEl('circle', { class: 'seed-progress-circle__track', cx: 12, cy: 12, r: RING_R }),
+  );
+  // A round cap would draw a dot for nothing done.
+  if (done) ring.append(svgEl('circle', { class: 'seed-progress-circle__range', cx: 12, cy: 12, r: RING_R, transform: 'rotate(-90 12 12)', 'stroke-dasharray': `${(length * done) / total} ${length}` }));
+  return h('span', { class: 'hl-progress-count' }, ring, `${done}/${total}`);
+}
+
 /** Progress over the items to judge: n of N done. @param {JudgeForm} f @param {'step' | 'unexplained'} [kind] */
 function progressOf(f, kind) {
   const items = allItems(f).filter((i) => !kind || i.kind === kind);
@@ -2169,7 +2377,7 @@ const panelHead = (f, title, under) =>
  * @param {ParentNode} root
  */
 function noKeyboard(root) {
-  for (const el of root.querySelectorAll('button, a[href], summary, input[type="checkbox"], [role="radio"]')) /** @type {HTMLElement} */ (el).tabIndex = -1;
+  for (const el of root.querySelectorAll('button, a[href], summary, input[type="checkbox"], input[type="radio"], [role="radio"]')) /** @type {HTMLElement} */ (el).tabIndex = -1;
 }
 
 /** @param {JudgeForm} f @param {ExplainTab} tab */
@@ -2184,7 +2392,7 @@ function goTab(f, tab) {
 /** Tab badges, progress, prev/next and the save button: everything that follows the form. @param {JudgeForm} f */
 function refreshChrome(f) {
   const all = progressOf(f);
-  const count = all.done === all.total ? badge('positive', '✓') : badge('neutral', `${all.done}/${all.total}`);
+  const count = progressRing(all);
   const attention = attentionCount(latest);
   const empty = nothingToRecord(f.task.judge);
   /** @param {ExplainTab} id @param {string} label */
@@ -2273,13 +2481,14 @@ function explainScreen(f) {
 }
 
 /**
- * Run a request that changes the task; a failure shows in the banner.
+ * Run a request that changes the task; success shows in a snackbar, a failure in the banner.
  * @param {JudgeForm} f
- * @param {string} title
+ * @param {string} title what failed
+ * @param {string} done what was done
  * @param {() => Promise<unknown>} work
  * @returns {Promise<boolean>} whether the request succeeded
  */
-async function judgeStep(f, title, work) {
+async function judgeStep(f, title, done, work) {
   f.busy = true;
   clearBanner();
   refreshChrome(f);
@@ -2287,6 +2496,7 @@ async function judgeStep(f, title, work) {
     await work();
     f.dirty = false;
     clearBanner();
+    notify(done);
     await loadTask(f.task.taskId, { force: true });
     return true;
   } catch (err) {
@@ -2298,12 +2508,15 @@ async function judgeStep(f, title, work) {
   }
 }
 
+/** What the snackbar says after a save. @type {Record<'accepted' | 'asked' | 'returned', string>} */
+const SAVED = { accepted: '서명하고 저장했습니다', asked: '질문을 보냈습니다', returned: '되돌림으로 저장했습니다' };
+
 async function saveJudgment() {
   if (!judge || judgeBlockers(judge).length) return;
   const f = judge;
   const j = f.task.judge;
   const outcome = outcomeOf(f);
-  if (outcome === 'returned' && !(await confirmDialog('되돌림이 있어 작업이 에이전트에게 돌아갑니다. PR은 열리지 않습니다. 저장할까요?', '되돌림으로 저장', { danger: true }))) return;
+  if (outcome === 'returned' && !(await confirmDialog({ title: '되돌림으로 저장할까요?', description: '되돌림이 있어 작업이 에이전트에게 돌아갑니다. PR은 열리지 않습니다.', confirm: '되돌림으로 저장', danger: true }))) return;
   const items = allItems(f)
     .filter((i) => !i.data.carried)
     .map((i) => {
@@ -2326,7 +2539,7 @@ async function saveJudgment() {
         ...(j.specs.length ? { specAfterMerge: { action: f.afterMerge, ...(f.afterMerge === 'keep' && f.owner.trim() ? { owner: f.owner.trim() } : {}) } } : {}),
       }
     : {};
-  const saved = await judgeStep(f, '판정을 저장하지 못함', () =>
+  const saved = await judgeStep(f, '판정을 저장하지 못함', SAVED[outcome], () =>
     post(`/api/tasks/${encodeURIComponent(f.task.taskId)}/judge`, { draftSha256: f.task.draftSha256, sourceHash: f.task.input.source.hash, items, ...extras }),
   );
   if (saved && accepted) await offerClose();
@@ -2339,10 +2552,10 @@ async function saveJudgment() {
  * banner.
  */
 async function offerClose() {
-  if (!(await confirmDialog('서명을 마쳤습니다. 대시보드를 닫을까요?', '닫기'))) return;
+  if (!(await confirmDialog({ title: '서명을 마쳤습니다', description: '대시보드를 닫을까요?', confirm: '닫기', alert: false }))) return;
   window.close();
   window.setTimeout(() => {
-    if (!window.closed) void confirmDialog('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.', '확인', { cancel: false });
+    if (!window.closed) void confirmDialog({ title: '탭을 닫지 못했습니다', description: '브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.', confirm: '확인', cancel: false, alert: false });
   }, 300);
 }
 
@@ -2368,11 +2581,9 @@ function judgmentSummaryCard(task) {
   const verdictTone = (v) => (ACCEPTING.has(v) ? 'positive' : v === 'revert' || v === 'split' ? 'critical' : 'informative');
   return [
     h('div', { class: 'hl-spread' }, h('h2', { class: 'hl-x-h2' }, message || '판정 내용'), badge(/** @type {Tone} */ (tone), label, BADGE_LARGE)),
-    h(
-      'details',
-      { class: 'hl-small' },
-      h('summary', {}, timeAgo(a.judgedAt), ' 판정 · 자세히'),
-      h('span', { class: 'hl-muted' }, `판정 ${a.id} · head ${a.target.headSha ? a.target.headSha.slice(0, 12) : '알 수 없음'}${a.basedOn ? ` · 이전 판정 ${a.basedOn}` : ''}`),
+    fold(
+      { title: [timeAgo(a.judgedAt), ' 판정 · 자세히'], class: 'hl-x-more' },
+      h('span', { class: 'hl-muted hl-small' }, `판정 ${a.id} · head ${a.target.headSha ? a.target.headSha.slice(0, 12) : '알 수 없음'}${a.basedOn ? ` · 이전 판정 ${a.basedOn}` : ''}`),
     ),
     h(
       'ul',

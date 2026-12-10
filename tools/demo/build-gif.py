@@ -2,7 +2,7 @@
 usage: python build-gif.py <work dir> <out.gif> [--start-work-sec S] [--handoff-done-sec S]
        [--approval-start-sec S] [--approval-end-sec S] [--intro-hold-frame N] [--sample-sec S]
 
-The defaults are the values picked by hand for the 2026-12-08 take. Re-pick them for every
+The defaults are the values picked by hand for the second 2026-12-10 take (SEED recipes). Re-pick them for every
 new recording (see milestones.sh and README.md).
 """
 import argparse
@@ -17,11 +17,11 @@ ap.add_argument('--intro-hold-frame', type=int, default=17,
                 help='intro frame index held for 3.2 s: the first one after the spec is printed')
 ap.add_argument('--start-work-sec', type=float, default=4.0,
                 help='seconds into the recording when the request is sent and the agent starts')
-ap.add_argument('--handoff-done-sec', type=float, default=85,
+ap.add_argument('--handoff-done-sec', type=float, default=98,
                 help='last frame at or before this second is the finished handoff report')
-ap.add_argument('--approval-start-sec', type=float, default=94.5,
+ap.add_argument('--approval-start-sec', type=float, default=673.7,
                 help='first second of the approval being applied, after the dashboard closes')
-ap.add_argument('--approval-end-sec', type=float, default=116,
+ap.add_argument('--approval-end-sec', type=float, default=692.5,
                 help='last second of the approval scene')
 ap.add_argument('--sample-sec', type=float, default=3,
                 help='seconds of real time between frames kept while the agent works')

@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { rename } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -23,10 +24,12 @@ const EXACT = /^\d{4}\. \d{1,2}\. \d{1,2}\. (오전|오후) \d{1,2}:\d{2}:\d{2}$
 
 /**
  * A waiting task in the clone, and a signed one with the same summary in a second worktree
- * named `second`; the dashboard open on the list.
+ * named `second`; with `shop`, also a waiting task with that summary from another repository
+ * in a folder named `shop`. The dashboard open on the list.
  * @param {import('node:test').TestContext} t
+ * @param {{ shop?: boolean }} [options]
  */
-async function openList(t) {
+async function openList(t, { shop = false } = {}) {
   const pw = await import(pathToFileURL(path.join(/** @type {string} */ (PLAYWRIGHT_CORE), 'index.mjs')).href);
   const { chromium } = pw.default ?? pw;
   const waiting = await judgedTask();
@@ -36,6 +39,13 @@ async function openList(t) {
   const prepared = await prepareHandoff({ cwd: second, home, specs: [SPEC] });
   await handIn({ home, taskId: prepared.taskId, sourceHash: prepared.source.hash });
   await judge({ home, taskId: prepared.taskId, sourceHash: prepared.source.hash });
+  if (shop) {
+    const other = await judgedTask();
+    const dir = path.join(path.dirname(other.repo.dir), 'shop');
+    await rename(other.repo.dir, dir);
+    const handed = await prepareHandoff({ cwd: dir, home, specs: [SPEC] });
+    await handIn({ home, taskId: handed.taskId, sourceHash: handed.source.hash });
+  }
 
   const server = await createDashboardServer({ home, port: 0, version: '0.0.0-test', codeHash: 'test', keystore: 'file' });
   t.after(() => server.close());
@@ -97,5 +107,49 @@ test('browser: a signed task has the judge screen frame: head, title with tabs o
   await page.locator('.hl-x-nav').getByRole('tab', { name: '개요' }).click();
   assert.equal(await page.locator('.hl-x-nav').getByRole('tab', { name: '개요' }).getAttribute('aria-selected'), 'true');
   assert.match(await page.locator('.hl-x-panel:visible').innerText(), /작업 경계[\s\S]*변경 파일 2개/);
+  assert.deepEqual(errors, []);
+});
+
+/** @param {any} page */
+const chips = (page) => page.getByRole('group', { name: '저장소' }).getByRole('button');
+
+test('browser: with one repository the list has no repository filter or headers', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openList(t);
+  assert.equal(await chips(page).count(), 0);
+  assert.equal(await page.locator('.hl-list-card .seed-list-header').count(), await page.locator('.hl-list-card').count(), 'one header per section, none per repository');
+  assert.match(await rowsOf(page, '승인 대기').first().locator('.seed-list-item__detail').innerText(), /^feat · 갱신 방금$/);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: with two repositories rows sit under their repository, and a filter narrows them across reloads', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, first } = await openList(t, { shop: true });
+  // Repositories in name order; the clone's folder (`repo`) comes before `shop`.
+  assert.deepEqual(await chips(page).allInnerTexts(), ['전체', first, 'shop']);
+  assert.equal(await chips(page).getByText('전체').getAttribute('aria-pressed'), 'true');
+  const waiting = page.locator('.hl-list-card', { has: page.locator('.seed-list-header').getByText('승인 대기', { exact: true }) });
+  assert.deepEqual(await waiting.locator('.hl-repo-header').allInnerTexts(), [first, 'shop']);
+  // Same title from another repository: its header tells them apart, no worktree badge.
+  const shopRow = waiting.locator('a.seed-list-item__root', { hasNotText: '작업 트리' });
+  assert.equal(await shopRow.locator('.seed-list-item__title').innerText(), SUMMARY);
+  // Two worktrees of one repository still name theirs.
+  assert.match(await rowsOf(page, '반영 대기').first().locator('.seed-list-item__title').innerText(), /작업 트리 second$/);
+
+  await chips(page).getByText('shop', { exact: true }).click();
+  await page.waitForURL(/\?repo=r-/);
+  await page.locator('.hl-list-card', { hasText: '반영 대기' }).waitFor({ state: 'detached' });
+  const narrowed = async () => {
+    assert.equal(await chips(page).getByText('shop', { exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await rowsOf(page, '승인 대기').locator('.seed-list-item__title').allInnerTexts(), [SUMMARY]);
+    assert.equal(await page.locator('.hl-repo-header').count(), 0, 'no repository headers with one chosen');
+    assert.equal(await rowsOf(page, '반영 대기').count(), 0, 'the other repository\'s rows are gone');
+  };
+  await narrowed();
+  await page.reload();
+  await page.locator('.hl-list-card').first().waitFor();
+  await narrowed();
+
+  await chips(page).getByText('전체').click();
+  await rowsOf(page, '반영 대기').first().waitFor();
+  assert.equal(new URL(page.url()).search, '');
   assert.deepEqual(errors, []);
 });

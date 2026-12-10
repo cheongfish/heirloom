@@ -132,7 +132,8 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await page.locator('.hl-x-step .hl-x-chips .hl-x-chip--mono').count(), 0, 'the code box replaces the location chips');
   // The evidence chip opens the probe run it rests on.
   const evidence = page.locator('.hl-x-step .hl-x-evidence');
-  assert.equal(await evidence.locator('summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120');
+  assert.match(await evidence.locator('summary').innerText(), /^실행 확인\s+12개 구매 결제액 108 → 120$/);
+  assert.equal(await evidence.getByText('변경 전').isVisible(), false, 'folded until clicked');
   await evidence.locator('summary').click();
   assert.match(await evidence.innerText(), /변경 전\s*108\s*변경 후\s*120/);
   await page.getByRole('button', { name: '2단계', exact: true }).click();
@@ -167,7 +168,8 @@ test('browser: read every section, then understand every step and sign', { skip,
   await page.getByRole('button', { name: /^1단계/ }).click();
   await page.getByLabel('에이전트에게 물어볼 내용', { exact: true }).fill('12개는 왜 정가인가?');
   assert.equal(await save(page).isDisabled(), false);
-  assert.equal(await tab(page, '이해 점검').innerText().then((/** @type {string} */ s) => s.replace(/\s+/g, ' ').trim()), '이해 점검 ✓');
+  assert.equal(await tab(page, '이해 점검').innerText().then((/** @type {string} */ s) => s.replace(/\s+/g, ' ').trim()), '이해 점검 2/2');
+  assert.equal(await tab(page, '이해 점검').getByRole('progressbar').getAttribute('aria-valuenow'), '2', 'the ring is full');
 
   // A revert outweighs a question; this step cites the spec, so the spec choice is required.
   await pill(page, '되돌림').click();
@@ -176,6 +178,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await page.getByText('되돌리는 이유', { exact: true }).isVisible(), true);
   await page.getByLabel('되돌리는 이유', { exact: true }).fill('경계는 10개로 둔다');
   assert.equal(await save(page).isDisabled(), true, 'the spec choice is still open');
+  assert.match(await page.getByRole('radiogroup', { name: 'spec 처리' }).innerText(), /미룬다\s*맞는 동작이지만 이번에는 하지 않습니다/, 'every choice says what it does before one is picked');
   await page.getByRole('radiogroup', { name: 'spec 처리' }).getByRole('radio', { name: 'spec이 틀렸다' }).click();
   assert.equal(await save(page).isDisabled(), false);
   await tab(page, '결정 기록').click();
@@ -191,8 +194,13 @@ test('browser: read every section, then understand every step and sign', { skip,
   const keep = page.getByRole('checkbox', { name: '저장소에 계속 유지' });
   assert.equal(await keep.isChecked(), true, 'a proposed decision is kept unless unchecked');
   assert.equal(await keep.isDisabled(), false);
+  await page.getByText('저장소에 계속 유지', { exact: true }).click();
+  assert.equal(await keep.isChecked(), false, 'clicking the label clears the box');
+  await keep.click();
+  assert.equal(await keep.isChecked(), true);
   const lifetime = page.getByRole('radiogroup', { name: 'spec 수명' });
-  assert.equal(await lifetime.getByRole('radio', { name: '유지' }).getAttribute('aria-checked'), 'true', 'the project default is chosen first');
+  assert.equal(await lifetime.getByRole('radio', { name: '유지' }).isChecked(), true, 'the project default is chosen first');
+  assert.match(await lifetime.innerText(), /docs\/specs\/archive\//, 'each lifetime says what it does');
   assert.equal(await save(page).isDisabled(), false, 'the owner of a kept spec is optional');
   await page.getByLabel('spec 소유자 (선택)').fill('결제팀');
   assert.equal(await save(page).isDisabled(), false);
@@ -201,13 +209,13 @@ test('browser: read every section, then understand every step and sign', { skip,
   await page.getByText('서명 완료 · 에이전트가 PR을 만들 수 있음').waitFor();
   // Signing offers to close the tab. A page Playwright opened is not one a script may close, so
   // the browser refuses and a dialog, which a refresh cannot clear, asks to close it by hand.
-  const offer = page.locator('dialog.hl-dialog');
-  assert.equal(await offer.locator('p').innerText(), '서명을 마쳤습니다. 대시보드를 닫을까요?');
+  const offer = page.getByRole('dialog');
+  assert.match(await offer.innerText(), /^서명을 마쳤습니다\s+대시보드를 닫을까요\?/);
   await offer.getByRole('button', { name: '닫기', exact: true }).click();
   await page.getByText('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.').waitFor();
   await page.waitForTimeout(1000);
   assert.equal(await page.getByText('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.').isVisible(), true, 'a refresh does not clear it');
-  await page.locator('dialog.hl-dialog').getByRole('button', { name: '확인', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '확인', exact: true }).click();
   await page.locator('dialog').waitFor({ state: 'detached' });
   const done = await page.locator('main').innerText();
   assert.match(done, /이해함\s+할인 경계가 10개에서 100개로 바뀜/);
@@ -293,7 +301,7 @@ test('browser: a behavior and a step a probe backs say 실행 확인 and keep th
   const behave = page.locator('.hl-x-split > .hl-x-code').first();
   assert.match(await behave.locator('.hl-x-code-head').innerText(), /동작\s*실행 확인$/);
   assert.deepEqual(await markStyle(behave.locator('.hl-x-behave mark').first()), { filled: true, dotted: false });
-  assert.equal(await page.locator('.hl-x-panel > .hl-x-evidence summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120', 'the evidence chip stays');
+  assert.match(await page.locator('.hl-x-panel > .hl-x-evidence summary').innerText(), /^실행 확인\s+12개 구매 결제액 108 → 120$/, 'the evidence chip stays');
   await tab(page, '이해 점검').click();
   assert.deepEqual(await markStyle(page.locator('.hl-x-ba-after mark')), { filled: true, dotted: false });
   assert.deepEqual(errors, []);
@@ -325,12 +333,14 @@ test('browser: an unexplained change can be asked about; questions go back witho
   await pill(page, '이해함').click();
   await page.getByRole('button', { name: '2단계', exact: true }).click();
   await pill(page, '이해함').click();
-  assert.match(await tab(page, '이해 점검').innerText(), /✓/);
+  assert.match(await tab(page, '이해 점검').innerText(), /3\/3/);
   assert.equal(await save(page).isDisabled(), false);
   assert.equal(await save(page).innerText(), '질문 보내기');
   await save(page).click();
 
   await page.getByText('질문을 보냄 · 에이전트가 답하면 다시 열림').waitFor();
+  assert.equal(await page.locator('.hl-snackbars').innerText(), '질문을 보냈습니다', 'a snackbar says the save went through');
+  await page.locator('.hl-snackbars .seed-snackbar__root').waitFor({ state: 'detached', timeout: 10_000 });
   await page.waitForTimeout(500);
   assert.equal(await page.locator('dialog').count(), 0, 'only signing offers to close the tab');
   assert.match(await page.locator('main').innerText(), /설명 요청\s+설명되지 않은 변경 src\/cart\.mjs:3 · 이 줄은 왜 바뀌었나\?/);
@@ -384,8 +394,8 @@ test('browser: a revert asks first in the page, then sends the work back', { ski
   await page.getByLabel('되돌리는 이유', { exact: true }).fill('합계도 바꿔야 한다');
   assert.equal(await page.getByRole('radiogroup', { name: 'spec 처리' }).count(), 0, 'a step that cites no spec asks no spec choice');
   await save(page).click();
-  const dialog = page.getByRole('dialog');
-  assert.match(await dialog.innerText(), /되돌림이 있어 작업이 에이전트에게 돌아갑니다/);
+  const dialog = page.getByRole('alertdialog');
+  assert.match(await dialog.innerText(), /^되돌림으로 저장할까요\?\s+되돌림이 있어 작업이 에이전트에게 돌아갑니다/);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await page.locator(':focus').getAttribute('id'), 'judge-submit', 'focus goes back to the save button');
@@ -420,10 +430,15 @@ test('browser: discarding the task is a destructive button folded under 위험 �
   assert.equal(await discard.isVisible(), false, 'hidden until 위험 영역 opens');
   await page.locator('.hl-x-panel summary', { hasText: '위험 영역' }).click();
   await discard.click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('alertdialog');
   assert.match(await dialog.innerText(), /이 인계를 폐기할까요\?/);
+  await dialog.getByRole('button', { name: '취소', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'awaiting_approval', '취소 keeps the task');
+  await discard.click();
   await dialog.getByRole('button', { name: '폐기', exact: true }).click();
   await page.getByText('폐기됨').first().waitFor();
+  assert.equal(await page.locator('.hl-snackbars').innerText(), '작업을 폐기했습니다');
   assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'discarded');
   assert.deepEqual(errors, []);
 });
@@ -468,7 +483,7 @@ test('browser: 줄 짚기 — a step asked shows only its claim and the changed 
   assert.match(await step.locator('.hl-x-pick-result').innerText(), /줄 짚기 맞음\s*고른 줄 src\/cart\.mjs:3/);
   assert.match(await step.locator('.hl-x-body').innerText(), /total\(\)의 비교 기준이 10에서 100으로/);
   assert.equal(await step.locator('.hl-x-step-code .hl-x-code-head').innerText(), 'src/cart.mjs:3');
-  assert.equal(await step.locator('.hl-x-evidence summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120');
+  assert.match(await step.locator('.hl-x-evidence summary').innerText(), /^실행 확인\s+12개 구매 결제액 108 → 120$/);
   assert.equal(await step.locator('.hl-x-pick-ln').count(), 0);
   await pill(page, '이해함').click();
 

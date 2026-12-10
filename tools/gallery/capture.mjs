@@ -6,11 +6,13 @@
 //   PLAYWRIGHT_CORE=<playwright-core dir> CHROMIUM=<chrome binary> \
 //     node tools/gallery/capture.mjs <fixtures dir> <out dir>
 //
-// The server runs on HEIRLOOM_PORT (default 17392) with HEIRLOOM_HOME=<fixtures dir>/home and is
-// stopped by its pid at the end. A port already in use is reported, not taken over.
+// For each width the server runs on HEIRLOOM_PORT (default 17392) with HEIRLOOM_HOME set to a fresh
+// copy of <fixtures dir>/home in <out dir>/home, and is stopped by its pid. The last shots save
+// (sign a task, discard another) on that copy; the fixtures stay as they were. A port already in use
+// is reported, not taken over.
 
 import { spawn } from 'node:child_process';
-import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -29,22 +31,32 @@ const FULL_MAX = 6000;
  * @property {string[]} clicks selectors clicked after the screen is ready
  * @property {'task' | 'page'} kind a task screen fits the window and scrolls its panel; the list scrolls as a page
  * @property {number} [scroll] how far down to scroll the panel after the clicks, from 0 to 1
+ * @property {string} [waitFor] a selector to wait for after the clicks
  */
 
-/** @param {import('./fixtures.mjs').FixtureTask[]} tasks @param {Record<string, number>} stepCounts @returns {Shot[]} */
+/**
+ * @param {import('./fixtures.mjs').FixtureTask[]} tasks
+ * @param {Record<string, number>} stepCounts steps and unexplained changes per task waiting for judgment
+ * @returns {Shot[]}
+ */
 function planShots(tasks, stepCounts) {
   /** @type {Shot[]} */
-  const shots = [{ id: 'list', label: '전체 목록', url: '/', clicks: [], kind: 'page' }];
+  const shots = [
+    { id: 'list', label: '전체 목록', url: '/', clicks: [], kind: 'page' },
+    { id: 'list-repo', label: '전체 목록 / 저장소 dup만', url: '/', clicks: ['.hl-repo-filter button >> text="dup"'], waitFor: '.hl-repo-filter button[aria-pressed="true"]:not(:first-child)', kind: 'page' },
+  ];
   for (const t of tasks) {
     const url = `/r/-/w/-/t/${t.taskId}`;
     const name = `${t.key} (${t.covers.join('; ')})`;
     if (t.screen === 'permit') {
       shots.push({ id: `${t.key}-permit`, label: `${name} · 탐침 실행 허락`, url: `${url}#permit`, clicks: [], kind: 'task' });
+      shots.push({ id: `${t.key}-permit-confirm`, label: `${name} · 탐침 실행 허락 / 실행 확인 창`, url: `${url}#permit`, clicks: ['.hl-x-panel button:has-text("허락하고 실행")'], kind: 'task' });
       shots.push({ id: `${t.key}-overview`, label: `${name} · 개요`, url: `${url}#overview`, clicks: [], kind: 'task' });
       continue;
     }
     if (t.screen === 'finished') {
       shots.push({ id: `${t.key}-approval`, label: `${name} · 판정 내용`, url: `${url}#approval`, clicks: [], kind: 'task' });
+      shots.push({ id: `${t.key}-approval-open`, label: `${name} · 판정 내용 / 자세히 펼침`, url: `${url}#approval`, clicks: ['#panel-approval .hl-x-more > summary'], kind: 'task' });
       shots.push({ id: `${t.key}-overview`, label: `${name} · 개요`, url: `${url}#overview`, clicks: [], kind: 'task' });
       continue;
     }
@@ -57,13 +69,31 @@ function planShots(tasks, stepCounts) {
     for (let i = 0; i < items; i++) {
       shots.push({ id: `${t.key}-steps-${i + 1}`, label: `${name} · 이해 점검 / 항목 ${i + 1}`, url: `${url}#steps`, clicks: [`[data-key="stepnav:${i}"]`], kind: 'task' });
     }
+    if (!shots.some((s) => s.id.endsWith('-steps-evidence'))) {
+      shots.push({ id: `${t.key}-steps-evidence`, label: `${name} · 이해 점검 / 항목 1, 실행 확인 펼침`, url: `${url}#steps`, clicks: ['[data-key="stepnav:0"]', '.hl-x-evidence > summary'], kind: 'task' });
+    }
+    if (!shots.some((s) => s.id.endsWith('-steps-understood'))) {
+      shots.push({ id: `${t.key}-steps-understood`, label: `${name} · 이해 점검 / 항목 1 이해함 (진행 고리)`, url: `${url}#steps`, clicks: ['[data-key="stepnav:0"]', '.hl-x-pill--ok'], kind: 'task' });
+    }
+    if (!shots.some((s) => s.id.endsWith('-steps-revert'))) {
+      shots.push({ id: `${t.key}-steps-revert`, label: `${name} · 이해 점검 / 항목 1 되돌림 (이유, spec 처리)`, url: `${url}#steps`, clicks: ['[data-key="stepnav:0"]', '.hl-x-pill--back'], kind: 'task' });
+    }
     if (t.tall) shots.push({ id: `${t.key}-steps-1-scrolled`, label: `${name} · 이해 점검 / 항목 1, 반쯤 내림`, url: `${url}#steps`, clicks: [], kind: 'task', scroll: 0.5 });
     shots.push({ id: `${t.key}-decision`, label: `${name} · 결정 기록`, url: `${url}#decision`, clicks: [], kind: 'task' });
     shots.push({ id: `${t.key}-info`, label: `${name} · 작업 정보`, url: `${url}#info`, clicks: [], kind: 'task' });
     if (!shots.some((s) => s.id.endsWith('-danger'))) {
+      shots.push({ id: `${t.key}-info-open`, label: `${name} · 작업 정보 / 변경 파일과 자세히 펼침`, url: `${url}#info`, clicks: ['.hl-x-files-fold > summary', '.hl-x-more > summary'], kind: 'task' });
       shots.push({ id: `${t.key}-danger`, label: `${name} · 작업 정보 / 위험 영역 펼침`, url: `${url}#info`, clicks: ['.hl-x-danger > summary'], kind: 'task' });
+      shots.push({ id: `${t.key}-discard-confirm`, label: `${name} · 작업 정보 / 작업 폐기 확인 창`, url: `${url}#info`, clicks: ['.hl-x-danger > summary', '.hl-x-danger button'], kind: 'task' });
     }
   }
+  // Saving shots: the first task signed (the close offer, a snackbar behind it) and the second discarded
+  // (the snackbar). Neither task is shown again.
+  const [signed, discarded] = tasks.filter((t) => t.screen === 'judge');
+  const at = (/** @type {import('./fixtures.mjs').FixtureTask} */ t) => `/r/-/w/-/t/${t.taskId}`;
+  const understood = Array.from({ length: stepCounts[signed.key] }, (_, i) => [`[data-key="stepnav:${i}"]`, '.hl-x-pill--ok']).flat();
+  shots.push({ id: `${signed.key}-signed`, label: `${signed.key} · 서명하고 저장 후 닫기 제안`, url: `${at(signed)}#steps`, clicks: [...understood, '#judge-submit'], waitFor: 'dialog.hl-dialog', kind: 'task' });
+  shots.push({ id: `${discarded.key}-discarded`, label: `${discarded.key} · 작업 폐기 후 알림`, url: `${at(discarded)}#info`, clicks: ['.hl-x-danger > summary', '.hl-x-danger button', 'dialog.hl-dialog button[value="ok"]'], waitFor: '.hl-snackbars .seed-snackbar__root', kind: 'task' });
   return shots;
 }
 
@@ -78,13 +108,17 @@ async function healthy(base) {
 }
 
 /**
- * Start the dashboard on the fixture home; its output goes to <out>/server.log.
- * @param {string} home @param {number} port @param {string} out
+ * Start the dashboard on a fresh copy of the fixture home in <out>/home; its output is added to
+ * <out>/server.log.
+ * @param {string} fixtureHome @param {number} port @param {string} out
  */
-async function startServer(home, port, out) {
+async function startServer(fixtureHome, port, out) {
   const base = `http://127.0.0.1:${port}/`;
   if (await healthy(base)) throw new Error(`port ${port} is already in use; stop that server or set HEIRLOOM_PORT`);
-  const log = await open(path.join(out, 'server.log'), 'w');
+  const home = path.join(out, 'home');
+  await rm(home, { recursive: true, force: true });
+  await cp(fixtureHome, home, { recursive: true });
+  const log = await open(path.join(out, 'server.log'), 'a');
   const child = spawn(process.execPath, [MAIN], { env: { ...process.env, HEIRLOOM_HOME: home, HEIRLOOM_PORT: String(port) }, stdio: ['ignore', log.fd, log.fd] });
   const exited = new Promise((resolve) => child.once('exit', resolve));
   for (let i = 0; i < 100; i++) {
@@ -197,20 +231,35 @@ async function main() {
 
   const pw = await import(pathToFileURL(path.join(PLAYWRIGHT_CORE, 'index.mjs')).href);
   const { chromium } = pw.default ?? pw;
-  const server = await startServer(manifest.home, port, out);
+  await writeFile(path.join(out, 'server.log'), '');
   const browser = await chromium.launch({ executablePath: CHROMIUM, headless: true });
+  /** @type {Awaited<ReturnType<typeof startServer>> | null} */
+  let server = null;
+  const stop = async () => {
+    if (!server) return;
+    process.kill(server.pid, 'SIGTERM');
+    await server.exited;
+    await server.log.close();
+    server = null;
+  };
   try {
-    // How many steps and unexplained changes each task has, for the tasks captured item by item.
-    /** @type {Record<string, number>} */
-    const stepCounts = {};
-    for (const t of manifest.tasks) {
-      if (!t.everyStep) continue;
-      const res = /** @type {any} */ (await (await fetch(`${server.base}api/tasks/${t.taskId}`)).json());
-      stepCounts[t.key] = res.judge.steps.length + res.judge.unexplained.length;
-    }
-    const shots = planShots(manifest.tasks, stepCounts);
+    /** @type {Shot[]} */
+    let shots = [];
     const results = [];
     for (const width of WIDTHS) {
+      // Each width starts from the fixtures as written, since the last shots save.
+      server = await startServer(manifest.home, port, out);
+      if (!shots.length) {
+        // How many steps and unexplained changes each task waiting for judgment has.
+        /** @type {Record<string, number>} */
+        const stepCounts = {};
+        for (const t of manifest.tasks) {
+          if (t.screen !== 'judge') continue;
+          const res = /** @type {any} */ (await (await fetch(`${server.base}api/tasks/${t.taskId}`)).json());
+          stepCounts[t.key] = res.judge.steps.length + res.judge.unexplained.length;
+        }
+        shots = planShots(manifest.tasks, stepCounts);
+      }
       const page = await browser.newPage({ viewport: { width, height: HEIGHT } });
       /** @type {string[]} */
       let errors = [];
@@ -224,6 +273,7 @@ async function main() {
         await page.goto(`${server.base.slice(0, -1)}${shot.url}`);
         await page.waitForSelector(shot.kind === 'task' ? '.hl-x-panel:not([hidden])' : 'main h1', { timeout: 10_000 }).catch(() => errors.push('screen did not render'));
         for (const sel of shot.clicks) await page.click(sel, { timeout: 5_000 }).catch(() => errors.push(`could not click ${sel}`));
+        if (shot.waitFor) await page.waitForSelector(shot.waitFor, { timeout: 10_000 }).catch(() => errors.push(`${shot.waitFor} did not appear`));
         if (shot.scroll !== undefined) {
           await page.evaluate((/** @type {number} */ f) => {
             const s = /** @type {any} */ (globalThis).document.querySelector('.hl-x-scroller');
@@ -255,6 +305,7 @@ async function main() {
         console.log(`${file}${errors.length ? ` ERROR ${errors.join(' | ')}` : ''}${metrics.pageOverflow ? ` page overflow ${metrics.pageOverflow}px` : ''}`);
       }
       await page.close();
+      await stop();
     }
     await writeFile(path.join(out, 'metrics.json'), `${JSON.stringify({ capturedAt: new Date().toISOString(), widths: WIDTHS, height: HEIGHT, shots: results }, null, 2)}\n`);
     await writeFile(path.join(out, 'gallery.html'), galleryHtml(shots, results));
@@ -263,9 +314,7 @@ async function main() {
     if (failed.length) process.exitCode = 1;
   } finally {
     await browser.close();
-    process.kill(server.pid, 'SIGTERM');
-    await server.exited;
-    await server.log.close();
+    await stop();
   }
 }
 

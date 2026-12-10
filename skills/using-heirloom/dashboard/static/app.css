@@ -102,8 +102,15 @@ textarea.seed-text-input__value.hl-one-line { min-height: 0; resize: none; }
   .hl-main .seed-segmented-control__item { min-height: 44px; }
   .hl-back { display: inline-flex; align-items: center; min-height: 44px; }
 }
-details > summary { padding-block: var(--seed-dimension-x0_5); cursor: pointer; color: var(--seed-color-fg-neutral-muted); }
-details[open] > summary { margin-bottom: var(--seed-dimension-x2); }
+/* Folds (fold in app.js): a SEED accordion item on a native <details>. The browser shows and hides
+   the content, so it takes its natural height; the chevron replaces the disclosure marker. */
+.hl-fold { --collapsible-content-height: auto; }
+.hl-fold > summary { list-style: none; }
+.hl-fold > summary::-webkit-details-marker { display: none; }
+.hl-fold .seed-accordion__suffixIcon { width: var(--seed-suffix-icon-size); height: var(--seed-suffix-icon-size); margin-left: auto; padding-left: var(--seed-suffix-icon-margin-left); box-sizing: content-box; }
+.hl-fold .seed-accordion__suffixIcon path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hl-fold > .seed-accordion__content { padding: 0 var(--seed-dimension-spacing-x-global-gutter) var(--seed-dimension-x4); }
+.hl-fold > .seed-accordion__content > * { margin-block: 0; }
 .hl-files { margin: 0; padding-left: var(--seed-dimension-x5); }
 
 a.seed-list-item__root { text-decoration: none; color: inherit; transition: background-color 0.12s ease, box-shadow 0.12s ease; }
@@ -120,6 +127,12 @@ a.seed-list-item__root:is(:hover, :focus-visible) .seed-list-item__title { color
 .hl-worktree .seed-badge__label { white-space: normal; overflow-wrap: anywhere; }
 a.seed-list-item__root:active { background-color: var(--seed-color-bg-brand-weak-pressed); }
 .hl-empty { padding: var(--seed-dimension-x3) var(--seed-dimension-spacing-x-global-gutter); }
+/* The repository filter: every chip in view, wrapping onto more lines instead of scrolling sideways. */
+.hl-repo-filter .seed-chip-tabs__list { flex-wrap: wrap; overflow: visible; padding: 0; }
+.hl-repo-filter .seed-chip-tabs__trigger { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+/* A repository's rows inside a section: a quieter header, set off from the rows above it. */
+.hl-repo-header { font-size: var(--seed-font-size-t3); line-height: var(--seed-line-height-t3); padding-block: var(--seed-dimension-x3) var(--seed-dimension-x1); }
+.hl-repo-header ~ .hl-repo-header { border-top: 1px solid var(--seed-color-stroke-neutral-muted); margin-top: var(--seed-dimension-x2); }
 
 
 /* Shared by the probe permit and the evidence of an explanation. */
@@ -162,6 +175,10 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-nav .seed-tabs__list { flex-shrink: 0; --tabs-list-padding-left: 0px; --tabs-list-padding-right: 0px; background: transparent; box-shadow: none; }
 /* 결정 기록 with nothing to answer: dimmed, still clickable, skipped by prev and next. */
 .hl-x-nav .seed-tabs__trigger[data-empty]:not([aria-selected="true"]) { color: var(--seed-color-fg-disabled); }
+/* 이해 점검's progress (progressRing in app.js): SEED's ring, sized and stroked from its own variables. */
+.hl-progress-count { display: inline-flex; align-items: center; gap: var(--seed-dimension-x1); font-size: var(--seed-font-size-t3); font-variant-numeric: tabular-nums; color: var(--seed-color-fg-neutral-muted); }
+.hl-progress { width: var(--size); height: var(--size); }
+.hl-progress circle { fill: none; stroke-width: var(--thickness); }
 .hl-x-tabs-sep { flex: none; align-self: center; width: 1px; height: 22px; margin: 0 var(--seed-dimension-x2_5); background: var(--seed-color-stroke-neutral-muted); }
 
 .hl-x-scroller { --hl-scroller-py: var(--seed-dimension-x5); overflow: auto; min-height: 0; padding: var(--hl-scroller-py) var(--seed-dimension-x6); }
@@ -352,14 +369,8 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-seq-item--before { background: var(--seed-color-bg-warning-weak); border-color: var(--seed-color-stroke-warning-weak); color: var(--seed-color-fg-warning-contrast); font-weight: var(--seed-font-weight-bold); }
 .hl-x-seq-item--after { background: var(--seed-color-bg-positive-weak); border-color: var(--seed-color-stroke-positive-weak); color: var(--seed-color-fg-positive-contrast); font-weight: var(--seed-font-weight-bold); }
 
-/* EvidenceChip (evidenceChip in app.js): a chip that opens the probe run a claim rests on. */
-.hl-x-evidence { align-self: flex-start; max-width: 100%; }
-.hl-x-evidence > summary { list-style: none; cursor: pointer; padding-block: var(--seed-dimension-x1); }
-.hl-x-evidence > summary::-webkit-details-marker { display: none; }
-.hl-x-evidence > summary::after { content: '▾'; font-size: 0.85em; }
-.hl-x-evidence[open] > summary::after { content: '▴'; }
-.hl-x-evidence-body { margin-top: var(--seed-dimension-x2); padding: var(--seed-dimension-x3); border-radius: var(--seed-radius-r2); background: var(--seed-color-bg-neutral-weak); }
-.hl-x-evidence-body .hl-command, .hl-x-evidence-body .hl-output { background: var(--seed-color-bg-layer-default); }
+/* EvidenceChip (evidenceChip in app.js): a fold, titled 실행 확인 and the claim, that opens the
+   probe run the claim rests on. */
 
 /* Scrollers with SEED scroll-fog (updateFog in app.js): a soft edge where content is hidden. */
 .hl-x .seed-scroll-fog {
@@ -368,7 +379,9 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
   --scroll-fog-size-left: 40px; --scroll-fog-size-right: 40px; --scroll-fog-size-top: 24px; --scroll-fog-size-bottom: 24px;
 }
 
-/* 이해 점검, 설명되지 않은 변경 */
+/* 이해 점검, 설명되지 않은 변경. The step buttons and the verdict pills (JudgmentBar) stay
+   Heirloom's own: they take the verdict's colour (green, blue, red), and SEED 3.2.1 chip-tabs
+   (neutralSolid, neutralOutline) and toggle-button (brandSolid, neutralWeak) have no such tones. */
 .hl-x-stepnav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1_5); }
 .hl-x-stepnav-sep { width: 1px; height: 26px; margin: 0 var(--seed-dimension-x1_5); background: var(--seed-color-stroke-neutral-muted); }
 .hl-x-stepnav-label { font-size: var(--seed-font-size-t3); color: var(--seed-color-fg-neutral-muted); }
@@ -441,19 +454,26 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-pick-gap { font-family: var(--hl-mono); font-size: 13px; line-height: 1.7; padding-left: 3.5em; color: var(--seed-color-fg-neutral-subtle); }
 .hl-x-pick-result { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1_5) var(--seed-dimension-x3); align-self: flex-start; overflow-wrap: anywhere; }
 
-/* 작업 정보: 위험 영역 sits at the panel's bottom, folded; open, its edge turns red. */
-.hl-x-danger { margin-top: auto; padding: var(--seed-dimension-x2_5) var(--seed-dimension-x4); border: 1px solid var(--seed-color-stroke-neutral-muted); border-radius: var(--seed-radius-r2_5); }
-.hl-x-danger[open] { border-color: var(--seed-color-stroke-critical-weak); }
-.hl-x-danger[open] > summary { color: var(--seed-color-fg-critical-contrast); }
+/* 작업 정보: 위험 영역 sits at the panel's bottom, folded; open, its edge and title turn red. */
+.hl-x-danger { margin-top: auto; }
+.hl-x-danger[open] { box-shadow: inset 0 0 0 1px var(--seed-color-stroke-critical-weak); }
+.hl-x-danger[open] .seed-accordion__title { color: var(--seed-color-fg-critical-contrast); }
 
 /* 결정 기록 */
-.hl-x-keep {
-  display: inline-flex; align-items: center; gap: var(--seed-dimension-x2_5); align-self: flex-start;
-  min-height: 44px; padding: 0 var(--seed-dimension-x3_5); border-radius: var(--seed-radius-r2_5); cursor: pointer;
-  border: 1px solid var(--seed-color-stroke-neutral-weak); font-weight: var(--seed-font-weight-medium);
-}
-.hl-x-keep input { width: 18px; height: 18px; margin: 0; accent-color: var(--seed-color-bg-brand-solid); }
-.hl-x-keep:has(input:disabled) { cursor: default; color: var(--seed-color-fg-disabled); }
+.hl-x-keep { align-self: flex-start; }
+
+/* SEED checkbox and radio (keepBox, radioGroup in app.js): the native input lies invisible over the mark, so a click
+   and its hover land on the mark. */
+.hl-mark-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.seed-checkmark__icon path { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+/* SEED radio group (radioGroup in app.js): each option says under its name what it means. */
+.seed-radiomark__icon circle { fill: currentColor; }
+.hl-radio-label { display: flex; flex-direction: column; max-width: 40em; word-break: keep-all; overflow-wrap: anywhere; }
+.hl-radio-help { font-size: var(--seed-font-size-t3); line-height: var(--seed-line-height-t3); color: var(--seed-color-fg-neutral-muted); }
+.seed-radio__label[data-disabled] .hl-radio-help { color: var(--seed-color-fg-disabled); }
+/* In the judgment bar (spec 처리) the options sit side by side, so the pinned bar stays low. */
+.hl-x-judge .seed-field__root:has(> .hl-radios) { max-width: none; }
+.hl-x-judge .hl-radios { display: grid; grid-template-columns: repeat(auto-fit, minmax(14em, 1fr)); gap: var(--seed-dimension-x1) var(--seed-dimension-x4); }
 
 @media (max-width: 640px) {
   .hl-x-head { padding-inline: var(--seed-dimension-x4); }
@@ -464,12 +484,17 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
   .hl-x-h1 { font-size: var(--seed-font-size-t7); line-height: var(--seed-line-height-t7); }
 }
 
-/* Confirmation dialog (confirmDialog in app.js), in place of window.confirm. */
-.hl-dialog {
-  width: min(calc(100% - 2 * var(--seed-dimension-x4)), 440px);
-  padding: var(--seed-dimension-x5);
-  border: 0; border-radius: var(--seed-radius-r4);
-  background: var(--seed-color-bg-layer-floating); color: var(--seed-color-fg-neutral);
-}
-.hl-dialog::backdrop { background: var(--seed-color-bg-overlay); }
-.hl-dialog-actions { justify-content: flex-end; }
+/* Dialogs (confirmDialog in app.js): a native modal <dialog> is the full-window positioner of a
+   SEED alert dialog or dialog, with its backdrop and content inside. Its own box, backdrop and closed state are reset. */
+dialog.hl-dialog { margin: 0; padding: 0; border: 0; width: auto; height: auto; max-width: none; max-height: none; overflow: hidden; background: transparent; color: var(--seed-color-fg-neutral); }
+dialog.hl-dialog:not([open]) { display: none; }
+dialog.hl-dialog::backdrop { background: transparent; }
+.hl-dialog .seed-action-button { font-family: inherit; }
+.hl-dialog :is(.seed-alert-dialog__title, .seed-alert-dialog__description, .seed-dialog__title, .seed-dialog__description) { word-break: keep-all; }
+.hl-dialog-actions { display: flex; gap: var(--seed-dimension-x2); }
+.hl-dialog-actions > * { flex: 1; }
+
+/* Snackbar (notify in app.js): SEED's region sets where, not how it is placed. */
+.hl-snackbars { position: fixed; pointer-events: none; }
+.hl-snackbars .seed-snackbar__prefixIcon circle { fill: currentColor; }
+.hl-snackbars .seed-snackbar__prefixIcon path { fill: none; stroke: var(--seed-color-fg-on-neutral-solid); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
