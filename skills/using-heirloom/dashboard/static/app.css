@@ -327,9 +327,9 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-edge--same { stroke: var(--seed-color-fg-neutral-subtle); }
 .hl-x-edge--added { stroke: var(--seed-color-stroke-positive-solid); stroke-width: 3; }
 .hl-x-edge--removed { stroke: var(--seed-color-stroke-critical-solid); stroke-dasharray: 6 5; }
-.hl-x-head--same { fill: var(--seed-color-fg-neutral-subtle); }
-.hl-x-head--added { fill: var(--seed-color-stroke-positive-solid); }
-.hl-x-head--removed { fill: var(--seed-color-stroke-critical-solid); }
+.hl-x-arrowhead--same { fill: var(--seed-color-fg-neutral-subtle); }
+.hl-x-arrowhead--added { fill: var(--seed-color-stroke-positive-solid); }
+.hl-x-arrowhead--removed { fill: var(--seed-color-stroke-critical-solid); }
 .hl-x-line { display: inline-block; width: 22px; border-top: 3px solid var(--seed-color-fg-neutral-subtle); }
 .hl-x-line--added { border-top-color: var(--seed-color-stroke-positive-solid); }
 .hl-x-line--removed { border-top: 3px dashed var(--seed-color-stroke-critical-solid); }

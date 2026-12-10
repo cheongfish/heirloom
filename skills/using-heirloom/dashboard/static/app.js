@@ -1371,8 +1371,8 @@ function compareStates(f, c) {
       height,
       'aria-label': `${SIDE_LABEL[side]} 상태 전이도. ${ts.map((t) => `${name(t.from)} → ${name(t.to)}${t.change === 'same' ? '' : ` (${TRANSITION_LABEL[side][t.change]})`}`).join(', ')}`,
     },
-    svgEl('defs', {}, ...['same', 'added', 'removed'].map((k) => svgEl('marker', { id: `hl-x-head-${k}`, orient: 'auto', markerUnits: 'userSpaceOnUse', markerWidth: 10, markerHeight: 10, refX: 8, refY: 5 }, svgEl('path', { d: 'M0 0 L10 5 L0 10 Z', class: `hl-x-head hl-x-head--${k}` })))),
-    ...ts.map((t) => svgEl('path', { d: path(t), class: `hl-x-edge hl-x-edge--${t.change}`, 'marker-end': `url(#hl-x-head-${t.change})` })),
+    svgEl('defs', {}, ...['same', 'added', 'removed'].map((k) => svgEl('marker', { id: `hl-x-arrowhead-${k}`, orient: 'auto', markerUnits: 'userSpaceOnUse', markerWidth: 10, markerHeight: 10, refX: 8, refY: 5 }, svgEl('path', { d: 'M0 0 L10 5 L0 10 Z', class: `hl-x-arrowhead hl-x-arrowhead--${k}` })))),
+    ...ts.map((t) => svgEl('path', { d: path(t), class: `hl-x-edge hl-x-edge--${t.change}`, 'marker-end': `url(#hl-x-arrowhead-${t.change})` })),
     ...states.map((s, i) =>
       svgEl(
         'g',
