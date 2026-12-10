@@ -25,6 +25,8 @@
     "recipes/radiomark.css": "85d679f0678ae06b896453b7b3b026f9859bb4ec37db8d11d420f6cd38329716",
     "recipes/scroll-fog.css": "94f9bd5112c93ec5206ad660eca28b056265853a3fe471c194bc65b2f7712083",
     "recipes/segmented-control.css": "7245b287e6aa6ef5d4f96e70541bde0489c40bb6a79e2c9e12c6b8dbbbb8410a",
+    "recipes/snackbar.css": "8719f8529d442086e4cd1c013ef93037b51421e2add9184c1a52e229d7434f05",
+    "recipes/snackbar-region.css": "9662c92d5623168f936c4db966f658357083f3484fc83e451bbb340b56d44a0e",
     "recipes/tabs.css": "6be8d69b83c44d4942a83a21558d5da0f2737287e50570ad2efa1bf4a7dc03cf",
     "recipes/text-input.css": "f460bae2e6c51956646b64755837b9fc09a09d86aae83d5d836fb631db38c605"
   }

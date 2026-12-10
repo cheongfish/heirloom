@@ -338,6 +338,8 @@ test('browser: an unexplained change can be asked about; questions go back witho
   await save(page).click();
 
   await page.getByText('질문을 보냄 · 에이전트가 답하면 다시 열림').waitFor();
+  assert.equal(await page.locator('.hl-snackbars').innerText(), '질문을 보냈습니다', 'a snackbar says the save went through');
+  await page.locator('.hl-snackbars .seed-snackbar__root').waitFor({ state: 'detached', timeout: 10_000 });
   await page.waitForTimeout(500);
   assert.equal(await page.locator('dialog').count(), 0, 'only signing offers to close the tab');
   assert.match(await page.locator('main').innerText(), /설명 요청\s+설명되지 않은 변경 src\/cart\.mjs:3 · 이 줄은 왜 바뀌었나\?/);
@@ -435,6 +437,7 @@ test('browser: discarding the task is a destructive button folded under 위험 �
   await discard.click();
   await dialog.getByRole('button', { name: '폐기', exact: true }).click();
   await page.getByText('폐기됨').first().waitFor();
+  assert.equal(await page.locator('.hl-snackbars').innerText(), '작업을 폐기했습니다');
   assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'discarded');
   assert.deepEqual(errors, []);
 });

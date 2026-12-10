@@ -39,6 +39,8 @@ export const RECIPES = [
   'radiomark',
   'scroll-fog',
   'segmented-control',
+  'snackbar',
+  'snackbar-region',
   'tabs',
   'text-input',
 ];

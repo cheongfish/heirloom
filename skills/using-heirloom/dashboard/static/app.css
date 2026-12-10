@@ -483,3 +483,8 @@ dialog.hl-dialog::backdrop { background: transparent; }
 .hl-dialog :is(.seed-alert-dialog__title, .seed-alert-dialog__description, .seed-dialog__title, .seed-dialog__description) { word-break: keep-all; }
 .hl-dialog-actions { display: flex; gap: var(--seed-dimension-x2); }
 .hl-dialog-actions > * { flex: 1; }
+
+/* Snackbar (notify in app.js): SEED's region sets where, not how it is placed. */
+.hl-snackbars { position: fixed; pointer-events: none; }
+.hl-snackbars .seed-snackbar__prefixIcon circle { fill: currentColor; }
+.hl-snackbars .seed-snackbar__prefixIcon path { fill: none; stroke: var(--seed-color-fg-on-neutral-solid); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

@@ -479,6 +479,27 @@ function showBanner(tone, title, description, action) {
 }
 const clearBanner = () => bannerSlot.replaceChildren();
 
+const snackbarRegion = h('div', { class: 'seed-snackbar-region hl-snackbars', role: 'status', 'aria-live': 'polite' });
+document.body.append(snackbarRegion);
+/** @type {number | undefined} */
+let snackbarTimer;
+
+/**
+ * Say that a request went through: a SEED snackbar at the bottom of the window, gone after four
+ * seconds. One at a time; a failure goes to the banner instead, where it stays.
+ * @param {string} message
+ */
+function notify(message) {
+  const icon = svgEl('svg', { class: 'seed-snackbar__prefixIcon seed-snackbar__prefixIcon--variant_positive', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svgEl('circle', { cx: 12, cy: 12, r: 10 }), svgEl('path', { d: 'M7.5 12.5 10.5 15.5 16.5 9' }));
+  const bar = h('div', { class: 'seed-snackbar__root', 'data-open': true }, icon, h('div', { class: 'seed-snackbar__content' }, h('p', { class: 'seed-snackbar__message' }, message)));
+  replace(snackbarRegion, bar);
+  window.clearTimeout(snackbarTimer);
+  snackbarTimer = window.setTimeout(() => {
+    bar.removeAttribute('data-open');
+    bar.addEventListener('animationend', () => bar.remove(), { once: true });
+  }, 4000);
+}
+
 // ------------------------------------------------------------------ overview
 
 /**
@@ -760,7 +781,7 @@ async function discardTask() {
   if (!judge) return;
   const j = judge;
   if (!(await confirmDialog({ title: '이 인계를 폐기할까요?', description: '폐기한 작업은 판정하거나 반영할 수 없습니다.', confirm: '폐기', danger: true }))) return;
-  await judgeStep(j, '폐기 실패', () => post(`/api/tasks/${encodeURIComponent(j.task.taskId)}/discard`, { reason: 'user' }));
+  await judgeStep(j, '폐기 실패', '작업을 폐기했습니다', () => post(`/api/tasks/${encodeURIComponent(j.task.taskId)}/discard`, { reason: 'user' }));
 }
 
 /** @param {any} task */
@@ -784,8 +805,6 @@ let permitReason = { sha: '', text: '' };
 function permitPanel(task) {
   const request = task.probePermit.request;
   if (permitReason.sha !== request.sha256) permitReason = { sha: request.sha256, text: '' };
-  // Shown only with a failure; empty, it would add a gap above the buttons.
-  const status = h('div', { hidden: true });
   const allow = /** @type {HTMLButtonElement} */ (button(BUTTON.primary, '허락하고 실행', () => void decide('allowed')));
   const deny = /** @type {HTMLButtonElement} */ (button(BUTTON.outline, '거절', () => void decide('denied')));
   const sync = () => {
@@ -796,14 +815,15 @@ function permitPanel(task) {
     if (decision === 'allowed' && !(await confirmDialog({ title: '명령을 실행할까요?', description: '이 명령들을 base와 head 임시 worktree에서 실행합니다. 이 저장소에서 같은 명령은 다시 묻지 않습니다.', confirm: '실행' }))) return;
     allow.disabled = true;
     deny.disabled = true;
+    clearBanner();
     try {
       await post(`/api/tasks/${encodeURIComponent(task.taskId)}/probe-permit`, { requestSha256: request.sha256, decision, ...(decision === 'denied' ? { reason: permitReason.text.trim() } : {}) });
       permitReason = { sha: '', text: '' };
+      notify(decision === 'allowed' ? '허락했습니다. 에이전트가 탐침을 실행합니다' : '거절했습니다. 에이전트가 이유를 받습니다');
       await loadTask(task.taskId, { force: true });
     } catch (err) {
       const e = /** @type {ApiError} */ (err);
-      replace(status, callout('critical', '답을 저장하지 못함', e.message));
-      status.hidden = false;
+      showBanner('critical', '답을 저장하지 못함', e.message);
       allow.disabled = false;
       sync();
     }
@@ -826,7 +846,6 @@ function permitPanel(task) {
       ),
     ),
     fieldBlock('거절 이유 (거절할 때 필수)', textInput({ value: permitReason.text, multiline: true, label: '거절 이유', oninput: (v) => { permitReason.text = v; sync(); } }), '에이전트가 이 이유를 받아 탐침 파일을 고칩니다.'),
-    status,
     h('div', { class: 'hl-row' }, allow, deny),
   ];
 }
@@ -2358,13 +2377,14 @@ function explainScreen(f) {
 }
 
 /**
- * Run a request that changes the task; a failure shows in the banner.
+ * Run a request that changes the task; success shows in a snackbar, a failure in the banner.
  * @param {JudgeForm} f
- * @param {string} title
+ * @param {string} title what failed
+ * @param {string} done what was done
  * @param {() => Promise<unknown>} work
  * @returns {Promise<boolean>} whether the request succeeded
  */
-async function judgeStep(f, title, work) {
+async function judgeStep(f, title, done, work) {
   f.busy = true;
   clearBanner();
   refreshChrome(f);
@@ -2372,6 +2392,7 @@ async function judgeStep(f, title, work) {
     await work();
     f.dirty = false;
     clearBanner();
+    notify(done);
     await loadTask(f.task.taskId, { force: true });
     return true;
   } catch (err) {
@@ -2382,6 +2403,9 @@ async function judgeStep(f, title, work) {
     return false;
   }
 }
+
+/** What the snackbar says after a save. @type {Record<'accepted' | 'asked' | 'returned', string>} */
+const SAVED = { accepted: '서명하고 저장했습니다', asked: '질문을 보냈습니다', returned: '되돌림으로 저장했습니다' };
 
 async function saveJudgment() {
   if (!judge || judgeBlockers(judge).length) return;
@@ -2411,7 +2435,7 @@ async function saveJudgment() {
         ...(j.specs.length ? { specAfterMerge: { action: f.afterMerge, ...(f.afterMerge === 'keep' && f.owner.trim() ? { owner: f.owner.trim() } : {}) } } : {}),
       }
     : {};
-  const saved = await judgeStep(f, '판정을 저장하지 못함', () =>
+  const saved = await judgeStep(f, '판정을 저장하지 못함', SAVED[outcome], () =>
     post(`/api/tasks/${encodeURIComponent(f.task.taskId)}/judge`, { draftSha256: f.task.draftSha256, sourceHash: f.task.input.source.hash, items, ...extras }),
   );
   if (saved && accepted) await offerClose();

@@ -78,6 +78,8 @@ Confirmations are a dialog in the page, not the browser's: focus starts on the c
 
 After 서명하고 저장 succeeds, a wider dialog titled 서명을 마쳤습니다 (signed) asks 대시보드를 닫을까요? (close the dashboard?). 닫기 (close) closes the tab; the server stops by itself once no tab has been open for the idle time. A browser lets a page close only a tab a script opened or one with a single history entry, such as the tab the agent opened; otherwise a second dialog asks you to close the tab yourself. Saving questions or a revert does not ask.
 
+Whatever you save, discard or answer on a probe permit, a notice at the bottom of the window says it went through for four seconds (such as 질문을 보냈습니다, sent the questions); a failure shows in the banner at the top instead and stays.
+
 After saving, the judgment card shows the outcome (서명 완료, 질문 보냄 or 되돌림), when it was judged (such as 3시간 전 판정), each step and unexplained change with its verdict and note, spec choices, kept and removed records and the spec lifetime. While the task waits to be applied, a note says the next step: ask the agent to apply it (apply-approval). The signing key and approver stay in the signed file.
 
 ### Allowing probe commands

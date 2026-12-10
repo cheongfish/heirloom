@@ -60,6 +60,7 @@ test('browser: allow probe commands before they run', { skip, timeout: 120_000 }
   const dialog = page.getByRole('alertdialog');
   assert.match(await dialog.innerText(), /명령을 실행할까요\?\s+이 명령들을 base와 head 임시 worktree에서 실행합니다/);
   await dialog.getByRole('button', { name: '실행', exact: true }).click();
+  await page.locator('.hl-snackbars', { hasText: '허락했습니다. 에이전트가 탐침을 실행합니다' }).waitFor();
   const out = /** @type {any} */ (await waiting);
   assert.equal(out.permission.state, 'allowed');
   assert.equal(out.probes[0].head.stdout, '2\n');
