@@ -425,15 +425,44 @@ function listSection(title, rows, empty) {
 const repoName = (root) => (root ? root.split(/[\\/]/).filter(Boolean).at(-1) : null) ?? '저장소 알 수 없음';
 
 /** @param {any} t */
-const taskRow = (t) =>
+const rowTitle = (t) => t.summary ?? t.branch ?? '(브랜치 없음)';
+
+/**
+ * Names of the worktrees of rows that would otherwise look alike: when one title is listed from
+ * more than one worktree, each of those rows gets its worktree's folder name, or the full path
+ * when two folders have the same name.
+ * @param {any[]} tasks the listed tasks
+ * @returns {Map<string, string>} by task ID
+ */
+function worktreeLabels(tasks) {
+  /** @type {Map<string, any[]>} */
+  const byTitle = new Map();
+  for (const t of tasks) byTitle.set(rowTitle(t), [...(byTitle.get(rowTitle(t)) ?? []), t]);
+  /** @type {Map<string, string>} */
+  const labels = new Map();
+  for (const group of byTitle.values()) {
+    if (new Set(group.map((t) => t.worktreeId)).size < 2) continue;
+    const names = group.map((t) => repoName(t.repoRoot));
+    const unique = new Set(names).size === new Set(group.map((t) => t.repoRoot)).size;
+    group.forEach((t, i) => labels.set(t.taskId, unique ? names[i] : t.repoRoot ?? names[i]));
+  }
+  return labels;
+}
+
+/**
+ * A task row: the title, then the branch, the worktree's folder and the last update. With a
+ * worktree label the title carries it, and the detail line leaves the folder out.
+ * @param {any} t @param {string} [worktree]
+ */
+const taskRow = (t, worktree) =>
   h(
     'a',
     { class: 'seed-list-item__root', href: taskHref(t.taskId, t.repoId, t.worktreeId) },
     h(
       'div',
       { class: 'seed-list-item__content' },
-      h('span', { class: 'seed-list-item__title' }, t.summary ?? t.branch ?? '(브랜치 없음)'),
-      h('span', { class: 'seed-list-item__detail' }, [t.summary ? t.branch : null, repoName(t.repoRoot)].filter(Boolean).map((s) => `${s} · `), '갱신 ', timeAgo(t.updatedAt)),
+      h('span', { class: 'seed-list-item__title' }, rowTitle(t), worktree ? h('span', { class: 'hl-worktree', title: t.repoRoot ?? '' }, badge('neutral', `작업 트리 ${worktree}`)) : null),
+      h('span', { class: 'seed-list-item__detail' }, [t.summary ? t.branch : null, worktree ? null : repoName(t.repoRoot)].filter(Boolean).map((s) => `${s} · `), '갱신 ', timeAgo(t.updatedAt)),
     ),
     h('div', { class: 'seed-list-item__suffix' }, h('div', { class: 'hl-row' }, t.permitPending ? badge('warning', '허락 대기', BADGE_LARGE) : null, t.merged === true ? badge('positive', '머지됨', BADGE_LARGE) : stateBadge(t.state))),
   );
@@ -452,6 +481,9 @@ async function renderOverview() {
   const applying = active.filter((t) => APPLYING.has(t.state));
   const open = active.filter((t) => !APPLYING.has(t.state));
   const done = tasks.filter((t) => isDone(t) && !t.stale).slice(0, 10);
+  const labels = worktreeLabels([...permits, ...waiting, ...stale, ...active, ...done]);
+  /** @param {any} t */
+  const row = (t) => taskRow(t, labels.get(t.taskId));
 
   const unhandedRows = data.unhanded.map((/** @type {any} */ c) =>
     h(
@@ -481,13 +513,13 @@ async function renderOverview() {
   replace(
     main,
     h('h1', { class: 'hl-title' }, '전체 목록'),
-    permits.length ? listSection('탐침 실행 허락 대기', permits.map(taskRow), '') : null,
-    listSection('승인 대기', waiting.map(taskRow), '승인을 기다리는 인계가 없습니다.'),
-    optional('반영 대기', applying.map(taskRow), applying.length ? h('p', { class: 'hl-empty hl-small' }, `다음 단계: ${APPLY_HINT}`) : null),
+    permits.length ? listSection('탐침 실행 허락 대기', permits.map(row), '') : null,
+    listSection('승인 대기', waiting.map(row), '승인을 기다리는 인계가 없습니다.'),
+    optional('반영 대기', applying.map(row), applying.length ? h('p', { class: 'hl-empty hl-small' }, `다음 단계: ${APPLY_HINT}`) : null),
     optional('인계되지 않은 변경', unhandedRows, uncheckedNote),
-    optional(`오래된 미처리 건 (${data.staleDays}일 이상)`, stale.map(taskRow)),
-    optional('진행 중', open.map(taskRow)),
-    optional('최근 끝난 작업', done.map(taskRow)),
+    optional(`오래된 미처리 건 (${data.staleDays}일 이상)`, stale.map(row)),
+    optional('진행 중', open.map(row)),
+    optional('최근 끝난 작업', done.map(row)),
   );
 }
 

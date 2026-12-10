@@ -115,6 +115,9 @@ a.seed-list-item__root:is(:hover, :focus-visible) {
   outline: none;
 }
 a.seed-list-item__root:is(:hover, :focus-visible) .seed-list-item__title { color: var(--seed-color-fg-brand); }
+/* The worktree of a row whose title another row also has; a long path wraps. */
+.hl-worktree { display: inline-flex; vertical-align: text-bottom; margin-left: var(--seed-dimension-x2); }
+.hl-worktree .seed-badge__label { white-space: normal; overflow-wrap: anywhere; }
 a.seed-list-item__root:active { background-color: var(--seed-color-bg-brand-weak-pressed); }
 .hl-empty { padding: var(--seed-dimension-x3) var(--seed-dimension-spacing-x-global-gutter); }
 

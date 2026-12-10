@@ -21,7 +21,7 @@ The dashboard is a local web page where a human reads the agent's explanation of
 | 진행 중 (in progress) | Tasks whose draft is still being prepared, and tasks sent back (되돌림) |
 | 최근 끝난 작업 (recently finished) | The last ten finished tasks |
 
-Sections after 승인 대기 are shown only when they have rows. A task row is titled with the draft's one-line work summary (`summary`), or the branch name when the draft has none; under it are the branch, the repository's folder name and when it was last updated. The full path and the task ID are on the task screen. Clicking a task row opens its task screen; the row turns orange on hover or keyboard focus.
+Sections after 승인 대기 are shown only when they have rows. A task row is titled with the draft's one-line work summary (`summary`), or the branch name when the draft has none; under it are the branch, the repository's folder name and when it was last updated. When the same title is listed from more than one worktree (in any section), each of those rows says which one with a **작업 트리 <folder>** badge after the title (the full path when two folders share a name; pointing at it shows the path), and the folder leaves the line under it. The full path and the task ID are on the task screen. Clicking a task row opens its task screen; the row turns orange on hover or keyboard focus.
 
 Times on the list and the task screens say how long ago they were: 방금 (just now) under a minute, then the largest whole unit, such as 3분 전, 3시간 전, 6일 전, 2개월 전. Pointing at one shows the exact time. Times on an open page keep counting every minute.
 

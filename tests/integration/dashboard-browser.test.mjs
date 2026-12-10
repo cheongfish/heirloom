@@ -17,6 +17,7 @@ process.env.HEIRLOOM_KEYSTORE = 'file';
 const { PLAYWRIGHT_CORE, CHROMIUM } = process.env;
 const skip = PLAYWRIGHT_CORE && CHROMIUM ? false : 'PLAYWRIGHT_CORE와 CHROMIUM이 없음';
 
+const SUMMARY = '대량 할인 경계를 10개에서 100개로 올림';
 /** The exact time a tooltip shows, as the list printed it before. */
 const EXACT = /^\d{4}\. \d{1,2}\. \d{1,2}\. (오전|오후) \d{1,2}:\d{2}:\d{2}$/;
 
@@ -60,5 +61,16 @@ test('browser: list times say how long ago, with the exact time in the tooltip',
   assert.match(await time.getAttribute('title'), EXACT);
   assert.ok(!Number.isNaN(Date.parse(await time.getAttribute('datetime'))), 'datetime is the ISO time');
   assert.match(await rowsOf(page, '승인 대기').first().innerText(), /갱신 방금/);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: rows with the same title name their worktree', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, first } = await openList(t);
+  const waiting = rowsOf(page, '승인 대기').first();
+  const applying = rowsOf(page, '반영 대기').first();
+  assert.match(await waiting.locator('.seed-list-item__title').innerText(), new RegExp(`^${SUMMARY}\\s+작업 트리 ${first}$`));
+  assert.match(await applying.locator('.seed-list-item__title').innerText(), new RegExp(`^${SUMMARY}\\s+작업 트리 second$`));
+  // The worktree is in the title; the detail line does not repeat it.
+  assert.match(await applying.locator('.seed-list-item__detail').innerText(), /^feat-second · 갱신 방금$/);
   assert.deepEqual(errors, []);
 });
