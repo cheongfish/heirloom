@@ -649,8 +649,13 @@ function redesignCallout(repeated) {
 }
 
 const discardButton = button(BUTTON.critical, '작업 폐기', () => void discardTask());
-/** Discard is rare and cannot be undone: it closes the overview tab, away from the judgment. */
-const discardSection = h('section', { class: 'hl-stack-tight' }, h('div', { class: 'hl-row' }, discardButton), h('p', { class: 'hl-muted hl-small' }, '이 인계를 끝냅니다. 폐기한 작업은 판정하거나 반영할 수 없습니다.'));
+/** Discard is rare and cannot be undone: folded under 위험 영역 at the end of 작업 정보, away from the judgment. */
+const discardSection = h(
+  'details',
+  { class: 'hl-x-danger' },
+  h('summary', {}, '위험 영역'),
+  h('div', { class: 'hl-stack-tight' }, h('div', { class: 'hl-row' }, discardButton), h('p', { class: 'hl-muted hl-small' }, '이 인계를 끝냅니다. 폐기한 작업은 판정하거나 반영할 수 없습니다.')),
+);
 
 async function discardTask() {
   if (!judge) return;

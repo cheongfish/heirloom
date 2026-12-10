@@ -36,7 +36,7 @@ The screen is used with a pointer only: buttons, tabs and checkboxes take no key
 | 수정 전·후 (before and after) | A **수정 전 / 수정 후** switch under the title. The modules involved, each holding its flow nodes in a strip (a changed module shows how its responsibility changed; changed nodes are marked 바뀜), then side by side the behavior and **이렇게 동작한 코드** (the code that behaves this way). The behavior is the view the agent chose (number line, roles × actions matrix, state diagram, cases, record, ranking, timeline, text, or a situation table) drawn for one side: on 수정 전 what will change is marked in orange with "수정 후 달라짐"; on 수정 후 it is green, the old value struck through beside the new one and the changed words marked. The behavior's header says how far to trust it: **실행 확인** (run confirmed) when the view cites a probe (`compare.evidence`, whose "실행 확인 · …" chip sits under the view), otherwise **에이전트 설명 · 실행으로 확인 안 됨** (the agent's description, not confirmed by a run), and then the changed words are underlined with dots instead of filled. The code is the selected node's lines cut by Heirloom from the merge-base (수정 전, with merge-base line numbers) or head (수정 후), the changed characters marked, with the agent's one-line explanation. Selecting a row selects the node its `node` names. Below, claims no run confirmed (실행으로 확인하지 못한 것) and the agent's notes. |
 | 이해 점검 n/N (understanding check) | Step buttons under the title, then after a divider 설명 안 된 줄 with one button per unexplained change. One item at a time; see below. ✓ when every step and unexplained change is judged. |
 | 결정 기록 (decision records) | Decisions the agent proposed (the choice, the open question, symbol chips, "지키는 테스트 N개" without test paths), records it proposes to remove (with the recalled choice and anchor check), decisions found in discussions (quote, link, author), and the spec lifetime. See below. With none of these the tab is dimmed with a 0 and says 남길 결정 기록 없음 (no decision records to keep); it still opens. |
-| 작업 정보 (task info) | Chips for the changed file count, the step count and the unexplained changes (red when there are some), notices (warnings, missing review or materials, for a recheck the judgment it builds on), 작업 경계 (changed files as 신규/수정/삭제, repository path, reviewed source state, trigger, materials) and the discard button. A badge counts notices that need attention. |
+| 작업 정보 (task info) | Chips for the changed file count, the step count and the unexplained changes (red when there are some), notices (warnings, missing review or materials, for a recheck the judgment it builds on), 작업 경계 (changed files as 신규/수정/삭제, repository path, reviewed source state, trigger, materials) and, folded at the bottom under **위험 영역** (danger zone), the discard button. A badge counts notices that need attention. |
 
 ### Explanation steps
 
@@ -83,7 +83,7 @@ The browser opens once per new request, as after a submit (`dashboard.openBrowse
 
 ### Other
 
-- **Discard.** "작업 폐기" (discard) in 작업 정보 ends the handoff after a confirmation. A discarded task cannot be judged or applied.
+- **Discard.** "작업 폐기" (discard), under 위험 영역 in 작업 정보, ends the handoff after a confirmation. A discarded task cannot be judged or applied.
 - **Missing explanation data.** If the computed explanation does not match the draft, a banner asks you to have the agent submit the draft again.
 - **Older tasks.** A task whose draft is not schema 3 (prediction drafts from before 0.6, item approvals from before 0.4) shows only its task info; hand it off again to judge it.
 

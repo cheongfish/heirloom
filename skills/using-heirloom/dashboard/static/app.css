@@ -432,6 +432,11 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-pick-gap { font-family: var(--hl-mono); font-size: 13px; line-height: 1.7; padding-left: 3.5em; color: var(--seed-color-fg-neutral-subtle); }
 .hl-x-pick-result { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1_5) var(--seed-dimension-x3); align-self: flex-start; overflow-wrap: anywhere; }
 
+/* 작업 정보: 위험 영역 sits at the panel's bottom, folded; open, its edge turns red. */
+.hl-x-danger { margin-top: auto; padding: var(--seed-dimension-x2_5) var(--seed-dimension-x4); border: 1px solid var(--seed-color-stroke-neutral-muted); border-radius: var(--seed-radius-r2_5); }
+.hl-x-danger[open] { border-color: var(--seed-color-stroke-critical-weak); }
+.hl-x-danger[open] > summary { color: var(--seed-color-fg-critical-contrast); }
+
 /* 결정 기록 */
 .hl-x-keep {
   display: inline-flex; align-items: center; gap: var(--seed-dimension-x2_5); align-self: flex-start;

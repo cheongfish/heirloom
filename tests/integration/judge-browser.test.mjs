@@ -90,7 +90,7 @@ test('browser: read every section, then understand every step and sign', { skip,
     '수정 전·후': /수정 전\s*수정 후[\s\S]*장바구니\s*결제액 계산\s*10개 이상 할인\s*100개 이상 할인[\s\S]*결제액 계산[\s\S]*바뀜[\s\S]*책임 이동 없음[\s\S]*10개[\s\S]*12개 구매\s*108원[\s\S]*src\/cart\.mjs:1-4 · 기준 커밋[\s\S]*return qty >= 10 \?[\s\S]*수량이 경계 이상이면 10% 할인합니다\.[\s\S]*다른 통화에서도 같다/,
     '이해 점검': /1\. 할인 경계가 10개에서 100개로 바뀜/,
     '결정 기록': /100개 이상만 할인\s*할인은 몇 개부터인가\?\s*total\s*지키는 테스트 1개\s*저장소에 계속 유지[\s\S]*머지할 때 spec 처리/,
-    '작업 정보': /바뀐 파일 2개[\s\S]*설명되지 않은 변경 없음[\s\S]*작업 경계[\s\S]*작업 폐기/,
+    '작업 정보': /바뀐 파일 2개[\s\S]*설명되지 않은 변경 없음[\s\S]*작업 경계[\s\S]*위험 영역/,
   };
   for (const [name, text] of Object.entries(expected)) {
     await tab(page, name).click();
@@ -390,10 +390,13 @@ test('browser: with nothing to record, 결정 기록 shows 0 and prev and next s
   assert.deepEqual(errors, []);
 });
 
-test('browser: discarding the task is a destructive button in 작업 정보', { skip, timeout: 120_000 }, async (t) => {
+test('browser: discarding the task is a destructive button folded under 위험 영역 in 작업 정보', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors, home, taskId } = await openTask(t);
   await tab(page, '작업 정보').click();
-  await page.getByRole('button', { name: '작업 폐기' }).click();
+  const discard = page.getByRole('button', { name: '작업 폐기' });
+  assert.equal(await discard.isVisible(), false, 'hidden until 위험 영역 opens');
+  await page.locator('.hl-x-panel summary', { hasText: '위험 영역' }).click();
+  await discard.click();
   const dialog = page.getByRole('dialog');
   assert.match(await dialog.innerText(), /이 인계를 폐기할까요\?/);
   await dialog.getByRole('button', { name: '폐기', exact: true }).click();
