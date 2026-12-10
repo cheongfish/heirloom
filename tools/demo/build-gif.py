@@ -19,9 +19,9 @@ ap.add_argument('--start-work-sec', type=float, default=4.0,
                 help='seconds into the recording when the request is sent and the agent starts')
 ap.add_argument('--handoff-done-sec', type=float, default=85,
                 help='last frame at or before this second is the finished handoff report')
-ap.add_argument('--approval-start-sec', type=float, default=96.5,
+ap.add_argument('--approval-start-sec', type=float, default=94.5,
                 help='first second of the approval being applied, after the dashboard closes')
-ap.add_argument('--approval-end-sec', type=float, default=125,
+ap.add_argument('--approval-end-sec', type=float, default=116,
                 help='last second of the approval scene')
 ap.add_argument('--sample-sec', type=float, default=3,
                 help='seconds of real time between frames kept while the agent works')

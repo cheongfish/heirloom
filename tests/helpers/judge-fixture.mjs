@@ -30,13 +30,14 @@ test('bulk discount for 12', () => {
 export const OBSERVED = { base: '108', head: '120' };
 
 /**
- * @param {{ commit?: boolean, config?: object, baseFiles?: Record<string, string>, headFiles?: Record<string, string>, editDraft?: (draft: any) => void, remote?: string }} [options]
+ * @param {{ commit?: boolean, config?: object, baseFiles?: Record<string, string>, headFiles?: Record<string, string>, editDraft?: (draft: any) => void, remote?: string, specs?: string[] }} [options]
  *   commit: false leaves the judged change uncommitted; config is written as the project's
  *   .heirloom/config.json; baseFiles are added to the target branch; headFiles are written on
  *   the work branch with the change; editDraft changes the draft before it is submitted; remote
- *   replaces the origin URL before the handoff
+ *   replaces the origin URL before the handoff; specs are the specs handed off (none leaves
+ *   결정 기록 with nothing to answer)
  */
-export async function judgedTask({ commit = true, config, baseFiles = {}, headFiles = {}, editDraft = () => {}, remote } = {}) {
+export async function judgedTask({ commit = true, config, baseFiles = {}, headFiles = {}, editDraft = () => {}, remote, specs = [SPEC] } = {}) {
   const upstream = await makeRepo({ 'package.json': '{ "type": "module" }\n', 'src/cart.mjs': CART_BASE, 'test/cart.test.mjs': CART_TEST, ...baseFiles });
   const repo = await cloneRepo(upstream);
   repo.git('checkout', '-q', '-b', 'feat');
@@ -47,7 +48,7 @@ export async function judgedTask({ commit = true, config, baseFiles = {}, headFi
   if (config) await repo.write('.heirloom/config.json', `${JSON.stringify(config)}\n`);
   if (commit) repo.commitAll('threshold');
   const home = await tempDir('home');
-  const prepared = await prepareHandoff({ cwd: repo.dir, home, specs: [SPEC] });
+  const prepared = await prepareHandoff({ cwd: repo.dir, home, specs });
   const taskId = prepared.taskId;
   const { probeSetHash } = await handIn({ home, taskId, sourceHash: prepared.source.hash, editDraft });
   return { upstream, repo, home, taskId, sourceHash: prepared.source.hash, probeSetHash };

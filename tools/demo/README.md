@@ -1,6 +1,6 @@
 # README demo GIF
 
-Scripts that recorded `docs/assets/heirloom-demo.gif` (960x600, 109 frames, 51.67 s, about 2.1 MB). The first take was on 2026-12-03; the shipped one was re-recorded on 2026-12-08 for issue #73 (step code, 실행 확인 and 에이전트 설명 badges, 줄 짚기). With the defaults below `build-gif.py` reproduces the frame selection and timings of the shipped GIF from that take's work directory.
+Scripts that recorded `docs/assets/heirloom-demo.gif` (960x600, 114 frames, 52.82 s, about 2.0 MB). The first take was on 2026-12-03 and the second on 2026-12-08 for issue #73 (step code, 실행 확인 and 에이전트 설명 badges, 줄 짚기). The shipped one was re-recorded on 2026-12-10 for the dashboard UI rework (수정 전·후 / 이해 점검 / 결정 기록 tabs, the step judgment bar pinned to the panel's bottom). With the defaults below `build-gif.py` reproduces the frame selection and timings of the shipped GIF from that take's work directory.
 
 The GIF has four scenes:
 
@@ -60,14 +60,14 @@ export HEIRLOOM_PORT=17390   # keeps the demo off your real dashboard port
 
 ## Per-take judgment
 
-The `build-gif.py` options default to the 2026-12-08 take. Re-pick them for every recording:
+The `build-gif.py` options default to the 2026-12-10 take. Re-pick them for every recording:
 
-| Option | 2026-12-08 value | What to pick |
+| Option | 2026-12-10 value | What to pick |
 | --- | --- | --- |
 | `--start-work-sec` | 4.0 | Second at which typing ends and the request is sent. Earlier frames play at typing speed. |
 | `--handoff-done-sec` | 85 | Any second after the handoff report finished and before the approval arrived. The last frame at or before it is held 3.8 s. |
-| `--approval-start-sec` | 96.5 | Second the agent shows the approval arrived after the dashboard closes. The take above dropped the first 3 s of the report scrolling back into view to keep the file near 2 MB. |
-| `--approval-end-sec` | 125 | Last second of the approval scene. Frames showing a `Deleted` diff (the spec removal) are dropped, so the GIF ends before it. |
+| `--approval-start-sec` | 94.5 | Second the agent shows the approval arrived after the dashboard closes. The take above starts at the first frame with `Skill(heirloom:apply-approval)` and drops the 6 s before it (the report scrolling back into view, a spinner) to keep the file near 2 MB. |
+| `--approval-end-sec` | 116 | Last second of the approval scene. Frames showing a `Deleted` diff (the spec removal) are dropped, so the GIF ends before it. |
 | `--intro-hold-frame` | 17 | Intro frame index held 3.2 s: the first frame after the spec is printed. It only changes if the intro command in `intro.sh` changes. |
 | `--sample-sec` | 3 | Real seconds between the frames kept while the agent works, each shown 160 ms. Raise it for a long take; the badge reads `round(S / 0.16, -1)×`. |
 
@@ -79,7 +79,7 @@ Also check by eye:
 
 ## sign.mjs follows the current judge screen
 
-`sign.mjs` drives the dashboard with its selectors as of issue #73: `.hl-x-nav` tabs (`이해 점검`, `결정 기록`), the `수정 후` toggle, the 줄 짚기 block `.hl-x-pick` with its line buttons `.hl-x-pick-ln[data-key="pick:<file>:<line>"]` and `.hl-x-pick-result`, `이해함` and `확인함` buttons in `.hl-x-panel`, step buttons named `N단계` or `변경 N`, `#judge-submit`, and the `dialog.hl-dialog` close offer. When the judge screen changes, update these steps first. For a step asked in 줄 짚기 it clicks the first changed line of the step's first anchor in `$HEIRLOOM_HOME/tasks/<id>/explain.json`, so it always picks right; a person finds the line by reading. 줄 짚기 asks only when the change has at least two hunks across code files; the demo spec changes `src/shipping.mjs` and `test/checkout.test.mjs`, which gives two. Check the screenshots in `$W/shots` before building.
+`sign.mjs` drives the dashboard with its selectors as of 2026-12-10: `.hl-x-nav` tabs with role `tab` (`이해 점검`, `결정 기록`), the `수정 후` radio of the 수정 전 / 수정 후 switch, the 줄 짚기 block `.hl-x-pick` with its line buttons `.hl-x-pick-ln[data-key="pick:<file>:<line>"]` and `.hl-x-pick-result`, `이해함` and `확인함` buttons in `.hl-x-panel` (they sit in the step's judgment bar, pinned to the panel's bottom while the step is taller than the window), step buttons named `N단계` or `설명 안 된 줄 N`, `#judge-submit` with `#judge-save-why` (what is left while it is disabled), and the `dialog.hl-dialog` close offer. The script always opens 결정 기록; when the take has nothing to record that tab is dimmed and shows 남길 결정 기록 없음. When the judge screen changes, update these steps first. For a step asked in 줄 짚기 it clicks the first changed line of the step's first anchor in `$HEIRLOOM_HOME/tasks/<id>/explain.json`, so it always picks right; a person finds the line by reading. 줄 짚기 asks only when the change has at least two hunks across code files; the demo spec changes `src/shipping.mjs` and `test/checkout.test.mjs`, which gives two. Check the screenshots in `$W/shots` before building.
 
 ## Files
 

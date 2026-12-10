@@ -2,6 +2,8 @@
 // SEED class names are written out in full (never assembled from parts) so the layout test
 // can check that each one exists in the vendored CSS.
 
+import { relativeTime } from './time.js';
+
 const TOKEN = document.querySelector('meta[name="heirloom-token"]')?.getAttribute('content') ?? '';
 
 // ------------------------------------------------------------------ theme
@@ -11,7 +13,7 @@ const applyScheme = () => document.documentElement.setAttribute('data-seed-user-
 applyScheme();
 darkQuery.addEventListener('change', applyScheme);
 
-// Sticky elements (banner, tab list) sit right under the top bar, whose height depends on
+// The sticky banner sits right under the top bar, whose height depends on
 // the font and zoom: measure it instead of hard-coding it in the CSS.
 const topbar = document.querySelector('.hl-topbar');
 if (topbar) {
@@ -59,6 +61,15 @@ const BADGE_LARGE = {
   critical: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_critical-variant_weak hl-state',
 };
 
+/** Labels on the judgment screen: SEED badges whose text wraps instead of being cut. @type {Record<Tone, string>} */
+const CHIP = {
+  neutral: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_neutral-variant_weak hl-x-chip',
+  informative: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_informative-variant_weak hl-x-chip',
+  positive: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_positive-variant_weak hl-x-chip',
+  warning: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_warning-variant_weak hl-x-chip',
+  critical: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_critical-variant_weak hl-x-chip',
+};
+
 /** @type {Record<Tone, { root: string, title: string, description: string }>} */
 const CALLOUT = {
   neutral: {
@@ -104,17 +115,45 @@ const BANNER = {
 };
 
 const TABS = {
-  root: 'seed-tabs__root seed-tabs__root--size_medium seed-tabs__root--contentLayout_hug',
   list: 'seed-tabs__list seed-tabs__list--size_medium seed-tabs__list--triggerLayout_hug',
   trigger: 'seed-tabs__trigger seed-tabs__trigger--size_medium seed-tabs__trigger--triggerLayout_hug',
   indicator: 'seed-tabs__indicator seed-tabs__indicator--triggerLayout_hug',
-  content: 'seed-tabs__content hl-panel',
 };
 
 const INPUT_ROOT = 'seed-text-input__root seed-text-input__root--variant_outline seed-text-input__root--variant_outline-size_medium';
 const INPUT_VALUE = 'seed-text-input__value seed-text-input__value--size_medium seed-text-input__value--variant_outline-size_medium';
 
 // ------------------------------------------------------------------ DOM helpers
+
+/**
+ * SEED scroll-fog fades an edge of a scroller while content is hidden past it; it reads
+ * --scrollable-<side> (0 or 1), which this keeps in step with the scroll position.
+ * @param {HTMLElement} el
+ */
+function updateFog(el) {
+  const x = el.scrollLeft;
+  const y = el.scrollTop;
+  el.style.setProperty('--scrollable-left', x > 1 ? '1' : '0');
+  el.style.setProperty('--scrollable-right', x + el.clientWidth < el.scrollWidth - 1 ? '1' : '0');
+  el.style.setProperty('--scrollable-top', y > 1 ? '1' : '0');
+  el.style.setProperty('--scrollable-bottom', y + el.clientHeight < el.scrollHeight - 1 ? '1' : '0');
+}
+let fogQueued = false;
+/** Recheck every scroller once per frame after the page changed. */
+function updateFogs() {
+  if (fogQueued) return;
+  fogQueued = true;
+  window.requestAnimationFrame(() => {
+    fogQueued = false;
+    for (const el of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.seed-scroll-fog'))) updateFog(el);
+  });
+}
+document.addEventListener('scroll', (ev) => void (ev.target instanceof HTMLElement && ev.target.classList.contains('seed-scroll-fog') && updateFog(ev.target)), true);
+document.addEventListener('toggle', updateFogs, true);
+window.addEventListener('resize', updateFogs);
+void document.fonts.ready.then(updateFogs);
+new MutationObserver(updateFogs).observe(document.body, { childList: true, subtree: true });
+
 
 /** @typedef {Node | string | number | null | undefined | false | Child[]} Child */
 
@@ -220,8 +259,15 @@ function confirmDialog(message, confirmLabel, { danger = false, cancel = true } 
 
 /** @param {string | null | undefined} hash */
 const short = (hash) => (hash ? hash.replace(/^sha256:/, '').slice(0, 12) : '없음');
-/** @param {string | null | undefined} iso */
-const when = (iso) => (iso ? new Date(iso).toLocaleString('ko-KR') : '알 수 없음');
+/**
+ * A timestamp as how long ago it was ("3시간 전"), the exact time in its tooltip. Every time the
+ * list and the task screens print goes through here; a timer below keeps the words current.
+ * @param {string | null | undefined} iso
+ */
+const timeAgo = (iso) => h('time', iso ? { datetime: iso, title: new Date(iso).toLocaleString('ko-KR') } : {}, relativeTime(iso));
+window.setInterval(() => {
+  for (const el of document.querySelectorAll('time[datetime]')) el.textContent = relativeTime(el.getAttribute('datetime'));
+}, 60_000);
 /**
  * A text input or textarea in SEED's outline style. Focus is mirrored to data-focus on the
  * root because the focus ring is drawn by the root. `oneLine` is a textarea that wraps long
@@ -377,15 +423,44 @@ function listSection(title, rows, empty) {
 const repoName = (root) => (root ? root.split(/[\\/]/).filter(Boolean).at(-1) : null) ?? '저장소 알 수 없음';
 
 /** @param {any} t */
-const taskRow = (t) =>
+const rowTitle = (t) => t.summary ?? t.branch ?? '(브랜치 없음)';
+
+/**
+ * Names of the worktrees of rows that would otherwise look alike: when one title is listed from
+ * more than one worktree, each of those rows gets its worktree's folder name, or the full path
+ * when two folders have the same name.
+ * @param {any[]} tasks the listed tasks
+ * @returns {Map<string, string>} by task ID
+ */
+function worktreeLabels(tasks) {
+  /** @type {Map<string, any[]>} */
+  const byTitle = new Map();
+  for (const t of tasks) byTitle.set(rowTitle(t), [...(byTitle.get(rowTitle(t)) ?? []), t]);
+  /** @type {Map<string, string>} */
+  const labels = new Map();
+  for (const group of byTitle.values()) {
+    if (new Set(group.map((t) => t.worktreeId)).size < 2) continue;
+    const names = group.map((t) => repoName(t.repoRoot));
+    const unique = new Set(names).size === new Set(group.map((t) => t.repoRoot)).size;
+    group.forEach((t, i) => labels.set(t.taskId, unique ? names[i] : t.repoRoot ?? names[i]));
+  }
+  return labels;
+}
+
+/**
+ * A task row: the title, then the branch, the worktree's folder and the last update. With a
+ * worktree label the title carries it, and the detail line leaves the folder out.
+ * @param {any} t @param {string} [worktree]
+ */
+const taskRow = (t, worktree) =>
   h(
     'a',
     { class: 'seed-list-item__root', href: taskHref(t.taskId, t.repoId, t.worktreeId) },
     h(
       'div',
       { class: 'seed-list-item__content' },
-      h('span', { class: 'seed-list-item__title' }, t.summary ?? t.branch ?? '(브랜치 없음)'),
-      h('span', { class: 'seed-list-item__detail' }, [t.summary ? t.branch : null, repoName(t.repoRoot), `갱신 ${when(t.updatedAt)}`].filter(Boolean).join(' · ')),
+      h('span', { class: 'seed-list-item__title' }, rowTitle(t), worktree ? h('span', { class: 'hl-worktree', title: t.repoRoot ?? '' }, badge('neutral', `작업 트리 ${worktree}`)) : null),
+      h('span', { class: 'seed-list-item__detail' }, [t.summary ? t.branch : null, worktree ? null : repoName(t.repoRoot)].filter(Boolean).map((s) => `${s} · `), '갱신 ', timeAgo(t.updatedAt)),
     ),
     h('div', { class: 'seed-list-item__suffix' }, h('div', { class: 'hl-row' }, t.permitPending ? badge('warning', '허락 대기', BADGE_LARGE) : null, t.merged === true ? badge('positive', '머지됨', BADGE_LARGE) : stateBadge(t.state))),
   );
@@ -404,6 +479,9 @@ async function renderOverview() {
   const applying = active.filter((t) => APPLYING.has(t.state));
   const open = active.filter((t) => !APPLYING.has(t.state));
   const done = tasks.filter((t) => isDone(t) && !t.stale).slice(0, 10);
+  const labels = worktreeLabels([...permits, ...waiting, ...stale, ...active, ...done]);
+  /** @param {any} t */
+  const row = (t) => taskRow(t, labels.get(t.taskId));
 
   const unhandedRows = data.unhanded.map((/** @type {any} */ c) =>
     h(
@@ -433,13 +511,13 @@ async function renderOverview() {
   replace(
     main,
     h('h1', { class: 'hl-title' }, '전체 목록'),
-    permits.length ? listSection('탐침 실행 허락 대기', permits.map(taskRow), '') : null,
-    listSection('승인 대기', waiting.map(taskRow), '승인을 기다리는 인계가 없습니다.'),
-    optional('반영 대기', applying.map(taskRow), applying.length ? h('p', { class: 'hl-empty hl-small' }, `다음 단계: ${APPLY_HINT}`) : null),
+    permits.length ? listSection('탐침 실행 허락 대기', permits.map(row), '') : null,
+    listSection('승인 대기', waiting.map(row), '승인을 기다리는 인계가 없습니다.'),
+    optional('반영 대기', applying.map(row), applying.length ? h('p', { class: 'hl-empty hl-small' }, `다음 단계: ${APPLY_HINT}`) : null),
     optional('인계되지 않은 변경', unhandedRows, uncheckedNote),
-    optional(`오래된 미처리 건 (${data.staleDays}일 이상)`, stale.map(taskRow)),
-    optional('진행 중', open.map(taskRow)),
-    optional('최근 끝난 작업', done.map(taskRow)),
+    optional(`오래된 미처리 건 (${data.staleDays}일 이상)`, stale.map(row)),
+    optional('진행 중', open.map(row)),
+    optional('최근 끝난 작업', done.map(row)),
   );
 }
 
@@ -457,20 +535,6 @@ function reviewMatch(input) {
 
 /** What the work did, in the agent's words; the branch for a draft without a summary. @param {any} task */
 const taskTitle = (task) => task.draft?.summary ?? task.input?.branch ?? '인계 검토';
-
-/** @param {any} task */
-function titleBlock(task) {
-  const input = task.input;
-  document.title = `${taskTitle(task)} · Heirloom`;
-  const specs = input?.materials.filter((/** @type {any} */ m) => m.role === 'spec') ?? [];
-  return h(
-    'section',
-    { class: 'hl-stack-tight' },
-    h('div', { class: 'hl-spread' }, h('h1', { class: 'hl-title' }, taskTitle(task)), stateBadge(task.state)),
-    input ? h('p', {}, repoName(input.repo.root), ' · ', h('code', {}, input.branch ?? '(분리된 HEAD)'), ' → ', h('code', {}, input.base.ref), ` · 변경 파일 ${input.source.files.length}개`) : null,
-    specs.length ? h('p', { class: 'hl-small' }, '작업 명세 ', specs.map((/** @type {any} */ m) => m.ref).join(', ')) : null,
-  );
-}
 
 /** git name-status letters of the changed files, in display order. @type {[string, Tone, string][]} */
 const FILE_STATUS = [
@@ -535,7 +599,7 @@ function boundaryCard(task) {
         h('dt', {}, '인계 방식'),
         h('dd', {}, input.trigger === 'manual' ? '수동 요청' : '자동', input.sdlcTaskRef ? ` · ${input.sdlcTaskRef}` : ''),
         h('dt', {}, '준비 시각'),
-        h('dd', {}, when(input.createdAt)),
+        h('dd', {}, timeAgo(input.createdAt)),
         h('dt', {}, '자료'),
         h(
           'dd',
@@ -610,8 +674,13 @@ function redesignCallout(repeated) {
 }
 
 const discardButton = button(BUTTON.critical, '작업 폐기', () => void discardTask());
-/** Discard is rare and cannot be undone: it closes the overview tab, away from the judgment. */
-const discardSection = h('section', { class: 'hl-stack-tight' }, h('div', { class: 'hl-row' }, discardButton), h('p', { class: 'hl-muted hl-small' }, '이 인계를 끝냅니다. 폐기한 작업은 판정하거나 반영할 수 없습니다.'));
+/** Discard is rare and cannot be undone: folded under 위험 영역 at the end of 작업 정보, away from the judgment. */
+const discardSection = h(
+  'details',
+  { class: 'hl-x-danger' },
+  h('summary', {}, '위험 영역'),
+  h('div', { class: 'hl-stack-tight' }, h('div', { class: 'hl-row' }, discardButton), h('p', { class: 'hl-muted hl-small' }, '이 인계를 끝냅니다. 폐기한 작업은 판정하거나 반영할 수 없습니다.')),
+);
 
 async function discardTask() {
   if (!judge) return;
@@ -624,7 +693,7 @@ async function discardTask() {
 function prLink(task) {
   const event = [...(task.events ?? [])].reverse().find((/** @type {any} */ e) => e.type === 'pr_created');
   if (!event?.url) return null;
-  return h('section', { class: 'hl-card' }, h('p', {}, 'PR: ', h('a', { href: event.url, rel: 'noreferrer noopener', target: '_blank' }, event.url)));
+  return h('p', {}, 'PR: ', h('a', { href: event.url, rel: 'noreferrer noopener', target: '_blank' }, event.url));
 }
 
 // ------------------------------------------------------------------ probe permit
@@ -641,7 +710,8 @@ let permitReason = { sha: '', text: '' };
 function permitPanel(task) {
   const request = task.probePermit.request;
   if (permitReason.sha !== request.sha256) permitReason = { sha: request.sha256, text: '' };
-  const status = h('div', { class: 'hl-stack' });
+  // Shown only with a failure; empty, it would add a gap above the buttons.
+  const status = h('div', { hidden: true });
   const allow = /** @type {HTMLButtonElement} */ (button(BUTTON.primary, '허락하고 실행', () => void decide('allowed')));
   const deny = /** @type {HTMLButtonElement} */ (button(BUTTON.outline, '거절', () => void decide('denied')));
   const sync = () => {
@@ -659,52 +729,49 @@ function permitPanel(task) {
     } catch (err) {
       const e = /** @type {ApiError} */ (err);
       replace(status, callout('critical', '답을 저장하지 못함', e.message));
+      status.hidden = false;
       allow.disabled = false;
       sync();
     }
   }
   sync();
-  return h(
-    'div',
-    { class: 'hl-stack' },
+  return [
+    h('h2', { class: 'hl-x-h2' }, '탐침 실행 허락'),
+    h('p', {}, '이 명령을 변경 전과 변경 후의 임시 작업 트리에서 실행해 결과를 비교합니다.'),
+    task.input?.source.files.length ? changedFiles(task.input.source.files) : null,
     h(
-      'section',
-      { class: 'hl-card hl-stack' },
-      h('h2', { class: 'hl-section-title' }, '탐침 실행 허락'),
-      h('p', {}, '이 명령을 변경 전과 변경 후의 임시 작업 트리에서 실행해 결과를 비교합니다.'),
-      task.input?.source.files.length ? changedFiles(task.input.source.files) : null,
-      h(
-        'ul',
-        { class: 'hl-files' },
-        request.commands.map((/** @type {any} */ c) =>
-          h(
-            'li',
-            { class: 'hl-stack-tight' },
-            h('div', { class: 'hl-row' }, c.known ? badge('neutral', '이전에 허락함') : badge('warning', '새 명령'), h('span', { class: 'hl-muted hl-small' }, `${PERMIT_ROLE[/** @type {'setup'} */ (c.role)] ?? c.role}${c.id ? ` ${c.id}` : ''}${c.title ? `: ${c.title}` : ''}`)),
-            h('code', { class: 'hl-command' }, commandText(c.run)),
-          ),
+      'ul',
+      { class: 'hl-files' },
+      request.commands.map((/** @type {any} */ c) =>
+        h(
+          'li',
+          { class: 'hl-stack-tight' },
+          h('div', { class: 'hl-row' }, c.known ? badge('neutral', '이전에 허락함') : badge('warning', '새 명령'), h('span', { class: 'hl-muted hl-small' }, `${PERMIT_ROLE[/** @type {'setup'} */ (c.role)] ?? c.role}${c.id ? ` ${c.id}` : ''}${c.title ? `: ${c.title}` : ''}`)),
+          h('code', { class: 'hl-command' }, commandText(c.run)),
         ),
       ),
-      fieldBlock('거절 이유 (거절할 때 필수)', textInput({ value: permitReason.text, multiline: true, label: '거절 이유', oninput: (v) => { permitReason.text = v; sync(); } }), '에이전트가 이 이유를 받아 탐침 파일을 고칩니다.'),
-      status,
-      h('div', { class: 'hl-row' }, allow, deny),
     ),
-  );
+    fieldBlock('거절 이유 (거절할 때 필수)', textInput({ value: permitReason.text, multiline: true, label: '거절 이유', oninput: (v) => { permitReason.text = v; sync(); } }), '에이전트가 이 이유를 받아 탐침 파일을 고칩니다.'),
+    status,
+    h('div', { class: 'hl-row' }, allow, deny),
+  ];
 }
 
 // ------------------------------------------------------------------ explanation and judgment
 
 /**
  * A radio group styled as a SEED segmented control, with any options. Starts empty.
- * `titles` are tooltips that say what an option means.
- * @param {{ label: string, options: [string, string][], value: string | null, disabled?: boolean, titles?: Record<string, string>, onchange: (value: string) => void }} o
+ * `titles` are tooltips that say what an option means; `tones` colour an option's label while it
+ * is chosen. With `key`, each option gets `data-key="<key>:<value>"`, which keeps focus across a
+ * redraw.
+ * @param {{ label: string, options: [string, string][], value: string | null, disabled?: boolean, titles?: Record<string, string>, tones?: Record<string, Tone>, key?: string, onchange: (value: string) => void }} o
  */
-function choiceControl({ label, options, value, disabled = false, titles = {}, onchange }) {
+function choiceControl({ label, options, value, disabled = false, titles = {}, tones = {}, key, onchange }) {
   const root = h('div', { class: 'seed-segmented-control__root hl-decision hl-choice', role: 'radiogroup', 'aria-label': label });
   root.style.setProperty('--segment-count', String(options.length));
   root.append(h('div', { class: 'seed-segmented-control__indicator', 'aria-hidden': 'true' }));
   /** @type {HTMLButtonElement[]} */
-  const items = options.map(([v, text]) => h('button', { type: 'button', role: 'radio', class: 'seed-segmented-control__item', 'data-value': v, disabled, title: titles[v] }, text));
+  const items = options.map(([v, text]) => h('button', { type: 'button', role: 'radio', class: 'seed-segmented-control__item', 'data-value': v, 'data-tone': tones[v], 'data-key': key && `${key}:${v}`, disabled, title: titles[v] }, text));
   root.append(...items);
   /** @param {string | null} v */
   const set = (v) => {
@@ -784,7 +851,7 @@ const NEEDS_TEXT = new Set(['question', 'revert']);
  * @property {string} afterMerge the spec's lifetime when everything is accepted
  * @property {string} owner who owns a kept spec
  * @property {Set<string>} openProbes evidence opened on the screen
- * @property {{ nav: HTMLElement, panel: HTMLElement, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, stepnav: HTMLElement | null }} el
+ * @property {{ nav: HTMLElement, tabs: HTMLElement, tabIndicator: HTMLElement, panel: HTMLElement, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, saveWrap: HTMLElement, saveHelp: HTMLElement, saveWhy: HTMLElement, stepnav: HTMLElement | null }} el
  * @property {boolean} dirty
  * @property {boolean} busy
  */
@@ -800,18 +867,6 @@ function outputBlock(run) {
   const tail = run.error ? `실행 못 함: ${run.error}` : run.timedOut ? '시간 초과' : run.exitCode !== 0 ? `종료 코드 ${run.exitCode}` : null;
   return h('div', { class: 'hl-stack-tight' }, h('pre', { class: 'hl-output' }, run.stdout || h('span', { class: 'hl-muted' }, '(출력 없음)')), tail ? h('span', { class: 'hl-muted hl-small' }, tail, run.stderr ? ` — ${run.stderr.slice(0, 300)}` : '') : null);
 }
-
-/** A right arrow between a before and an after value. */
-const arrow = () => {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'hl-x-arrow');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('viewBox', '0 0 18 10');
-  svg.setAttribute('width', '18');
-  svg.setAttribute('height', '10');
-  svg.append(svgEl('path', { d: 'M1 5 H16 M12 1 L16 5 L12 9' }));
-  return svg;
-};
 
 /** The chevron between flow nodes and modules. */
 const chevron = () => {
@@ -838,50 +893,38 @@ function svgEl(tag, attrs, ...children) {
   return el;
 }
 
-/** A plain chip (mockup look): `mono` for code names. @param {string} label @param {string} [kind] @param {Record<string, unknown>} [props] */
-const chip = (label, kind = '', props = {}) => h('span', { class: `hl-x-chip${kind ? ` hl-x-chip--${kind}` : ''}`, ...props }, label);
+/**
+ * A label on the judgment screen; `mono` sets code names in the code font.
+ * @param {string} label @param {Tone} [tone] @param {Record<string, unknown> & { mono?: boolean }} [props]
+ */
+const chip = (label, tone = 'neutral', { mono = false, ...props } = {}) =>
+  h('span', { class: `${CHIP[tone]}${mono ? ' hl-x-chip--mono' : ''}`, ...props }, h('span', { class: 'seed-badge__label' }, label));
 
 /** @param {{ file: string, lines?: [number, number] | null }} loc */
 const locText = (loc) => (loc.lines ? `${loc.file}:${loc.lines[0]}${loc.lines[1] !== loc.lines[0] ? `-${loc.lines[1]}` : ''}` : loc.file);
 
-/**
- * Lines of code as Heirloom cut them from the diff: context, added and deleted lines, with the
- * head line number when there is one.
- * @param {{ kind: string, text: string, n?: number }[]} lines
- */
-const codeLines = (lines) =>
-  h(
-    'div',
-    { class: 'hl-x-code-body' },
-    lines.length
-      ? lines.map((l) => h('div', { class: `hl-x-ln hl-x-ln--${l.kind}` }, h('span', { class: 'hl-x-ln-n', 'aria-hidden': 'true' }, l.n ?? ''), h('span', { class: 'hl-x-ln-sign', 'aria-hidden': 'true' }, l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '), h('span', {}, l.text)))
-      : h('div', { class: 'hl-x-ln hl-muted' }, '(표시할 줄 없음)'),
-  );
+// ---------------------------------------------- EvidenceChip
 
 /**
- * A code box: where it is, the lines, and an optional footer.
- * @param {Child} head
- * @param {{ kind: string, text: string, n?: number }[]} lines
- * @param {Child} [foot]
- * @param {boolean} [grow]
+ * @typedef {object} EvidenceChipProps
+ * @property {JudgeForm} f
+ * @property {{ probe: string, text: string } | undefined} evidence the probe run a claim rests on
+ * @property {string} key keeps the chip open across redraws
  */
-const codeBox = (head, lines, foot = null, grow = false) =>
-  h('div', { class: `hl-x-code${grow ? ' hl-x-code--grow' : ''}` }, h('div', { class: 'hl-x-code-head' }, head), codeLines(lines), foot ? h('div', { class: 'hl-x-code-foot' }, foot) : null);
 
 /**
- * A probe run that backs a claim, folded under a chip "실행 확인 · <text>".
- * @param {JudgeForm} f
- * @param {{ probe: string, text: string } | undefined} ev
- * @param {string} key
+ * A probe run that backs a claim, folded under a chip "실행 확인 · <text>"; opened, the command
+ * and its output at base and head.
+ * @param {EvidenceChipProps} p
  */
-function evidenceBlock(f, ev, key) {
+function evidenceChip({ f, evidence: ev, key }) {
   if (!ev) return null;
   const probe = f.task.judge.probes.find((/** @type {any} */ p) => p.id === ev.probe);
   const open = f.openProbes.has(key);
   const details = h(
     'details',
     { class: 'hl-x-evidence', open },
-    h('summary', { class: 'hl-x-chip hl-x-chip--chg' }, `실행 확인 · ${ev.text}`),
+    h('summary', { class: CHIP.warning }, h('span', { class: 'seed-badge__label' }, `실행 확인 · ${ev.text}`)),
     probe
       ? h(
           'div',
@@ -899,17 +942,14 @@ function evidenceBlock(f, ev, key) {
   return details;
 }
 
-// ---------------------------------------------- 수정 전·후
+// ---------------------------------------------- sides
 
 /** @typedef {'before' | 'after'} Side */
 
 /** Header of the column that shows one side. @type {Record<Side, string>} */
 const SIDE_LABEL = { before: '수정 전', after: '수정 후' };
 
-const SEG_TONES = ['informative', 'positive', 'warning', 'critical', 'neutral'];
-
-/** @param {number} v @param {string | undefined} unit */
-const numText = (v, unit) => `${v.toLocaleString('ko-KR')}${unit ?? ''}`;
+// ---------------------------------------------- BeforeAfterValue
 
 /**
  * The part of `before` and `after` that differs: the common head and tail are kept, the middle
@@ -934,22 +974,186 @@ function diffMarked(before, after, side, words = true) {
 }
 
 /**
+ * @typedef {object} BeforeAfterValueProps
+ * @property {string | boolean | null} before
+ * @property {string | boolean | null} after
+ * @property {Side} side which value to show
+ * @property {(v: string | boolean) => Child} [format] draws a value whole; without it a value is
+ *   text, and the words that changed are marked
+ */
+
+/**
  * One side of a value that may have changed. Before the change, a changed value is marked as
  * one that will change; after it, the old value is struck through next to the new one.
- * @param {string | null} before
- * @param {string | null} after
- * @param {Side} side
+ * @param {BeforeAfterValueProps} p
  */
-function sideValue(before, after, side) {
-  /** @param {string | null} v */
-  const plain = (v) => (v === null ? h('span', { class: 'hl-muted' }, '없음') : v);
-  if (before === after) return plain(side === 'after' ? after : before);
-  if (before === null || after === null) return side === 'after' ? [before === null ? null : h('s', { class: 'hl-x-was' }, before), plain(after)] : plain(before);
-  return side === 'after' ? [h('s', { class: 'hl-x-was' }, before), diffMarked(before, after, 'after')] : diffMarked(before, after, 'before');
+function beforeAfterValue({ before, after, side, format }) {
+  /** @param {string | boolean | null} v */
+  const show = (v) => (v === null ? h('span', { class: 'hl-muted' }, '없음') : format ? format(v) : String(v));
+  if (before === after) return show(side === 'after' ? after : before);
+  const marked = !format && before !== null && after !== null;
+  if (side === 'before') return marked ? diffMarked(String(before), String(after), 'before') : show(before);
+  return [before === null ? null : h('s', { class: 'hl-x-was' }, show(before)), marked ? diffMarked(String(before), String(after), 'after') : show(after)];
 }
 
 /** The note beside a changed row. @param {Side} side */
 const changeNote = (side) => h('span', { class: `hl-x-note hl-x-note--${side}` }, side === 'after' ? '바뀜' : '수정 후 달라짐');
+
+// ---------------------------------------------- CodeHunk
+
+/** A line Heirloom cut from the diff, with its head (`n`) and merge-base (`o`) numbers. @typedef {{ kind: 'ctx' | 'add' | 'del', text: string, n?: number, o?: number }} CodeLine */
+
+/**
+ * @typedef {object} CodeHunkProps
+ * @property {Child} head where the code is; beside `title` on one row when there is one
+ * @property {string} [title]
+ * @property {Child} body the lines: diffLines, sideLines or codeRows
+ * @property {Child} [foot] prose under the lines
+ */
+
+/**
+ * A code box: its head, the lines, and prose under them.
+ * @param {CodeHunkProps} p
+ */
+const codeHunk = ({ head, title, body, foot }) =>
+  h(
+    'div',
+    { class: 'hl-x-code' },
+    title ? h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, title), head) : h('div', { class: 'hl-x-code-head' }, head),
+    body,
+    foot ? h('div', { class: 'hl-x-code-foot hl-x-prose' }, foot) : null,
+  );
+
+/** The lines of a code box, scrolling sideways. @param {Child} rows */
+const codeRows = (rows) => h('div', { class: 'hl-x-code-body seed-scroll-fog' }, rows);
+
+/** @param {Child} n @param {Child} text @param {string} [sign] */
+const codeLine = (n, text, sign) => [h('span', { class: 'hl-x-ln-n', 'aria-hidden': 'true' }, n), sign === undefined ? null : h('span', { class: 'hl-x-ln-sign', 'aria-hidden': 'true' }, sign), h('span', {}, text)];
+
+/**
+ * Lines as Heirloom cut them from the diff: context, added and deleted lines, with the head line
+ * number when there is one.
+ * @param {CodeLine[]} lines
+ */
+const diffLines = (lines) =>
+  codeRows(
+    lines.length
+      ? lines.map((l) => h('div', { class: `hl-x-ln hl-x-ln--${l.kind}` }, codeLine(l.n ?? '', l.text, l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' ')))
+      : h('div', { class: 'hl-x-ln hl-muted' }, '(표시할 줄 없음)'),
+  );
+
+/**
+ * One side of the lines: before the change the context and deleted lines with their merge-base
+ * numbers, after it the context and added lines with their head numbers. A changed line is marked
+ * inside, against the line it replaced.
+ * @param {CodeLine[]} code
+ * @param {Side} side
+ */
+function sideLines(code, side) {
+  const mine = side === 'after' ? 'add' : 'del';
+  // A run of deleted lines followed by added lines pairs them up in order.
+  /** @type {Map<number, string>} */
+  const partner = new Map();
+  for (let i = 0; i < code.length; ) {
+    if (code[i].kind === 'ctx') {
+      i += 1;
+      continue;
+    }
+    const dels = [];
+    const adds = [];
+    while (i < code.length && code[i].kind === 'del') dels.push(i++);
+    while (i < code.length && code[i].kind === 'add') adds.push(i++);
+    for (let k = 0; k < Math.min(dels.length, adds.length); k += 1) {
+      partner.set(dels[k], code[adds[k]].text);
+      partner.set(adds[k], code[dels[k]].text);
+    }
+  }
+  const lines = code.map((l, i) => ({ ...l, i })).filter((l) => l.kind === 'ctx' || l.kind === mine);
+  if (!lines.length) return codeRows(h('div', { class: 'hl-x-ln hl-muted' }, side === 'before' ? '(수정 전에는 없던 코드)' : '(수정 후에는 없는 코드)'));
+  return codeRows(
+    lines.map((l) => {
+      const other = partner.get(l.i);
+      const text = l.kind === 'ctx' || other === undefined ? l.text : side === 'after' ? diffMarked(other, l.text, 'after', false) : diffMarked(l.text, other, 'before', false);
+      return h('div', { class: `hl-x-ln${l.kind === 'ctx' ? '' : ` hl-x-ln--${side}`}` }, codeLine((side === 'after' ? l.n : l.o) ?? '', text));
+    }),
+  );
+}
+
+// ---------------------------------------------- FlowLane
+
+/** A right arrow between a before and an after value. */
+const arrow = () => {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'hl-x-arrow');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('viewBox', '0 0 18 10');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '10');
+  svg.append(svgEl('path', { d: 'M1 5 H16 M12 1 L16 5 L12 9' }));
+  return svg;
+};
+
+/**
+ * @typedef {object} FlowLaneProps
+ * @property {any[]} flow the flow nodes; `module` is the index of the module holding one
+ * @property {{ modules: any[], notes: string[] }} lanes
+ * @property {Side} side
+ * @property {string | null} selected the node whose code is shown
+ * @property {(id: string) => void} onselect
+ */
+
+/**
+ * The modules in order, each holding its flow nodes; nodes no module holds come last. A module
+ * whose responsibility changed shows how.
+ * @param {FlowLaneProps} p
+ */
+function flowLane({ flow, lanes, side, selected, onselect }) {
+  const modules = lanes.modules;
+  /** @param {any} n */
+  const nodeButton = (n) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: `hl-x-node${n.changed ? ` hl-x-node--changed hl-x-node--${side}` : ''}`,
+        'aria-pressed': String(n.id === selected),
+        'data-key': `node:${n.id}`,
+        onclick: () => onselect(n.id),
+      },
+      h('b', {}, n.label),
+      n.symbol ? h('span', { class: 'hl-x-fn' }, n.symbol) : null,
+      n.changed ? h('span', { class: 'hl-x-tag' }, '바뀜') : null,
+    );
+  const groups = modules.map((/** @type {any} */ m, /** @type {number} */ i) => ({ m, nodes: flow.filter((n) => n.module === i) }));
+  const loose = flow.filter((n) => !(n.module >= 0 && n.module < modules.length));
+  /** @type {Child[]} */
+  const parts = groups.map(({ m, nodes }) =>
+    h(
+      'div',
+      { class: `hl-x-lane${m.changed || m.delta?.length ? ` hl-x-lane--changed hl-x-lane--${side}` : ''}` },
+      h('div', { class: 'hl-x-lane-head' }, h('b', {}, m.name), h('span', { class: 'hl-muted' }, m.role), (m.delta ?? []).map(deltaLine)),
+      nodes.length ? h('div', { class: 'hl-x-lane-nodes' }, nodes.map(nodeButton)) : null,
+    ),
+  );
+  if (loose.length) parts.push(h('div', { class: 'hl-x-lane hl-x-lane--loose' }, h('div', { class: 'hl-x-lane-nodes' }, loose.map(nodeButton))));
+  return h(
+    'div',
+    { class: 'hl-stack-tight' },
+    h('div', { class: 'hl-x-lanes seed-scroll-fog' }, parts.map((p, i) => [i ? chevron() : null, p])),
+    lanes.notes.length ? h('div', { class: 'hl-x-chips' }, lanes.notes.map((n) => chip(n))) : null,
+  );
+}
+
+/** @param {{ subject?: string, before?: string, after: string }} d */
+const deltaLine = (d) =>
+  h(
+    'span',
+    { class: 'hl-x-delta-line' },
+    d.subject ? h('b', {}, d.subject) : null,
+    d.before ? [h('s', { class: 'hl-muted' }, d.before), arrow(), h('b', {}, d.after)] : h('span', {}, d.after),
+  );
+
+// ---------------------------------------------- CompareView
 
 /**
  * Select the flow node a row of the view names; rows without one fall back to the view's node.
@@ -989,7 +1193,7 @@ function sideTable(f, c, labelHead, rows) {
           'tr',
           { class: f.row === key ? 'hl-x-row--sel' : undefined, 'data-key': key, onclick: () => selectRow(f, c, key, r.node) },
           h('th', { scope: 'row' }, r.label),
-          h('td', { class: changed ? `hl-x-val hl-x-val--${side}` : 'hl-x-val' }, sideValue(r.before, r.after, side)),
+          h('td', { class: changed ? `hl-x-val hl-x-val--${side}` : 'hl-x-val' }, beforeAfterValue({ before: r.before, after: r.after, side })),
           h('td', { class: 'hl-x-note-cell' }, changed ? changeNote(side) : null),
         );
       }),
@@ -1015,14 +1219,19 @@ const compareCases = (f, c) =>
         'div',
         { class: `hl-x-case${changed ? ` hl-x-case--${f.side}` : ''}${f.row === key ? ' hl-x-row--sel' : ''}`, 'data-key': key, onclick: () => selectRow(f, c, key, x.node) },
         h('div', { class: 'hl-x-case-head' }, h('strong', {}, x.title), changed ? changeNote(f.side) : null),
-        h('div', { class: 'hl-x-case-value' }, sideValue(x.before, x.after, f.side)),
+        h('div', { class: 'hl-x-case-value' }, beforeAfterValue({ before: x.before, after: x.after, side: f.side })),
       );
     }),
   );
 
 /** @param {JudgeForm} f @param {any} c */
 const compareText = (f, c) =>
-  h('div', { class: `hl-x-case${c.before !== c.after ? ` hl-x-case--${f.side}` : ''}` }, h('div', { class: 'hl-x-case-value' }, sideValue(c.before, c.after, f.side)));
+  h('div', { class: `hl-x-case${c.before !== c.after ? ` hl-x-case--${f.side}` : ''}` }, h('div', { class: 'hl-x-case-value' }, beforeAfterValue({ before: c.before, after: c.after, side: f.side })));
+
+const SEG_TONES = ['informative', 'positive', 'warning', 'critical', 'neutral'];
+
+/** @param {number} v @param {string | undefined} unit */
+const numText = (v, unit) => `${v.toLocaleString('ko-KR')}${unit ?? ''}`;
 
 /** One side of a number line, with the boundaries that move marked. @param {JudgeForm} f @param {any} c */
 function compareNumberline(f, c) {
@@ -1076,7 +1285,7 @@ function compareNumberline(f, c) {
     { class: 'hl-stack' },
     h('div', { class: 'hl-x-bars' }, h('div', { class: 'hl-x-bar-row' }, bar), h('div', { class: 'hl-x-bar-row' }, axis)),
     h('div', { class: 'hl-x-legend' }, labels.map((l) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: 'hl-x-swatch', 'data-tone': tone(l) }), l))),
-    hl ? h('div', { class: `hl-x-callout hl-x-callout--${side}` }, h('b', {}, hl.label), h('span', {}, sideValue(hl.before, hl.after, side))) : null,
+    hl ? h('div', { class: `hl-x-callout hl-x-callout--${side}` }, h('b', {}, hl.label), h('span', {}, beforeAfterValue({ before: hl.before, after: hl.after, side }))) : null,
   );
 }
 
@@ -1094,16 +1303,15 @@ function compareMatrix(f, c) {
       { class: f.row === key ? 'hl-x-row--sel' : undefined, 'data-key': key, onclick: () => selectRow(f, c, key, r.node) },
       h('th', { scope: 'row' }, r.label),
       r.cells.map((/** @type {[boolean | string, boolean | string]} */ [b, a]) => {
-        if (b === a) return h('td', {}, cellText(a));
-        changed += 1;
-        return h('td', { class: `hl-x-cell--${side}` }, side === 'after' ? [h('s', { class: 'hl-x-was' }, cellText(b)), cellText(a)] : cellText(b));
+        if (b !== a) changed += 1;
+        return h('td', { class: b === a ? undefined : `hl-x-cell--${side}` }, beforeAfterValue({ before: b, after: a, side, format: cellText }));
       }),
     );
   });
   return h(
     'div',
     { class: 'hl-stack' },
-    h('div', { class: 'hl-x-scroll' }, h('table', { class: 'hl-x-matrix' }, h('thead', {}, h('tr', {}, h('td', {}), c.cols.map((/** @type {string} */ col) => h('th', { scope: 'col' }, col)))), h('tbody', {}, rows))),
+    h('div', { class: 'hl-x-scroll seed-scroll-fog' }, h('table', { class: 'hl-x-matrix' }, h('thead', {}, h('tr', {}, h('td', {}), c.cols.map((/** @type {string} */ col) => h('th', { scope: 'col' }, col)))), h('tbody', {}, rows))),
     h('div', { class: 'hl-x-legend' }, h('span', { class: 'hl-x-legend-item' }, h('span', { class: 'hl-x-swatch', 'data-tone': side === 'after' ? 'new' : 'chg' }), side === 'after' ? `바뀐 칸 ${changed}개` : `수정 후 달라지는 칸 ${changed}개`)),
   );
 }
@@ -1189,8 +1397,8 @@ function compareStates(f, c) {
       height,
       'aria-label': `${SIDE_LABEL[side]} 상태 전이도. ${ts.map((t) => `${name(t.from)} → ${name(t.to)}${t.change === 'same' ? '' : ` (${TRANSITION_LABEL[side][t.change]})`}`).join(', ')}`,
     },
-    svgEl('defs', {}, ...['same', 'added', 'removed'].map((k) => svgEl('marker', { id: `hl-x-head-${k}`, orient: 'auto', markerUnits: 'userSpaceOnUse', markerWidth: 10, markerHeight: 10, refX: 8, refY: 5 }, svgEl('path', { d: 'M0 0 L10 5 L0 10 Z', class: `hl-x-head hl-x-head--${k}` })))),
-    ...ts.map((t) => svgEl('path', { d: path(t), class: `hl-x-edge hl-x-edge--${t.change}`, 'marker-end': `url(#hl-x-head-${t.change})` })),
+    svgEl('defs', {}, ...['same', 'added', 'removed'].map((k) => svgEl('marker', { id: `hl-x-arrowhead-${k}`, orient: 'auto', markerUnits: 'userSpaceOnUse', markerWidth: 10, markerHeight: 10, refX: 8, refY: 5 }, svgEl('path', { d: 'M0 0 L10 5 L0 10 Z', class: `hl-x-arrowhead hl-x-arrowhead--${k}` })))),
+    ...ts.map((t) => svgEl('path', { d: path(t), class: `hl-x-edge hl-x-edge--${t.change}`, 'marker-end': `url(#hl-x-arrowhead-${t.change})` })),
     ...states.map((s, i) =>
       svgEl(
         'g',
@@ -1203,7 +1411,7 @@ function compareStates(f, c) {
   return h(
     'div',
     { class: 'hl-stack' },
-    h('div', { class: 'hl-x-scroll' }, svg),
+    h('div', { class: 'hl-x-scroll seed-scroll-fog' }, svg),
     h('div', { class: 'hl-x-legend' }, kinds.map((k) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: `hl-x-line hl-x-line--${k}` }), TRANSITION_LABEL[side][k] ?? k))),
   );
 }
@@ -1215,14 +1423,14 @@ function compareRanking(f, c) {
   /** @type {string[]} */
   const after = c.after;
   if (f.side === 'before') {
-    return h('ol', { class: 'hl-x-rank' }, before.map((item, i) => h('li', {}, item, after.includes(item) ? (after.indexOf(item) === i ? null : chip('순위 바뀜', 'chg')) : chip('수정 후 빠짐', 'chg'))));
+    return h('ol', { class: 'hl-x-rank' }, before.map((item, i) => h('li', {}, item, after.includes(item) ? (after.indexOf(item) === i ? null : chip('순위 바뀜', 'warning')) : chip('수정 후 빠짐', 'warning'))));
   }
   /** @param {string} item @param {number} i */
   const move = (item, i) => {
     const was = before.indexOf(item);
-    if (was < 0) return chip('새로', 'new');
+    if (was < 0) return chip('새로', 'positive');
     if (was === i) return null;
-    return chip(was > i ? `▲ ${was - i}` : `▼ ${i - was}`, 'new');
+    return chip(was > i ? `▲ ${was - i}` : `▼ ${i - was}`, 'positive');
   };
   return h('ol', { class: 'hl-x-rank' }, after.map((item, i) => h('li', {}, item, move(item, i))));
 }
@@ -1241,7 +1449,9 @@ function compareTimeline(f, c) {
   );
 }
 
-/** @type {Record<string, (f: JudgeForm, c: any) => Child>} */
+/** @typedef {'table' | 'numberline' | 'matrix' | 'states' | 'cases' | 'record' | 'ranking' | 'timeline' | 'text'} CompareKind */
+
+/** How each kind of comparison draws the side shown. @type {Record<CompareKind, (f: JudgeForm, c: any) => Child>} */
 const COMPARE = {
   table: compareTable,
   numberline: compareNumberline,
@@ -1255,146 +1465,78 @@ const COMPARE = {
 };
 
 /**
- * The flow node's code on one side: before the change the context and deleted lines with their
- * merge-base numbers, after it the context and added lines with their head numbers. A changed
- * line is marked inside, against the line it replaced.
- * @param {{ kind: string, text: string, n?: number, o?: number }[]} code
- * @param {Side} side
+ * @typedef {object} CompareViewProps
+ * @property {JudgeForm} f
+ * @property {any} compare the handoff's comparison; `type` names its kind
  */
-function sideCode(code, side) {
-  const mine = side === 'after' ? 'add' : 'del';
-  // A run of deleted lines followed by added lines pairs them up in order.
-  /** @type {Map<number, string>} */
-  const partner = new Map();
-  for (let i = 0; i < code.length; ) {
-    if (code[i].kind === 'ctx') {
-      i += 1;
-      continue;
-    }
-    const dels = [];
-    const adds = [];
-    while (i < code.length && code[i].kind === 'del') dels.push(i++);
-    while (i < code.length && code[i].kind === 'add') adds.push(i++);
-    for (let k = 0; k < Math.min(dels.length, adds.length); k += 1) {
-      partner.set(dels[k], code[adds[k]].text);
-      partner.set(adds[k], code[dels[k]].text);
-    }
-  }
-  const lines = code.map((l, i) => ({ ...l, i })).filter((l) => l.kind === 'ctx' || l.kind === mine);
-  if (!lines.length) return h('div', { class: 'hl-x-code-body' }, h('div', { class: 'hl-x-ln hl-muted' }, side === 'before' ? '(수정 전에는 없던 코드)' : '(수정 후에는 없는 코드)'));
-  return h(
-    'div',
-    { class: 'hl-x-code-body' },
-    lines.map((l) => {
-      const other = partner.get(l.i);
-      const text = l.kind === 'ctx' || other === undefined ? l.text : side === 'after' ? diffMarked(other, l.text, 'after', false) : diffMarked(l.text, other, 'before', false);
-      const n = side === 'after' ? l.n : l.o;
-      return h('div', { class: `hl-x-ln${l.kind === 'ctx' ? '' : ` hl-x-ln--${side}`}` }, h('span', { class: 'hl-x-ln-n', 'aria-hidden': 'true' }, n ?? ''), h('span', {}, text));
-    }),
-  );
-}
 
 /**
- * The modules in order, each holding its flow nodes; nodes no module holds come last. A module
- * whose responsibility changed shows how.
- * @param {JudgeForm} f
+ * How the feature behaves on the side shown, drawn by the comparison's kind, and whether a probe
+ * run backs it.
+ * @param {CompareViewProps} p
  */
-function moduleStrip(f) {
-  const j = f.task.judge;
-  /** @type {any[]} */
-  const flow = j.flow;
-  /** @type {any[]} */
-  const modules = j.lanes.modules;
-  const side = f.side;
-  /** @param {any} n */
-  const nodeButton = (n) =>
-    h(
-      'button',
-      {
-        type: 'button',
-        class: `hl-x-node${n.changed ? ` hl-x-node--changed hl-x-node--${side}` : ''}`,
-        'aria-pressed': String(n.id === f.node),
-        'data-key': `node:${n.id}`,
-        onclick: () => {
-          f.node = n.id;
-          f.row = null;
-          redraw(f);
-        },
-      },
-      h('b', {}, n.label),
-      n.symbol ? h('span', { class: 'hl-x-fn' }, n.symbol) : null,
-      n.changed ? h('span', { class: 'hl-x-tag' }, '바뀜') : null,
-    );
-  const groups = modules.map((/** @type {any} */ m, /** @type {number} */ i) => ({ m, nodes: flow.filter((n) => n.module === i) }));
-  const loose = flow.filter((n) => !(n.module >= 0 && n.module < modules.length));
-  /** @type {Child[]} */
-  const parts = groups.map(({ m, nodes }) =>
-    h(
-      'div',
-      { class: `hl-x-lane${m.changed || m.delta?.length ? ` hl-x-lane--changed hl-x-lane--${side}` : ''}` },
-      h('div', { class: 'hl-x-lane-head' }, h('b', {}, m.name), h('span', { class: 'hl-muted' }, m.role), (m.delta ?? []).map(deltaLine)),
-      nodes.length ? h('div', { class: 'hl-x-lane-nodes' }, nodes.map(nodeButton)) : null,
-    ),
-  );
-  if (loose.length) parts.push(h('div', { class: 'hl-x-lane hl-x-lane--loose' }, h('div', { class: 'hl-x-lane-nodes' }, loose.map(nodeButton))));
-  return h(
-    'div',
-    { class: 'hl-stack-tight' },
-    h('div', { class: 'hl-x-lanes' }, parts.map((p, i) => [i ? chevron() : null, p])),
-    j.lanes.notes.length ? h('div', { class: 'hl-x-chips' }, j.lanes.notes.map((/** @type {string} */ n) => chip(n, 'gray'))) : null,
-  );
+function compareView({ f, compare: c }) {
+  const draw = COMPARE[/** @type {CompareKind} */ (c?.type)];
+  return codeHunk({
+    title: '동작',
+    head: c?.evidence ? badge('positive', '실행 확인') : badge('neutral', '에이전트 설명 · 실행으로 확인 안 됨'),
+    body: h('div', { class: `hl-x-behave seed-scroll-fog${c?.evidence ? '' : ' hl-x-behave--claimed'}` }, draw ? draw(f, c) : callout('warning', `알 수 없는 형식: ${c?.type}`)),
+  });
 }
 
-/** @param {{ subject?: string, before?: string, after: string }} d */
-const deltaLine = (d) =>
-  h(
-    'span',
-    { class: 'hl-x-delta-line' },
-    d.subject ? h('b', {}, d.subject) : null,
-    d.before ? [h('s', { class: 'hl-muted' }, d.before), arrow(), h('b', {}, d.after)] : h('span', {}, d.after),
-  );
+// ---------------------------------------------- 수정 전·후
 
-/** The 수정 전 / 수정 후 switch: the behavior and the code both follow it. @param {JudgeForm} f */
+/**
+ * The 수정 전 / 수정 후 switch: the behavior and the code both follow it. The side chosen takes
+ * the colour its values have in the columns.
+ * @param {JudgeForm} f
+ */
 const sideSwitch = (f) =>
-  h(
-    'div',
-    { class: 'hl-x-side-switch', role: 'group', 'aria-label': '코드 시점' },
-    /** @type {Side[]} */ (['before', 'after']).map((s) =>
-      h('button', { type: 'button', class: `hl-x-side-btn hl-x-side-btn--${s}`, 'aria-pressed': String(f.side === s), 'data-key': `side:${s}`, onclick: () => { f.side = s; redraw(f); } }, SIDE_LABEL[s]),
-    ),
-  );
+  choiceControl({
+    label: '코드 시점',
+    key: 'side',
+    options: [['before', SIDE_LABEL.before], ['after', SIDE_LABEL.after]],
+    tones: { before: 'warning', after: 'positive' },
+    value: f.side,
+    onchange: (s) => {
+      f.side = /** @type {Side} */ (s);
+      redraw(f);
+    },
+  });
 
 /** @param {JudgeForm} f */
 function panelCompare(f) {
   const j = f.task.judge;
   const c = j.compare;
-  const draw = COMPARE[c?.type];
   /** @type {any} */
   const sel = j.flow.find((/** @type {any} */ n) => n.id === f.node) ?? j.flow[0];
-  const code = sel
-    ? h(
-        'div',
-        { class: 'hl-x-code' },
-        h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, '이렇게 동작한 코드'), h('span', {}, `${locText(sel)} · ${f.side === 'after' ? 'head' : '기준 커밋'}`)),
-        sideCode(sel.code, f.side),
-        h('div', { class: 'hl-x-code-foot hl-x-prose' }, sel.explain),
-      )
-    : null;
   return [
     panelHead(f, '수정 전·후', sideSwitch(f)),
-    moduleStrip(f),
+    flowLane({
+      flow: j.flow,
+      lanes: j.lanes,
+      side: f.side,
+      selected: f.node,
+      onselect: (id) => {
+        f.node = id;
+        f.row = null;
+        redraw(f);
+      },
+    }),
     h(
       'div',
       { class: 'hl-x-split' },
-      h(
-        'div',
-        { class: 'hl-x-code' },
-        h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, '동작'), c?.evidence ? badge('positive', '실행 확인') : badge('neutral', '에이전트 설명 · 실행으로 확인 안 됨')),
-        h('div', { class: `hl-x-behave${c?.evidence ? '' : ' hl-x-behave--claimed'}` }, draw ? draw(f, c) : callout('warning', `알 수 없는 형식: ${c?.type}`)),
-      ),
-      code,
+      compareView({ f, compare: c }),
+      sel
+        ? codeHunk({
+            title: '이렇게 동작한 코드',
+            head: h('span', {}, `${locText(sel)} · ${f.side === 'after' ? 'head' : '기준 커밋'}`),
+            body: sideLines(sel.code, f.side),
+            foot: sel.explain,
+          })
+        : null,
     ),
-    evidenceBlock(f, c?.evidence, 'compare'),
+    evidenceChip({ f, evidence: c?.evidence, key: 'compare' }),
     j.inferences.length
       ? h(
           'div',
@@ -1447,11 +1589,25 @@ function outcomeOf(f) {
 const mayAccept = (f) => outcomeOf(f) === 'accepted';
 
 /**
- * The verdict pills of one item, and the text and spec fields its verdict needs.
- * @param {JudgeForm} f
- * @param {JudgedItem} item
+ * @typedef {object} JudgmentBarProps
+ * @property {JudgeForm} f
+ * @property {JudgedItem} item the step or unexplained change judged
  */
-function verdictBlock(f, item) {
+
+/**
+ * The bar under one item: which item it is, its verdict pills, and the text and spec fields
+ * the verdict needs. It stays at the bottom of the panel while the item is taller than it.
+ * @param {JudgmentBarProps} p
+ */
+function judgmentBar({ f, item }) {
+  const list = item.kind === 'step' ? f.task.judge.steps : f.task.judge.unexplained;
+  const at = `${list.findIndex((/** @type {any} */ x) => x.id === item.id) + 1}/${list.length}`;
+  const what = h(
+    'div',
+    { class: 'hl-x-judge-what' },
+    h('span', { class: 'hl-x-judge-at' }, item.kind === 'step' ? `단계 ${at}` : `설명 안 된 줄 ${at}`),
+    h('span', { class: 'hl-x-judge-title', title: item.data.title }, item.data.title),
+  );
   const carried = item.data.carried;
   const v = verdictOf(f, item);
   const options = VERDICT_OPTIONS[item.kind];
@@ -1481,7 +1637,9 @@ function verdictBlock(f, item) {
     ),
     carried ? badge('neutral', '이전 판정 유지') : null,
   );
-  if (carried || !v) return pills;
+  /** @param {Child} [fields] */
+  const bar = (fields) => h('div', { class: 'hl-x-judge' }, h('div', { class: 'hl-x-judge-row' }, what, pills), fields);
+  if (carried || !v) return bar();
   const optional = item.kind === 'unexplained' && v === 'ask';
   const textLabel = v === 'revert' ? '되돌리는 이유' : optional ? '에이전트에게 물어볼 내용 (선택)' : '에이전트에게 물어볼 내용';
   const text = NEEDS_TEXT.has(v) || optional
@@ -1511,7 +1669,7 @@ function verdictBlock(f, item) {
       ),
     );
   }
-  return h('div', { class: 'hl-stack' }, pills, text, spec);
+  return bar(text || spec ? h('div', { class: 'hl-stack' }, text, spec) : null);
 }
 
 /**
@@ -1624,13 +1782,9 @@ function pickBlock(f, s) {
       'div',
       { class: 'hl-x-pick-files', role: 'group', 'aria-label': '바뀐 코드' },
       [...files].map(([file, hunks]) =>
-        h(
-          'div',
-          { class: 'hl-x-code' },
-          h('div', { class: 'hl-x-code-head' }, file),
-          h(
-            'div',
-            { class: 'hl-x-code-body' },
+        codeHunk({
+          head: file,
+          body: codeRows(
             hunks.map((hunk, k) => [
               k ? h('div', { class: 'hl-x-pick-gap', 'aria-hidden': 'true' }, '⋯') : null,
               hunk.lines.map((/** @type {{ n: number, text: string }} */ l) =>
@@ -1650,7 +1804,7 @@ function pickBlock(f, s) {
               ),
             ]),
           ),
-        ),
+        }),
       ),
     ),
     h('div', { class: 'hl-row' }, button(BUTTON.outline, '모르겠음', () => void pickLine(f, s.id, null, null), { 'data-key': `pick:${s.id}:unknown`, disabled: f.busy })),
@@ -1722,12 +1876,12 @@ function stepArticle(f, item, i) {
         { class: 'hl-x-step-text' },
         beforeAfter(s),
         h('ul', { class: 'hl-x-body' }, s.body.map((/** @type {string} */ t) => h('li', {}, t))),
-        evidenceBlock(f, s.evidence, `step:${s.id}`),
+        evidenceChip({ f, evidence: s.evidence, key: `step:${s.id}` }),
         sourceList(s.sources),
       ),
-      h('div', { class: 'hl-x-step-code' }, s.code.map((/** @type {any} */ loc) => codeBox(locText(loc), loc.code))),
+      h('div', { class: 'hl-x-step-code' }, s.code.map((/** @type {any} */ loc) => codeHunk({ head: locText(loc), body: diffLines(loc.code) }))),
     ),
-    verdictBlock(f, item),
+    judgmentBar({ f, item }),
   );
 }
 
@@ -1737,9 +1891,9 @@ const extraArticle = (f, item) =>
     'article',
     { class: 'hl-x-step hl-x-extra', 'aria-label': item.data.title },
     h('span', { class: 'hl-x-unit hl-x-unit--extra' }, '설명되지 않은 변경'),
-    codeBox(item.data.title, item.data.code),
+    codeHunk({ head: item.data.title, body: diffLines(item.data.code) }),
     lastRound(item.data),
-    verdictBlock(f, item),
+    judgmentBar({ f, item }),
   );
 
 /** @param {JudgeForm} f */
@@ -1760,8 +1914,8 @@ function anchorChips(anchors) {
   return h(
     'div',
     { class: 'hl-x-chips' },
-    anchors.filter((a) => !a.test).map((a) => chip(a.symbol ?? a.file, 'mono', { title: a.symbol ? a.file : undefined })),
-    tests.length ? chip(`지키는 테스트 ${tests.length}개`, 'ok', { title: tests.map((a) => a.plain).filter(Boolean).join('\n') || undefined }) : null,
+    anchors.filter((a) => !a.test).map((a) => chip(a.symbol ?? a.file, 'neutral', { mono: true, title: a.symbol ? a.file : undefined })),
+    tests.length ? chip(`지키는 테스트 ${tests.length}개`, 'positive', { title: tests.map((a) => a.plain).filter(Boolean).join('\n') || undefined }) : null,
   );
 }
 
@@ -1811,7 +1965,7 @@ function panelDecision(f) {
         'section',
         { class: 'hl-x-decision' },
         h('h3', { class: 'hl-x-step-title', id }, r.record?.choice ?? `결정 기록 ${r.id}`),
-        h('div', { class: 'hl-x-chips' }, chip(r.id, 'mono'), r.record?.anchorCheck === 'possibly-stale' ? chip('다시 확인 필요', 'chg') : null),
+        h('div', { class: 'hl-x-chips' }, chip(r.id, 'neutral', { mono: true }), r.record?.anchorCheck === 'possibly-stale' ? chip('다시 확인 필요', 'warning') : null),
         h('p', { class: 'hl-x-prose' }, r.reason),
         keepBox(f, '이 결정 기록 지우기', f.retires.get(r.id) ?? true, `retire:${r.id}`, (on) => f.retires.set(r.id, on), id),
       ),
@@ -1834,7 +1988,7 @@ function panelDecision(f) {
   if (j.specs.length) parts.push(lifetimeBlock(f, accept));
   return [
     panelHead(f, '결정 기록', parts.length && !accept ? badge('warning', '질문이나 되돌림이 있어 이번에는 남기지 않음') : null),
-    parts.length ? parts : h('div', { class: 'hl-x-empty' }, chip('남길 결정 기록 없음', 'gray')),
+    parts.length ? parts : h('div', { class: 'hl-x-empty' }, chip('남길 결정 기록 없음')),
   ];
 }
 
@@ -1855,7 +2009,7 @@ function lifetimeBlock(f, accept) {
     'section',
     { class: 'hl-x-decision' },
     h('h3', { class: 'hl-x-step-title' }, '머지할 때 spec 처리'),
-    h('div', { class: 'hl-x-chips' }, j.specs.map((/** @type {string} */ r) => chip(r, 'mono'))),
+    h('div', { class: 'hl-x-chips' }, j.specs.map((/** @type {string} */ r) => chip(r, 'neutral', { mono: true }))),
     h(
       'div',
       { class: 'hl-stack-tight' },
@@ -1893,9 +2047,9 @@ function panelInfo(f) {
       { class: 'hl-x-chips' },
       chip(`바뀐 파일 ${j.files}개`),
       chip(`설명 단계 ${j.steps.length}개`),
-      j.unexplained.length ? chip(`설명되지 않은 변경 ${j.unexplained.length}개`, 'bad') : chip('설명되지 않은 변경 없음', 'ok'),
-      carried ? chip(`이전 판정 유지 ${carried}개`, 'gray') : null,
-      j.basedOn ? chip('이전 판정 이후 다시 인계됨', 'gray', { title: j.basedOn }) : null,
+      j.unexplained.length ? chip(`설명되지 않은 변경 ${j.unexplained.length}개`, 'critical') : chip('설명되지 않은 변경 없음', 'positive'),
+      carried ? chip(`이전 판정 유지 ${carried}개`) : null,
+      j.basedOn ? chip('이전 판정 이후 다시 인계됨', 'neutral', { title: j.basedOn }) : null,
     ),
     j.basedOn && j.unlinked.length ? callout('warning', '설명에 연결되지 않은 파일', j.unlinked.join(', ')) : null,
     noticesBlock(task, { notes: false }),
@@ -1933,11 +2087,16 @@ function newJudgeForm(task) {
     openProbes: new Set(),
     el: {
       nav: h('nav', { class: 'hl-x-nav', 'aria-label': '인계 섹션' }),
+      tabs: h('div', { class: TABS.list, role: 'tablist', 'aria-label': '인계 섹션' }),
+      tabIndicator: h('div', { class: TABS.indicator, 'aria-hidden': 'true' }),
       panel: h('section', { class: 'hl-x-panel', id: 'explain-panel' }),
       scroller: h('div', { class: 'hl-x-scroller' }),
       prev: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'prev' })),
       next: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'next' })),
       save: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.primary, id: 'judge-submit', 'data-key': 'save' })),
+      saveWrap: h('span', { class: 'hl-x-save' }),
+      saveHelp: h('div', { class: 'seed-help-bubble__positioner hl-x-save-help', hidden: true }),
+      saveWhy: h('span', { class: 'seed-help-bubble__description', id: 'judge-save-why' }),
       stepnav: null,
     },
     dirty: false,
@@ -1974,13 +2133,19 @@ function tabPosition(f) {
   return EXPLAIN_TABS.findIndex(([id]) => id === f.tab);
 }
 
-/** Where prev and next go: the neighbouring tab. 작업 정보 is outside the order. @param {JudgeForm} f @param {1 | -1} dir */
+/** Whether 결정 기록 has nothing to answer: no decision, removal, discussion or spec. @param {any} j */
+const nothingToRecord = (j) => !(j.decisions.length || j.retires.length || j.discussions.length || j.specs.length);
+
+/**
+ * Where prev and next go: the neighbouring tab. 작업 정보 is outside the order, and an empty
+ * 결정 기록 is skipped.
+ * @param {JudgeForm} f @param {1 | -1} dir
+ */
 function neighbour(f, dir) {
   if (f.tab === 'info') return null;
-  const t = tabPosition(f) + dir;
-  if (t < 0 || t >= EXPLAIN_TABS.length) return null;
-  const [tab, label] = EXPLAIN_TABS[t];
-  return { tab, label };
+  const order = EXPLAIN_TABS.filter(([id]) => id === f.tab || !(id === 'decision' && nothingToRecord(f.task.judge)));
+  const to = order[order.findIndex(([id]) => id === f.tab) + dir];
+  return to ? { tab: to[0], label: to[1] } : null;
 }
 
 /**
@@ -1995,7 +2160,7 @@ const panelHead = (f, title, under) =>
     'div',
     { class: 'hl-x-panel-head' },
     h('div', { class: 'hl-x-panel-title' }, h('h2', { class: 'hl-x-h2' }, title), under),
-    h('div', { class: 'hl-x-actions' }, f.el.prev, f.el.next, f.el.save),
+    h('div', { class: 'hl-x-actions' }, f.el.prev, f.el.next, f.el.saveWrap),
   );
 
 /**
@@ -2013,27 +2178,26 @@ function goTab(f, tab) {
   window.history.replaceState(null, '', `#${tab}`);
   redraw(f);
   f.el.scroller.scrollTop = 0;
-  f.el.nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  f.el.tabs.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 /** Tab badges, progress, prev/next and the save button: everything that follows the form. @param {JudgeForm} f */
 function refreshChrome(f) {
   const all = progressOf(f);
-  const count = h('span', { class: `hl-x-count${all.done === all.total ? ' hl-x-count--done' : ''}` }, all.done === all.total ? '✓' : `${all.done}/${all.total}`);
+  const count = all.done === all.total ? badge('positive', '✓') : badge('neutral', `${all.done}/${all.total}`);
   const attention = attentionCount(latest);
+  const empty = nothingToRecord(f.task.judge);
   /** @param {ExplainTab} id @param {string} label */
   const tabButton = (id, label) =>
     h(
       'button',
-      { type: 'button', class: 'hl-x-tab', 'aria-current': f.tab === id ? 'page' : 'false', 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) },
+      { type: 'button', role: 'tab', class: TABS.trigger, 'aria-selected': String(f.tab === id), 'data-key': `tab:${id}`, 'data-tab': id, 'data-empty': id === 'decision' && empty, onclick: () => goTab(f, id) },
       label,
-      id === 'steps' ? count : id === 'info' && attention ? badge('warning', `확인 ${attention}`) : null,
+      id === 'steps' ? count : id === 'decision' && empty ? badge('neutral', '0') : id === 'info' && attention ? badge('warning', `확인 ${attention}`) : null,
     );
-  replace(
-    f.el.nav,
-    h('h1', { class: 'hl-x-h1', title: f.task.judge.summary }, f.task.judge.summary),
-    h('div', { class: 'hl-x-tabs' }, EXPLAIN_TABS.map(([id, label]) => tabButton(id, label)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info', '작업 정보')),
-  );
+  replace(f.el.tabs, EXPLAIN_TABS.map(([id, label]) => tabButton(id, label)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info', '작업 정보'), f.el.tabIndicator);
+  replace(f.el.nav, navTitle(f.task.judge.summary), f.el.tabs);
+  window.requestAnimationFrame(() => positionIndicator(f.el.tabs, f.el.tabIndicator));
   drawStepNav(f);
   const why = judgeBlockers(f);
   const outcome = outcomeOf(f);
@@ -2043,7 +2207,10 @@ function refreshChrome(f) {
   save.className = outcome === 'returned' ? BUTTON.critical : BUTTON.primary;
   save.disabled = Boolean(why.length) || f.busy;
   save.toggleAttribute('data-disabled', save.disabled);
-  save.title = why.join(', ');
+  f.el.saveWhy.textContent = why.join('\n');
+  if (why.length) save.setAttribute('aria-describedby', f.el.saveWhy.id);
+  else save.removeAttribute('aria-describedby');
+  if (!save.disabled) showSaveHelp(f, false);
   const prev = neighbour(f, -1);
   const next = neighbour(f, 1);
   f.el.prev.textContent = prev ? `← ${prev.label}` : '이전';
@@ -2053,6 +2220,17 @@ function refreshChrome(f) {
   discardButton.disabled = f.busy;
   noKeyboard(f.el.nav);
   noKeyboard(f.el.panel);
+}
+
+/**
+ * The SEED help bubble under a disabled save button lists what is left. A disabled button gets
+ * no pointer events, so its wrapper opens the bubble on hover or click.
+ * @param {JudgeForm} f @param {boolean} open
+ */
+function showSaveHelp(f, open) {
+  const on = open && f.el.save.disabled && f.el.saveWhy.textContent !== '';
+  f.el.saveHelp.hidden = !on;
+  f.el.saveHelp.querySelector('.seed-help-bubble__content')?.toggleAttribute('data-open', on);
 }
 
 /** Redraw the panel and everything around it, keeping focus on the control that had it. @param {JudgeForm} f */
@@ -2067,9 +2245,7 @@ function redraw(f) {
 
 /** @param {JudgeForm} f */
 function explainScreen(f) {
-  const task = f.task;
-  const j = task.judge;
-  const input = task.input;
+  const j = f.task.judge;
   document.title = `${j.summary} · Heirloom`;
   /** @param {1 | -1} dir */
   const move = (dir) => {
@@ -2079,24 +2255,21 @@ function explainScreen(f) {
   f.el.prev.addEventListener('click', () => move(-1));
   f.el.next.addEventListener('click', () => move(1));
   f.el.save.addEventListener('click', () => void saveJudgment());
-  replace(f.el.scroller, f.el.panel);
-  return h(
-    'div',
-    { class: 'hl-x' },
-    h(
-      'div',
-      { class: 'hl-x-head' },
-      h(
-        'div',
-        { class: 'hl-x-head-row' },
-        h('a', { href: '/', class: 'hl-back' }, '← 전체 목록'),
-        h('span', { class: 'hl-muted hl-small hl-x-where' }, repoName(input.repo.root), ' · ', h('code', {}, input.branch ?? '(분리된 HEAD)'), ' → ', h('code', {}, input.base.ref)),
-        h('span', { class: 'hl-x-head-state' }, stateBadge(task.state)),
-      ),
-    ),
-    f.el.nav,
-    f.el.scroller,
+  const arrow = document.createElementNS(SVG_NS, 'svg');
+  arrow.setAttribute('class', 'seed-help-bubble__arrowTip');
+  arrow.setAttribute('viewBox', '0 0 12 8');
+  arrow.append(svgEl('path', { d: 'M0 8 L6 0 L12 8 Z' }));
+  replace(
+    f.el.saveHelp,
+    h('div', { class: 'seed-help-bubble__arrow', 'aria-hidden': 'true' }, arrow),
+    h('div', { class: 'seed-help-bubble__content', role: 'tooltip' }, h('div', { class: 'seed-help-bubble__body' }, h('span', { class: 'seed-help-bubble__title' }, '저장하려면 남은 것'), f.el.saveWhy)),
   );
+  replace(f.el.saveWrap, f.el.save, f.el.saveHelp);
+  f.el.saveWrap.addEventListener('mouseenter', () => showSaveHelp(f, true));
+  f.el.saveWrap.addEventListener('click', () => showSaveHelp(f, true));
+  f.el.saveWrap.addEventListener('mouseleave', () => showSaveHelp(f, false));
+  replace(f.el.scroller, f.el.panel);
+  return h('div', { class: 'hl-x' }, h('div', { class: 'hl-x-head' }, headRow(f.task)), f.el.nav, f.el.scroller);
 }
 
 /**
@@ -2182,7 +2355,7 @@ const OUTCOME = {
   returned: ['critical', '되돌림', '되돌림으로 저장됨 · 작업이 에이전트에게 돌아감'],
 };
 
-/** The signed judgment, after it was saved. @param {any} task */
+/** The signed judgment, after it was saved: the 판정 내용 panel. @param {any} task @returns {Child[] | null} */
 function judgmentSummaryCard(task) {
   const a = task.latestApproval;
   if (!a || a.kind !== 'judgment') return null;
@@ -2193,14 +2366,12 @@ function judgmentSummaryCard(task) {
   const choiceOf = (list, id) => draft?.[list]?.find((/** @type {any} */ x) => x.id === id)?.choice ?? '';
   /** @param {string} v @returns {Tone} */
   const verdictTone = (v) => (ACCEPTING.has(v) ? 'positive' : v === 'revert' || v === 'split' ? 'critical' : 'informative');
-  return h(
-    'section',
-    { class: 'hl-card hl-stack' },
-    h('div', { class: 'hl-spread' }, h('h2', { class: 'hl-section-title' }, message || '판정 내용'), badge(/** @type {Tone} */ (tone), label, BADGE_LARGE)),
+  return [
+    h('div', { class: 'hl-spread' }, h('h2', { class: 'hl-x-h2' }, message || '판정 내용'), badge(/** @type {Tone} */ (tone), label, BADGE_LARGE)),
     h(
       'details',
       { class: 'hl-small' },
-      h('summary', {}, `${when(a.judgedAt)}에 판정 · 자세히`),
+      h('summary', {}, timeAgo(a.judgedAt), ' 판정 · 자세히'),
       h('span', { class: 'hl-muted' }, `판정 ${a.id} · head ${a.target.headSha ? a.target.headSha.slice(0, 12) : '알 수 없음'}${a.basedOn ? ` · 이전 판정 ${a.basedOn}` : ''}`),
     ),
     h(
@@ -2228,27 +2399,48 @@ function judgmentSummaryCard(task) {
     a.specAfterMerge
       ? h('p', { class: 'hl-muted hl-small' }, `머지할 때 spec: ${AFTER_MERGE_OPTIONS.find(([v]) => v === a.specAfterMerge.action)?.[1] ?? a.specAfterMerge.action}${a.specAfterMerge.owner ? ` (소유자: ${a.specAfterMerge.owner})` : ''} — ${a.specAfterMerge.specs.join(', ')}`)
       : null,
-  );
+  ];
 }
 
 // ------------------------------------------------------------------ task screen layout
 
-// Two layouts: the explanation screen, which fills the window without page scroll, while a
-// task waits for judgment; otherwise title and tabs (one panel per tab), the selected tab kept
-// in the URL hash.
+// Every task screen fills the window and only its panel scrolls: on top ← 전체 목록, where the
+// work is and its state (headRow); under them the title on the left of the tab row (navTitle);
+// then the panel. The judgment screen fills them while a task waits for judgment (explainScreen);
+// every other task, finished or not, fills the same frame with the tabs below, the selected tab
+// kept in the URL hash.
+
+/** ← 전체 목록, the repository and `branch → base`, and the state. @param {any} task @returns {Child[]} */
+function headRow(task) {
+  const input = task.input;
+  return [
+    h(
+      'div',
+      { class: 'hl-x-head-row' },
+      h('a', { href: '/', class: 'hl-back' }, '← 전체 목록'),
+      input ? h('span', { class: 'hl-muted hl-small hl-x-where' }, repoName(input.repo.root), ' · ', h('code', {}, input.branch ?? '(분리된 HEAD)'), ' → ', h('code', {}, input.base.ref)) : null,
+      h('span', { class: 'hl-x-head-state' }, stateBadge(task.state)),
+    ),
+  ];
+}
+
+/** The task's name on the left of the tab row: two lines at most, whole on hover. @param {string} title */
+const navTitle = (title) => h('h1', { class: 'hl-x-h1', title }, title);
 
 /** @typedef {'overview' | 'permit' | 'approval'} TabId */
 
-const titleSlot = h('div');
 const tabList = h('div', { class: TABS.list, role: 'tablist', 'aria-label': '인계 검토 화면' });
 const tabIndicator = h('div', { class: TABS.indicator, 'aria-hidden': 'true' });
+/** @param {TabId} id */
+const tabPanel = (id) => h('section', { class: 'hl-x-panel', role: 'tabpanel', id: `panel-${id}`, 'aria-labelledby': `tab-${id}`, hidden: true });
 /** @type {Record<TabId, HTMLElement>} */
-const panels = {
-  overview: h('div', { class: TABS.content, role: 'tabpanel', id: 'panel-overview', 'aria-labelledby': 'tab-overview' }),
-  permit: h('div', { class: TABS.content, role: 'tabpanel', id: 'panel-permit', 'aria-labelledby': 'tab-permit' }),
-  approval: h('div', { class: TABS.content, role: 'tabpanel', id: 'panel-approval', 'aria-labelledby': 'tab-approval' }),
+const panels = { overview: tabPanel('overview'), permit: tabPanel('permit'), approval: tabPanel('approval') };
+const screen = {
+  head: h('div', { class: 'hl-x-head' }),
+  nav: h('nav', { class: 'hl-x-nav', 'aria-label': '인계 섹션' }),
+  scroller: h('div', { class: 'hl-x-scroller' }, Object.values(panels)),
 };
-const tabsRoot = h('div', { class: `${TABS.root} hl-tabs` }, tabList, Object.values(panels));
+const screenRoot = h('div', { class: 'hl-x' }, screen.head, screen.nav, screen.scroller);
 /** @type {TabId[]} */
 let tabIds = [];
 /** @type {TabId} */
@@ -2266,25 +2458,31 @@ function tabLabel(id) {
   return [h('span', {}, '탐침 실행 허락'), badge('warning', '대기')];
 }
 
-function positionIndicator() {
-  const selected = /** @type {HTMLElement | null} */ (tabList.querySelector('[aria-selected="true"]'));
+/** Move a SEED tabs indicator under the selected trigger of its list. @param {HTMLElement} list @param {HTMLElement} indicator */
+function positionIndicator(list, indicator) {
+  const selected = /** @type {HTMLElement | null} */ (list.querySelector('[aria-selected="true"]'));
   if (!selected) return;
-  const pad = parseFloat(getComputedStyle(tabList).paddingLeft) || 0;
-  tabIndicator.style.setProperty('--indicator-left', `${selected.offsetLeft - pad}px`);
-  tabIndicator.style.setProperty('--indicator-width', `${selected.offsetWidth}px`);
+  const pad = parseFloat(getComputedStyle(list).paddingLeft) || 0;
+  indicator.style.setProperty('--indicator-left', `${selected.offsetLeft - pad}px`);
+  indicator.style.setProperty('--indicator-width', `${selected.offsetWidth}px`);
 }
-window.addEventListener('resize', positionIndicator);
+window.addEventListener('resize', () => {
+  positionIndicator(tabList, tabIndicator);
+  if (judge) positionIndicator(judge.el.tabs, judge.el.tabIndicator);
+});
 
 /** Tabs are picked with a pointer only; they take no keyboard focus. @param {TabId} id */
 function selectTab(id) {
+  const moved = activeTab !== id;
   activeTab = id;
   for (const trigger of /** @type {NodeListOf<HTMLButtonElement>} */ (tabList.querySelectorAll('[role="tab"]'))) {
     trigger.setAttribute('aria-selected', String(trigger.dataset.tab === id));
     trigger.tabIndex = -1;
   }
-  for (const [key, panel] of Object.entries(panels)) panel.setAttribute('aria-selected', String(key === id));
+  for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== id;
+  if (moved) screen.scroller.scrollTop = 0;
   if (window.location.hash.slice(1) !== id) window.history.replaceState(null, '', `#${id}`);
-  window.requestAnimationFrame(positionIndicator);
+  window.requestAnimationFrame(() => positionIndicator(tabList, tabIndicator));
 }
 
 /** @param {TabId[]} ids */
@@ -2305,13 +2503,12 @@ function refreshTabLabels() {
     const trigger = tabList.querySelector(`#tab-${id}`);
     if (trigger) replace(trigger, tabLabel(id));
   }
-  window.requestAnimationFrame(positionIndicator);
+  window.requestAnimationFrame(() => positionIndicator(tabList, tabIndicator));
 }
 
-/** @param {boolean} on */
-function explainMode(on) {
-  document.body.classList.toggle('hl-explain-mode', on);
-  if (!on && !main.contains(tabsRoot)) replace(main, h('p', {}, h('a', { href: '/', class: 'hl-back' }, '← 전체 목록')), titleSlot, tabsRoot);
+/** A task screen fills the window; the list and an error scroll as a page. @param {boolean} on */
+function taskScreenMode(on) {
+  document.body.classList.toggle('hl-task-screen', on);
 }
 
 /** @param {any} task */
@@ -2322,8 +2519,16 @@ function drawStatic(task) {
     else refreshChrome(judge);
     return;
   }
-  replace(titleSlot, titleBlock(task));
-  replace(panels.overview, task.judge?.ready === false && task.state === 'awaiting_approval' ? missingExplanation() : null, noticesBlock(task, { notes: true }), boundaryCard(task));
+  document.title = `${taskTitle(task)} · Heirloom`;
+  replace(screen.head, headRow(task));
+  replace(screen.nav, navTitle(taskTitle(task)), tabList);
+  replace(
+    panels.overview,
+    h('h2', { class: 'hl-x-h2' }, '개요'),
+    task.judge?.ready === false && task.state === 'awaiting_approval' ? missingExplanation() : null,
+    noticesBlock(task, { notes: true }),
+    boundaryCard(task),
+  );
   refreshTabLabels();
 }
 
@@ -2351,14 +2556,15 @@ function drawForm(task) {
   if (task.judge?.ready && task.state === 'awaiting_approval' && task.input) {
     const f = newJudgeForm(task);
     judge = f;
-    explainMode(true);
+    taskScreenMode(true);
     replace(main, explainScreen(f));
     redraw(f);
     return;
   }
   // A judged task, a draft that cannot be judged here, or one waiting for probes.
   judge = null;
-  explainMode(false);
+  taskScreenMode(true);
+  if (!main.contains(screenRoot)) replace(main, screenRoot);
   if (task.probePermit?.pending) {
     replace(panels.approval);
     replace(panels.permit, permitPanel(task));
@@ -2369,7 +2575,7 @@ function drawForm(task) {
   replace(panels.permit);
   const card = judgmentSummaryCard(task);
   const pr = prLink(task);
-  replace(panels.approval, APPLYING.has(task.state) ? callout('informative', '다음 단계: 반영 요청', APPLY_HINT) : null, pr, card);
+  replace(panels.approval, card, APPLYING.has(task.state) ? callout('informative', '다음 단계: 반영 요청', APPLY_HINT) : null, pr);
   drawTabs(card || pr ? ['overview', 'approval'] : ['overview']);
   if (card && !activeTabChosen) selectTab('approval');
 }
@@ -2408,7 +2614,7 @@ async function loadTask(taskId, { force = false } = {}) {
 /** @param {unknown} err */
 function showError(err) {
   judge = null;
-  explainMode(false);
+  taskScreenMode(false);
   replace(main, h('p', {}, h('a', { href: '/', class: 'hl-back' }, '← 전체 목록')), callout('critical', '불러오지 못함', /** @type {Error} */ (err).message));
 }
 

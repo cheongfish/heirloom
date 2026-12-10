@@ -3,8 +3,8 @@
 // $HEIRLOOM_HOME (a demo shortcut, not how a person finds it).
 // Each screenshot is saved as <outDir>/<nnn>-<hold seconds>-<label>.png; build-gif.py reads the hold
 // from the name (1 means 0.9 s).
-// The selectors below follow the dashboard's judge screen as of 2026-12-08 (issue #73). Update them when
-// that screen changes.
+// The selectors below follow the dashboard's judge screen as of 2026-12-10 (SEED tabs and switch, judgment
+// bar). Update them when that screen changes.
 // usage: PLAYWRIGHT_CORE=... CHROMIUM=... HEIRLOOM_HOME=... node sign.mjs <task url> <out dir>
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -34,8 +34,8 @@ const errors = [];
 page.on('pageerror', (/** @type {Error} */ e) => errors.push(e.message));
 await page.locator('.hl-x-nav').waitFor({ timeout: 60_000 });
 await shot('open', 2);
-const tab = (/** @type {string} */ name) => page.locator('.hl-x-nav').getByRole('button', { name: new RegExp(`^${name}`) });
-const after = page.getByRole('button', { name: '수정 후', exact: true });
+const tab = (/** @type {string} */ name) => page.locator('.hl-x-nav').getByRole('tab', { name: new RegExp(`^${name}`) });
+const after = page.getByRole('radio', { name: '수정 후', exact: true });
 if (await after.count()) { await after.click(); await shot('after', 3); }
 await tab('이해 점검').click();
 const panel = page.locator('.hl-x-panel');
@@ -69,7 +69,7 @@ for (let guard = 0; guard < 16; guard++) {
   if (!target) {
     // move to the next unjudged step via the step buttons, if any
     let moved = false;
-    for (const b of await page.getByRole('button', { name: /^\d+단계|^변경 \d+/ }).all()) {
+    for (const b of await page.getByRole('button', { name: /^\d+단계|^설명 안 된 줄 \d+/ }).all()) {
       const t = await b.innerText();
       if (!/✓/.test(t) && (await b.getAttribute('aria-current')) !== 'step') { await b.click(); moved = true; break; }
     }
@@ -80,7 +80,7 @@ for (let guard = 0; guard < 16; guard++) {
   await shot('judge', 1);
 }
 if (!(await page.locator('#judge-submit').isEnabled())) {
-  console.log('save disabled:', await page.locator('#judge-submit').getAttribute('title'));
+  console.log('save disabled:', await page.locator('#judge-save-why').textContent());
 }
 if (await tab('결정 기록').count()) { await tab('결정 기록').click(); await shot('records', 2); }
 await page.locator('#judge-submit').click();
