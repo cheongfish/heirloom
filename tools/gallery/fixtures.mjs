@@ -33,6 +33,9 @@ const REPORT_HEAD =
   "export function line(order) {\n" +
   "  return `${order.id}\\t${order.customer.name}\\t${order.customer.email}\\t${order.items.map((i) => `${i.sku}x${i.qty}@${i.unit}`).join(',')}\\t${order.total}\\t${order.discount ?? 0}\\t${order.shipping.method}:${order.shipping.fee}\\t${new Date(order.paidAt).toISOString()}`;\n" +
   "}\n";
+/** Forty-eight noise rules; the change turns every fourth one on, so a step over them is taller than the window. */
+const RULES_BASE = Array.from({ length: 48 }, (_, i) => `export const N${i + 1} = { drop: false };\n`).join('');
+const RULES_HEAD = Array.from({ length: 48 }, (_, i) => `export const N${i + 1} = { drop: ${i % 4 === 3} };\n`).join('');
 const NOTIFY = "export function notify(order) {\n  return { to: order.customer.email, subject: `주문 ${order.id}` };\n}\n";
 
 /** Files every task's repository starts with: the judge fixture's cart, its spec and test. */
@@ -158,9 +161,10 @@ async function makeRepo(repos, name, { baseFiles = {}, headFiles = {}, config })
  * @param {string} home
  * @param {string} cwd
  * @param {(draft: any) => void} [editDraft]
+ * @param {string[]} [specs] the specs handed off
  */
-async function submitted(home, cwd, editDraft = () => {}) {
-  const prepared = await prepareHandoff({ cwd, home, specs: [SPEC] });
+async function submitted(home, cwd, editDraft = () => {}, specs = [SPEC]) {
+  const prepared = await prepareHandoff({ cwd, home, specs });
   await handIn({ home, taskId: prepared.taskId, sourceHash: prepared.source.hash, editDraft });
   return { taskId: prepared.taskId, sourceHash: prepared.source.hash };
 }
@@ -184,6 +188,7 @@ async function claimDir(dir) {
  * @property {'judge' | 'permit' | 'finished'} screen which screen the task opens on
  * @property {string[]} covers what the gallery should show with it
  * @property {boolean} [everyStep] capture every step and unexplained change, not only the first
+ * @property {boolean} [tall] its first step is taller than the window: also capture it scrolled halfway
  */
 
 /** @param {string} root */
@@ -259,6 +264,35 @@ export async function writeFixtures(root) {
       });
     });
     tasks.push({ key: 'stress', taskId: t.taskId, screen: 'judge', covers: ['very long summary title', 'module lane strip wider than the panel', 'code hunks with long lines', 'unexplained change (설명 안 된 줄)'], everyStep: true });
+  }
+
+  // A step taller than the window (its code in four boxes), and no spec or decision records, so
+  // 결정 기록 has nothing to answer. 줄 짚기 is off so the code shows.
+  {
+    const dir = await makeRepo(repos, 'tall', {
+      baseFiles: { 'src/rules.mjs': RULES_BASE },
+      headFiles: { 'src/rules.mjs': RULES_HEAD },
+      config: { schemaVersion: 1, judge: { pathCheck: 'off' } },
+    });
+    const t = await submitted(
+      home,
+      dir,
+      (d) => {
+        d.summary = '노이즈 규칙 N4, N8 … N48을 켜서 정제 단계에서 걸러 냄';
+        d.steps.unshift({
+          id: 's4',
+          unit: '노이즈 규칙',
+          title: '네 번째 규칙마다 걸러 내기가 켜짐',
+          before: '모든 규칙이 꺼져 있음',
+          after: 'N4, N8 … N48이 켜짐',
+          body: ['규칙 48개 가운데 12개의 drop이 true로 바뀌었습니다.'],
+          locs: [1, 13, 25, 37].map((from) => ({ file: 'src/rules.mjs', lines: [from, from + 11], symbol: 'drop' })),
+        });
+        for (const step of d.steps) delete step.sources;
+      },
+      [],
+    );
+    tasks.push({ key: 'tall', taskId: t.taskId, screen: 'judge', covers: ['step taller than the window (judgment bar pinned)', 'nothing to record (결정 기록 dimmed)'], tall: true });
   }
 
   // Probe commands waiting for the person's allowance: nothing has run, there is no draft yet.

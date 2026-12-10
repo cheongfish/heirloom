@@ -28,6 +28,7 @@ Open `/tmp/heirloom-gallery/out/gallery.html`.
 | `table` | table view with long situation labels |
 | `pathcheck` | 줄 짚기 (two changed files) |
 | `stress` | very long summary, module strip wider than the panel, long code lines, an unexplained change; `judge.pathCheck` is `off` so code shows |
+| `tall` | a first step taller than the window (code in four boxes), so the judgment bar is pinned; no spec and no decision records, so 결정 기록 is dimmed with 0 and empty; `judge.pathCheck` is `off` |
 | `permit` | pending 탐침 실행 허락 |
 | `dup-waiting`, `dup-finished` | the same summary in two worktrees of one repository; the second is signed, applied and merged |
 
@@ -39,4 +40,4 @@ Open `/tmp/heirloom-gallery/out/gallery.html`.
 - `gallery.html`: every shot labelled, with its overflow flags.
 - `server.log`: the server's output.
 
-Shots: the list, then for each task waiting for judgment 수정 전·후 (수정 전 and 수정 후; for the first task also the help bubble of the disabled save button), 이해 점검 (the first item; every step and unexplained change for `pathcheck` and `stress`), 결정 기록 and 작업 정보; 탐침 실행 허락 and 개요 for `permit`; 판정 내용 and 개요 for `dup-finished`. The script exits 1 when a screen failed to render.
+Shots: the list, then for each task waiting for judgment 수정 전·후 (수정 전 and 수정 후; for the first task also the help bubble of the disabled save button), 이해 점검 (the first item; every step and unexplained change for `pathcheck` and `stress`; for `tall` also the first step with the panel scrolled halfway), 결정 기록 and 작업 정보 (for the first task also with 위험 영역 open); 탐침 실행 허락 and 개요 for `permit`; 판정 내용 and 개요 for `dup-finished`. The script exits 1 when a screen failed to render.

@@ -28,6 +28,7 @@ const FULL_MAX = 6000;
  * @property {string} url path and hash
  * @property {string[]} clicks selectors clicked after the screen is ready
  * @property {'judge' | 'page'} kind the judge screen fits the window and scrolls its panel
+ * @property {number} [scroll] how far down to scroll the panel after the clicks, from 0 to 1
  */
 
 /** @param {import('./fixtures.mjs').FixtureTask[]} tasks @param {Record<string, number>} stepCounts @returns {Shot[]} */
@@ -56,8 +57,12 @@ function planShots(tasks, stepCounts) {
     for (let i = 0; i < items; i++) {
       shots.push({ id: `${t.key}-steps-${i + 1}`, label: `${name} · 이해 점검 / 항목 ${i + 1}`, url: `${url}#steps`, clicks: [`[data-key="stepnav:${i}"]`], kind: 'judge' });
     }
+    if (t.tall) shots.push({ id: `${t.key}-steps-1-scrolled`, label: `${name} · 이해 점검 / 항목 1, 반쯤 내림`, url: `${url}#steps`, clicks: [], kind: 'judge', scroll: 0.5 });
     shots.push({ id: `${t.key}-decision`, label: `${name} · 결정 기록`, url: `${url}#decision`, clicks: [], kind: 'judge' });
     shots.push({ id: `${t.key}-info`, label: `${name} · 작업 정보`, url: `${url}#info`, clicks: [], kind: 'judge' });
+    if (!shots.some((s) => s.id.endsWith('-danger'))) {
+      shots.push({ id: `${t.key}-danger`, label: `${name} · 작업 정보 / 위험 영역 펼침`, url: `${url}#info`, clicks: ['.hl-x-danger > summary'], kind: 'judge' });
+    }
   }
   return shots;
 }
@@ -219,6 +224,12 @@ async function main() {
         await page.goto(`${server.base.slice(0, -1)}${shot.url}`);
         await page.waitForSelector(shot.kind === 'judge' ? '.hl-x-panel' : 'main h1', { timeout: 10_000 }).catch(() => errors.push('screen did not render'));
         for (const sel of shot.clicks) await page.click(sel, { timeout: 5_000 }).catch(() => errors.push(`could not click ${sel}`));
+        if (shot.scroll !== undefined) {
+          await page.evaluate((/** @type {number} */ f) => {
+            const s = /** @type {any} */ (globalThis).document.querySelector('.hl-x-scroller');
+            s.scrollTop = (s.scrollHeight - s.clientHeight) * f;
+          }, shot.scroll);
+        }
         await page.waitForTimeout(250);
         await page.evaluate(animationsSettled);
         const failed = await page.evaluate(screenError);
@@ -229,7 +240,8 @@ async function main() {
         const extra = await page.evaluate(verticalExtra);
         /** @type {string | null} */
         let full = null;
-        if (shot.kind === 'judge' && extra.panel > 0) {
+        // A scrolled shot is the full one of its unscrolled twin.
+        if (shot.kind === 'judge' && extra.panel > 0 && shot.scroll === undefined) {
           full = `${shot.id}@${width}-full.png`;
           await page.setViewportSize({ width, height: Math.min(FULL_MAX, HEIGHT + extra.panel) });
           await page.waitForTimeout(150);
