@@ -13,7 +13,7 @@ const applyScheme = () => document.documentElement.setAttribute('data-seed-user-
 applyScheme();
 darkQuery.addEventListener('change', applyScheme);
 
-// Sticky elements (banner, tab list) sit right under the top bar, whose height depends on
+// The sticky banner sits right under the top bar, whose height depends on
 // the font and zoom: measure it instead of hard-coding it in the CSS.
 const topbar = document.querySelector('.hl-topbar');
 if (topbar) {
@@ -115,11 +115,9 @@ const BANNER = {
 };
 
 const TABS = {
-  root: 'seed-tabs__root seed-tabs__root--size_medium seed-tabs__root--contentLayout_hug',
   list: 'seed-tabs__list seed-tabs__list--size_medium seed-tabs__list--triggerLayout_hug',
   trigger: 'seed-tabs__trigger seed-tabs__trigger--size_medium seed-tabs__trigger--triggerLayout_hug',
   indicator: 'seed-tabs__indicator seed-tabs__indicator--triggerLayout_hug',
-  content: 'seed-tabs__content hl-panel',
 };
 
 const INPUT_ROOT = 'seed-text-input__root seed-text-input__root--variant_outline seed-text-input__root--variant_outline-size_medium';
@@ -538,20 +536,6 @@ function reviewMatch(input) {
 /** What the work did, in the agent's words; the branch for a draft without a summary. @param {any} task */
 const taskTitle = (task) => task.draft?.summary ?? task.input?.branch ?? '인계 검토';
 
-/** @param {any} task */
-function titleBlock(task) {
-  const input = task.input;
-  document.title = `${taskTitle(task)} · Heirloom`;
-  const specs = input?.materials.filter((/** @type {any} */ m) => m.role === 'spec') ?? [];
-  return h(
-    'section',
-    { class: 'hl-stack-tight' },
-    h('div', { class: 'hl-spread' }, h('h1', { class: 'hl-title' }, taskTitle(task)), stateBadge(task.state)),
-    input ? h('p', {}, repoName(input.repo.root), ' · ', h('code', {}, input.branch ?? '(분리된 HEAD)'), ' → ', h('code', {}, input.base.ref), ` · 변경 파일 ${input.source.files.length}개`) : null,
-    specs.length ? h('p', { class: 'hl-small' }, '작업 명세 ', specs.map((/** @type {any} */ m) => m.ref).join(', ')) : null,
-  );
-}
-
 /** git name-status letters of the changed files, in display order. @type {[string, Tone, string][]} */
 const FILE_STATUS = [
   ['A', 'positive', '신규'],
@@ -709,7 +693,7 @@ async function discardTask() {
 function prLink(task) {
   const event = [...(task.events ?? [])].reverse().find((/** @type {any} */ e) => e.type === 'pr_created');
   if (!event?.url) return null;
-  return h('section', { class: 'hl-card' }, h('p', {}, 'PR: ', h('a', { href: event.url, rel: 'noreferrer noopener', target: '_blank' }, event.url)));
+  return h('p', {}, 'PR: ', h('a', { href: event.url, rel: 'noreferrer noopener', target: '_blank' }, event.url));
 }
 
 // ------------------------------------------------------------------ probe permit
@@ -726,7 +710,8 @@ let permitReason = { sha: '', text: '' };
 function permitPanel(task) {
   const request = task.probePermit.request;
   if (permitReason.sha !== request.sha256) permitReason = { sha: request.sha256, text: '' };
-  const status = h('div', { class: 'hl-stack' });
+  // Shown only with a failure; empty, it would add a gap above the buttons.
+  const status = h('div', { hidden: true });
   const allow = /** @type {HTMLButtonElement} */ (button(BUTTON.primary, '허락하고 실행', () => void decide('allowed')));
   const deny = /** @type {HTMLButtonElement} */ (button(BUTTON.outline, '거절', () => void decide('denied')));
   const sync = () => {
@@ -744,37 +729,32 @@ function permitPanel(task) {
     } catch (err) {
       const e = /** @type {ApiError} */ (err);
       replace(status, callout('critical', '답을 저장하지 못함', e.message));
+      status.hidden = false;
       allow.disabled = false;
       sync();
     }
   }
   sync();
-  return h(
-    'div',
-    { class: 'hl-stack' },
+  return [
+    h('h2', { class: 'hl-x-h2' }, '탐침 실행 허락'),
+    h('p', {}, '이 명령을 변경 전과 변경 후의 임시 작업 트리에서 실행해 결과를 비교합니다.'),
+    task.input?.source.files.length ? changedFiles(task.input.source.files) : null,
     h(
-      'section',
-      { class: 'hl-card hl-stack' },
-      h('h2', { class: 'hl-section-title' }, '탐침 실행 허락'),
-      h('p', {}, '이 명령을 변경 전과 변경 후의 임시 작업 트리에서 실행해 결과를 비교합니다.'),
-      task.input?.source.files.length ? changedFiles(task.input.source.files) : null,
-      h(
-        'ul',
-        { class: 'hl-files' },
-        request.commands.map((/** @type {any} */ c) =>
-          h(
-            'li',
-            { class: 'hl-stack-tight' },
-            h('div', { class: 'hl-row' }, c.known ? badge('neutral', '이전에 허락함') : badge('warning', '새 명령'), h('span', { class: 'hl-muted hl-small' }, `${PERMIT_ROLE[/** @type {'setup'} */ (c.role)] ?? c.role}${c.id ? ` ${c.id}` : ''}${c.title ? `: ${c.title}` : ''}`)),
-            h('code', { class: 'hl-command' }, commandText(c.run)),
-          ),
+      'ul',
+      { class: 'hl-files' },
+      request.commands.map((/** @type {any} */ c) =>
+        h(
+          'li',
+          { class: 'hl-stack-tight' },
+          h('div', { class: 'hl-row' }, c.known ? badge('neutral', '이전에 허락함') : badge('warning', '새 명령'), h('span', { class: 'hl-muted hl-small' }, `${PERMIT_ROLE[/** @type {'setup'} */ (c.role)] ?? c.role}${c.id ? ` ${c.id}` : ''}${c.title ? `: ${c.title}` : ''}`)),
+          h('code', { class: 'hl-command' }, commandText(c.run)),
         ),
       ),
-      fieldBlock('거절 이유 (거절할 때 필수)', textInput({ value: permitReason.text, multiline: true, label: '거절 이유', oninput: (v) => { permitReason.text = v; sync(); } }), '에이전트가 이 이유를 받아 탐침 파일을 고칩니다.'),
-      status,
-      h('div', { class: 'hl-row' }, allow, deny),
     ),
-  );
+    fieldBlock('거절 이유 (거절할 때 필수)', textInput({ value: permitReason.text, multiline: true, label: '거절 이유', oninput: (v) => { permitReason.text = v; sync(); } }), '에이전트가 이 이유를 받아 탐침 파일을 고칩니다.'),
+    status,
+    h('div', { class: 'hl-row' }, allow, deny),
+  ];
 }
 
 // ------------------------------------------------------------------ explanation and judgment
@@ -2216,7 +2196,7 @@ function refreshChrome(f) {
       id === 'steps' ? count : id === 'decision' && empty ? badge('neutral', '0') : id === 'info' && attention ? badge('warning', `확인 ${attention}`) : null,
     );
   replace(f.el.tabs, EXPLAIN_TABS.map(([id, label]) => tabButton(id, label)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info', '작업 정보'), f.el.tabIndicator);
-  replace(f.el.nav, h('h1', { class: 'hl-x-h1', title: f.task.judge.summary }, f.task.judge.summary), f.el.tabs);
+  replace(f.el.nav, navTitle(f.task.judge.summary), f.el.tabs);
   window.requestAnimationFrame(() => positionIndicator(f.el.tabs, f.el.tabIndicator));
   drawStepNav(f);
   const why = judgeBlockers(f);
@@ -2265,9 +2245,7 @@ function redraw(f) {
 
 /** @param {JudgeForm} f */
 function explainScreen(f) {
-  const task = f.task;
-  const j = task.judge;
-  const input = task.input;
+  const j = f.task.judge;
   document.title = `${j.summary} · Heirloom`;
   /** @param {1 | -1} dir */
   const move = (dir) => {
@@ -2291,23 +2269,7 @@ function explainScreen(f) {
   f.el.saveWrap.addEventListener('click', () => showSaveHelp(f, true));
   f.el.saveWrap.addEventListener('mouseleave', () => showSaveHelp(f, false));
   replace(f.el.scroller, f.el.panel);
-  return h(
-    'div',
-    { class: 'hl-x' },
-    h(
-      'div',
-      { class: 'hl-x-head' },
-      h(
-        'div',
-        { class: 'hl-x-head-row' },
-        h('a', { href: '/', class: 'hl-back' }, '← 전체 목록'),
-        h('span', { class: 'hl-muted hl-small hl-x-where' }, repoName(input.repo.root), ' · ', h('code', {}, input.branch ?? '(분리된 HEAD)'), ' → ', h('code', {}, input.base.ref)),
-        h('span', { class: 'hl-x-head-state' }, stateBadge(task.state)),
-      ),
-    ),
-    f.el.nav,
-    f.el.scroller,
-  );
+  return h('div', { class: 'hl-x' }, h('div', { class: 'hl-x-head' }, headRow(f.task)), f.el.nav, f.el.scroller);
 }
 
 /**
@@ -2393,7 +2355,7 @@ const OUTCOME = {
   returned: ['critical', '되돌림', '되돌림으로 저장됨 · 작업이 에이전트에게 돌아감'],
 };
 
-/** The signed judgment, after it was saved. @param {any} task */
+/** The signed judgment, after it was saved: the 판정 내용 panel. @param {any} task @returns {Child[] | null} */
 function judgmentSummaryCard(task) {
   const a = task.latestApproval;
   if (!a || a.kind !== 'judgment') return null;
@@ -2404,10 +2366,8 @@ function judgmentSummaryCard(task) {
   const choiceOf = (list, id) => draft?.[list]?.find((/** @type {any} */ x) => x.id === id)?.choice ?? '';
   /** @param {string} v @returns {Tone} */
   const verdictTone = (v) => (ACCEPTING.has(v) ? 'positive' : v === 'revert' || v === 'split' ? 'critical' : 'informative');
-  return h(
-    'section',
-    { class: 'hl-card hl-stack' },
-    h('div', { class: 'hl-spread' }, h('h2', { class: 'hl-section-title' }, message || '판정 내용'), badge(/** @type {Tone} */ (tone), label, BADGE_LARGE)),
+  return [
+    h('div', { class: 'hl-spread' }, h('h2', { class: 'hl-x-h2' }, message || '판정 내용'), badge(/** @type {Tone} */ (tone), label, BADGE_LARGE)),
     h(
       'details',
       { class: 'hl-small' },
@@ -2439,27 +2399,48 @@ function judgmentSummaryCard(task) {
     a.specAfterMerge
       ? h('p', { class: 'hl-muted hl-small' }, `머지할 때 spec: ${AFTER_MERGE_OPTIONS.find(([v]) => v === a.specAfterMerge.action)?.[1] ?? a.specAfterMerge.action}${a.specAfterMerge.owner ? ` (소유자: ${a.specAfterMerge.owner})` : ''} — ${a.specAfterMerge.specs.join(', ')}`)
       : null,
-  );
+  ];
 }
 
 // ------------------------------------------------------------------ task screen layout
 
-// Two layouts: the explanation screen, which fills the window without page scroll, while a
-// task waits for judgment; otherwise title and tabs (one panel per tab), the selected tab kept
-// in the URL hash.
+// Every task screen fills the window and only its panel scrolls: on top ← 전체 목록, where the
+// work is and its state (headRow); under them the title on the left of the tab row (navTitle);
+// then the panel. The judgment screen fills them while a task waits for judgment (explainScreen);
+// every other task, finished or not, fills the same frame with the tabs below, the selected tab
+// kept in the URL hash.
+
+/** ← 전체 목록, the repository and `branch → base`, and the state. @param {any} task @returns {Child[]} */
+function headRow(task) {
+  const input = task.input;
+  return [
+    h(
+      'div',
+      { class: 'hl-x-head-row' },
+      h('a', { href: '/', class: 'hl-back' }, '← 전체 목록'),
+      input ? h('span', { class: 'hl-muted hl-small hl-x-where' }, repoName(input.repo.root), ' · ', h('code', {}, input.branch ?? '(분리된 HEAD)'), ' → ', h('code', {}, input.base.ref)) : null,
+      h('span', { class: 'hl-x-head-state' }, stateBadge(task.state)),
+    ),
+  ];
+}
+
+/** The task's name on the left of the tab row: two lines at most, whole on hover. @param {string} title */
+const navTitle = (title) => h('h1', { class: 'hl-x-h1', title }, title);
 
 /** @typedef {'overview' | 'permit' | 'approval'} TabId */
 
-const titleSlot = h('div');
 const tabList = h('div', { class: TABS.list, role: 'tablist', 'aria-label': '인계 검토 화면' });
 const tabIndicator = h('div', { class: TABS.indicator, 'aria-hidden': 'true' });
+/** @param {TabId} id */
+const tabPanel = (id) => h('section', { class: 'hl-x-panel', role: 'tabpanel', id: `panel-${id}`, 'aria-labelledby': `tab-${id}`, hidden: true });
 /** @type {Record<TabId, HTMLElement>} */
-const panels = {
-  overview: h('div', { class: TABS.content, role: 'tabpanel', id: 'panel-overview', 'aria-labelledby': 'tab-overview' }),
-  permit: h('div', { class: TABS.content, role: 'tabpanel', id: 'panel-permit', 'aria-labelledby': 'tab-permit' }),
-  approval: h('div', { class: TABS.content, role: 'tabpanel', id: 'panel-approval', 'aria-labelledby': 'tab-approval' }),
+const panels = { overview: tabPanel('overview'), permit: tabPanel('permit'), approval: tabPanel('approval') };
+const screen = {
+  head: h('div', { class: 'hl-x-head' }),
+  nav: h('nav', { class: 'hl-x-nav', 'aria-label': '인계 섹션' }),
+  scroller: h('div', { class: 'hl-x-scroller' }, Object.values(panels)),
 };
-const tabsRoot = h('div', { class: `${TABS.root} hl-tabs` }, tabList, Object.values(panels));
+const screenRoot = h('div', { class: 'hl-x' }, screen.head, screen.nav, screen.scroller);
 /** @type {TabId[]} */
 let tabIds = [];
 /** @type {TabId} */
@@ -2492,12 +2473,14 @@ window.addEventListener('resize', () => {
 
 /** Tabs are picked with a pointer only; they take no keyboard focus. @param {TabId} id */
 function selectTab(id) {
+  const moved = activeTab !== id;
   activeTab = id;
   for (const trigger of /** @type {NodeListOf<HTMLButtonElement>} */ (tabList.querySelectorAll('[role="tab"]'))) {
     trigger.setAttribute('aria-selected', String(trigger.dataset.tab === id));
     trigger.tabIndex = -1;
   }
-  for (const [key, panel] of Object.entries(panels)) panel.setAttribute('aria-selected', String(key === id));
+  for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== id;
+  if (moved) screen.scroller.scrollTop = 0;
   if (window.location.hash.slice(1) !== id) window.history.replaceState(null, '', `#${id}`);
   window.requestAnimationFrame(() => positionIndicator(tabList, tabIndicator));
 }
@@ -2523,10 +2506,9 @@ function refreshTabLabels() {
   window.requestAnimationFrame(() => positionIndicator(tabList, tabIndicator));
 }
 
-/** @param {boolean} on */
-function explainMode(on) {
-  document.body.classList.toggle('hl-explain-mode', on);
-  if (!on && !main.contains(tabsRoot)) replace(main, h('p', {}, h('a', { href: '/', class: 'hl-back' }, '← 전체 목록')), titleSlot, tabsRoot);
+/** A task screen fills the window; the list and an error scroll as a page. @param {boolean} on */
+function taskScreenMode(on) {
+  document.body.classList.toggle('hl-task-screen', on);
 }
 
 /** @param {any} task */
@@ -2537,8 +2519,16 @@ function drawStatic(task) {
     else refreshChrome(judge);
     return;
   }
-  replace(titleSlot, titleBlock(task));
-  replace(panels.overview, task.judge?.ready === false && task.state === 'awaiting_approval' ? missingExplanation() : null, noticesBlock(task, { notes: true }), boundaryCard(task));
+  document.title = `${taskTitle(task)} · Heirloom`;
+  replace(screen.head, headRow(task));
+  replace(screen.nav, navTitle(taskTitle(task)), tabList);
+  replace(
+    panels.overview,
+    h('h2', { class: 'hl-x-h2' }, '개요'),
+    task.judge?.ready === false && task.state === 'awaiting_approval' ? missingExplanation() : null,
+    noticesBlock(task, { notes: true }),
+    boundaryCard(task),
+  );
   refreshTabLabels();
 }
 
@@ -2566,14 +2556,15 @@ function drawForm(task) {
   if (task.judge?.ready && task.state === 'awaiting_approval' && task.input) {
     const f = newJudgeForm(task);
     judge = f;
-    explainMode(true);
+    taskScreenMode(true);
     replace(main, explainScreen(f));
     redraw(f);
     return;
   }
   // A judged task, a draft that cannot be judged here, or one waiting for probes.
   judge = null;
-  explainMode(false);
+  taskScreenMode(true);
+  if (!main.contains(screenRoot)) replace(main, screenRoot);
   if (task.probePermit?.pending) {
     replace(panels.approval);
     replace(panels.permit, permitPanel(task));
@@ -2584,7 +2575,7 @@ function drawForm(task) {
   replace(panels.permit);
   const card = judgmentSummaryCard(task);
   const pr = prLink(task);
-  replace(panels.approval, APPLYING.has(task.state) ? callout('informative', '다음 단계: 반영 요청', APPLY_HINT) : null, pr, card);
+  replace(panels.approval, card, APPLYING.has(task.state) ? callout('informative', '다음 단계: 반영 요청', APPLY_HINT) : null, pr);
   drawTabs(card || pr ? ['overview', 'approval'] : ['overview']);
   if (card && !activeTabChosen) selectTab('approval');
 }
@@ -2623,7 +2614,7 @@ async function loadTask(taskId, { force = false } = {}) {
 /** @param {unknown} err */
 function showError(err) {
   judge = null;
-  explainMode(false);
+  taskScreenMode(false);
   replace(main, h('p', {}, h('a', { href: '/', class: 'hl-back' }, '← 전체 목록')), callout('critical', '불러오지 못함', /** @type {Error} */ (err).message));
 }
 

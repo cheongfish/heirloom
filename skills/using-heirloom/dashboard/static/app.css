@@ -121,17 +121,6 @@ a.seed-list-item__root:is(:hover, :focus-visible) .seed-list-item__title { color
 a.seed-list-item__root:active { background-color: var(--seed-color-bg-brand-weak-pressed); }
 .hl-empty { padding: var(--seed-dimension-x3) var(--seed-dimension-spacing-x-global-gutter); }
 
-/* Task screen tabs (SEED tabs). The list sticks under the top bar; panels hold one section each. */
-.hl-tabs .seed-tabs__list {
-  position: sticky; top: var(--hl-topbar-h, 48px); z-index: 1;
-  border-radius: var(--seed-radius-r3) var(--seed-radius-r3) 0 0;
-}
-:is(.hl-tabs, .hl-x-nav) .seed-tabs__trigger { gap: var(--seed-dimension-x1_5); align-items: center; font-family: inherit; }
-.hl-panel {
-  padding-top: var(--seed-dimension-x5);
-  display: flex; flex-direction: column; gap: var(--seed-dimension-x4);
-  overflow: visible;
-}
 
 /* Shared by the probe permit and the evidence of an explanation. */
 .hl-command { display: block; white-space: pre-wrap; word-break: break-all; }
@@ -140,13 +129,13 @@ a.seed-list-item__root:active { background-color: var(--seed-color-bg-brand-weak
 /* Probe output is a read-only value: code on a tinted ground, not a bordered field. */
 .hl-output { margin: 0; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
 
-/* ---------------------------------------------------------------- explanation screen
-   While a task waits for judgment the page fills the window and never scrolls: head and tab
-   row on top, the panel scrolls inside. */
-body.hl-explain-mode { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
-body.hl-explain-mode .hl-topbar { position: static; flex: none; }
-body.hl-explain-mode .hl-banner-slot { position: static; flex: none; }
-body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin: 0; padding: 0; display: block; }
+/* ---------------------------------------------------------------- task screen
+   A task screen fills the window and never scrolls: head and tab row on top, the panel scrolls
+   inside. The judgment screen and every other task screen share this frame. */
+body.hl-task-screen { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
+body.hl-task-screen .hl-topbar { position: static; flex: none; }
+body.hl-task-screen .hl-banner-slot { position: static; flex: none; }
+body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 0; padding: 0; display: block; }
 .hl-x { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
 .hl-x { --hl-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
@@ -169,6 +158,7 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-nav { background: var(--seed-color-bg-layer-default); border-bottom: 1px solid var(--seed-color-stroke-neutral-muted); padding: 0 var(--seed-dimension-x4) 0 var(--seed-dimension-x6); display: flex; align-items: center; justify-content: space-between; gap: var(--seed-dimension-x4); }
 /* A title on two lines is taller than the tabs: they stay on the row's bottom edge. */
 .hl-x-nav .seed-tabs__list { align-self: flex-end; }
+.hl-x-nav .seed-tabs__trigger { gap: var(--seed-dimension-x1_5); align-items: center; font-family: inherit; }
 .hl-x-nav .seed-tabs__list { flex-shrink: 0; --tabs-list-padding-left: 0px; --tabs-list-padding-right: 0px; background: transparent; box-shadow: none; }
 /* 결정 기록 with nothing to answer: dimmed, still clickable, skipped by prev and next. */
 .hl-x-nav .seed-tabs__trigger[data-empty]:not([aria-selected="true"]) { color: var(--seed-color-fg-disabled); }
@@ -183,6 +173,7 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
   display: flex; flex-direction: column; gap: var(--seed-dimension-x4_5);
   overflow-wrap: break-word;
 }
+.hl-x-panel[hidden] { display: none; }
 .hl-x-panel > .hl-card { padding: var(--seed-dimension-x4); }
 .hl-x-panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--seed-dimension-x3); }
 .hl-x-panel-title { display: flex; flex-direction: column; align-items: flex-start; gap: var(--seed-dimension-x3); min-width: 0; }

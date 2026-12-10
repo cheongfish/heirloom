@@ -27,7 +27,7 @@ const FULL_MAX = 6000;
  * @property {string} label
  * @property {string} url path and hash
  * @property {string[]} clicks selectors clicked after the screen is ready
- * @property {'judge' | 'page'} kind the judge screen fits the window and scrolls its panel
+ * @property {'task' | 'page'} kind a task screen fits the window and scrolls its panel; the list scrolls as a page
  * @property {number} [scroll] how far down to scroll the panel after the clicks, from 0 to 1
  */
 
@@ -39,29 +39,29 @@ function planShots(tasks, stepCounts) {
     const url = `/r/-/w/-/t/${t.taskId}`;
     const name = `${t.key} (${t.covers.join('; ')})`;
     if (t.screen === 'permit') {
-      shots.push({ id: `${t.key}-permit`, label: `${name} · 탐침 실행 허락`, url: `${url}#permit`, clicks: [], kind: 'page' });
-      shots.push({ id: `${t.key}-overview`, label: `${name} · 개요`, url: `${url}#overview`, clicks: [], kind: 'page' });
+      shots.push({ id: `${t.key}-permit`, label: `${name} · 탐침 실행 허락`, url: `${url}#permit`, clicks: [], kind: 'task' });
+      shots.push({ id: `${t.key}-overview`, label: `${name} · 개요`, url: `${url}#overview`, clicks: [], kind: 'task' });
       continue;
     }
     if (t.screen === 'finished') {
-      shots.push({ id: `${t.key}-approval`, label: `${name} · 판정 내용`, url: `${url}#approval`, clicks: [], kind: 'page' });
-      shots.push({ id: `${t.key}-overview`, label: `${name} · 개요`, url: `${url}#overview`, clicks: [], kind: 'page' });
+      shots.push({ id: `${t.key}-approval`, label: `${name} · 판정 내용`, url: `${url}#approval`, clicks: [], kind: 'task' });
+      shots.push({ id: `${t.key}-overview`, label: `${name} · 개요`, url: `${url}#overview`, clicks: [], kind: 'task' });
       continue;
     }
-    shots.push({ id: `${t.key}-compare-before`, label: `${name} · 수정 전·후 / 수정 전`, url: `${url}#compare`, clicks: [], kind: 'judge' });
-    shots.push({ id: `${t.key}-compare-after`, label: `${name} · 수정 전·후 / 수정 후`, url: `${url}#compare`, clicks: ['[data-key="side:after"]'], kind: 'judge' });
+    shots.push({ id: `${t.key}-compare-before`, label: `${name} · 수정 전·후 / 수정 전`, url: `${url}#compare`, clicks: [], kind: 'task' });
+    shots.push({ id: `${t.key}-compare-after`, label: `${name} · 수정 전·후 / 수정 후`, url: `${url}#compare`, clicks: ['[data-key="side:after"]'], kind: 'task' });
     if (!shots.some((s) => s.id.endsWith('-save-help'))) {
-      shots.push({ id: `${t.key}-save-help`, label: `${name} · 저장 버튼이 비활성인 이유`, url: `${url}#compare`, clicks: ['.hl-x-save'], kind: 'judge' });
+      shots.push({ id: `${t.key}-save-help`, label: `${name} · 저장 버튼이 비활성인 이유`, url: `${url}#compare`, clicks: ['.hl-x-save'], kind: 'task' });
     }
     const items = t.everyStep ? stepCounts[t.key] : 1;
     for (let i = 0; i < items; i++) {
-      shots.push({ id: `${t.key}-steps-${i + 1}`, label: `${name} · 이해 점검 / 항목 ${i + 1}`, url: `${url}#steps`, clicks: [`[data-key="stepnav:${i}"]`], kind: 'judge' });
+      shots.push({ id: `${t.key}-steps-${i + 1}`, label: `${name} · 이해 점검 / 항목 ${i + 1}`, url: `${url}#steps`, clicks: [`[data-key="stepnav:${i}"]`], kind: 'task' });
     }
-    if (t.tall) shots.push({ id: `${t.key}-steps-1-scrolled`, label: `${name} · 이해 점검 / 항목 1, 반쯤 내림`, url: `${url}#steps`, clicks: [], kind: 'judge', scroll: 0.5 });
-    shots.push({ id: `${t.key}-decision`, label: `${name} · 결정 기록`, url: `${url}#decision`, clicks: [], kind: 'judge' });
-    shots.push({ id: `${t.key}-info`, label: `${name} · 작업 정보`, url: `${url}#info`, clicks: [], kind: 'judge' });
+    if (t.tall) shots.push({ id: `${t.key}-steps-1-scrolled`, label: `${name} · 이해 점검 / 항목 1, 반쯤 내림`, url: `${url}#steps`, clicks: [], kind: 'task', scroll: 0.5 });
+    shots.push({ id: `${t.key}-decision`, label: `${name} · 결정 기록`, url: `${url}#decision`, clicks: [], kind: 'task' });
+    shots.push({ id: `${t.key}-info`, label: `${name} · 작업 정보`, url: `${url}#info`, clicks: [], kind: 'task' });
     if (!shots.some((s) => s.id.endsWith('-danger'))) {
-      shots.push({ id: `${t.key}-danger`, label: `${name} · 작업 정보 / 위험 영역 펼침`, url: `${url}#info`, clicks: ['.hl-x-danger > summary'], kind: 'judge' });
+      shots.push({ id: `${t.key}-danger`, label: `${name} · 작업 정보 / 위험 영역 펼침`, url: `${url}#info`, clicks: ['.hl-x-danger > summary'], kind: 'task' });
     }
   }
   return shots;
@@ -222,7 +222,7 @@ async function main() {
         // Shots of one task differ only in the hash, which would not load the page again.
         await page.goto('about:blank');
         await page.goto(`${server.base.slice(0, -1)}${shot.url}`);
-        await page.waitForSelector(shot.kind === 'judge' ? '.hl-x-panel' : 'main h1', { timeout: 10_000 }).catch(() => errors.push('screen did not render'));
+        await page.waitForSelector(shot.kind === 'task' ? '.hl-x-panel:not([hidden])' : 'main h1', { timeout: 10_000 }).catch(() => errors.push('screen did not render'));
         for (const sel of shot.clicks) await page.click(sel, { timeout: 5_000 }).catch(() => errors.push(`could not click ${sel}`));
         if (shot.scroll !== undefined) {
           await page.evaluate((/** @type {number} */ f) => {
@@ -241,7 +241,7 @@ async function main() {
         /** @type {string | null} */
         let full = null;
         // A scrolled shot is the full one of its unscrolled twin.
-        if (shot.kind === 'judge' && extra.panel > 0 && shot.scroll === undefined) {
+        if (shot.kind === 'task' && extra.panel > 0 && shot.scroll === undefined) {
           full = `${shot.id}@${width}-full.png`;
           await page.setViewportSize({ width, height: Math.min(FULL_MAX, HEIGHT + extra.panel) });
           await page.waitForTimeout(150);

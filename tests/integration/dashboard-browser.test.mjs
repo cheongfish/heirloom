@@ -74,3 +74,28 @@ test('browser: rows with the same title name their worktree', { skip, timeout: 1
   assert.match(await applying.locator('.seed-list-item__detail').innerText(), /^feat-second · 갱신 방금$/);
   assert.deepEqual(errors, []);
 });
+
+test('browser: a signed task has the judge screen frame: head, title with tabs on the right, wide panel', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, signed } = await openList(t);
+  await rowsOf(page, '반영 대기').first().click();
+  await page.waitForURL(new RegExp(`/t/${signed}#approval$`));
+  await page.locator('.hl-x-nav').waitFor();
+  assert.match(await page.locator('.hl-x-head').innerText(), /← 전체 목록\s+second · feat-second → origin\/main\s+승인됨/);
+  assert.equal(await page.locator('.hl-x-nav h1').innerText(), SUMMARY);
+  assert.deepEqual(
+    (await page.locator('.hl-x-nav [role="tab"]').allInnerTexts()).map((/** @type {string} */ s) => s.trim()),
+    ['개요', '판정 내용'],
+  );
+  const panel = page.locator('.hl-x-panel:visible');
+  assert.equal(await panel.count(), 1);
+  assert.match(await panel.innerText(), /서명 완료 · 에이전트가 PR을 만들 수 있음[\s\S]*방금 판정 · 자세히[\s\S]*이해함\s+할인 경계가 10개에서 100개로 바뀜/);
+  assert.match(await panel.locator('summary time').getAttribute('title'), EXACT);
+  // The panel is as wide as the judge screen's, not the list's column.
+  assert.ok((await panel.boundingBox()).width > 1000, 'wide panel');
+  assert.ok((await page.evaluate(() => /** @type {any} */ (globalThis).document.scrollingElement.scrollHeight)) <= 800, 'the page does not scroll; the panel does');
+
+  await page.locator('.hl-x-nav').getByRole('tab', { name: '개요' }).click();
+  assert.equal(await page.locator('.hl-x-nav').getByRole('tab', { name: '개요' }).getAttribute('aria-selected'), 'true');
+  assert.match(await page.locator('.hl-x-panel:visible').innerText(), /작업 경계[\s\S]*변경 파일 2개/);
+  assert.deepEqual(errors, []);
+});
