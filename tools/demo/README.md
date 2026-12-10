@@ -1,6 +1,6 @@
 # README demo GIF
 
-Scripts that recorded `docs/assets/heirloom-demo.gif` (960x600, 109 frames, 51.67 s, about 2.1 MB). The first take was on 2026-12-03; the shipped one was re-recorded on 2026-12-08 for issue #73 (step code, 실행 확인 and 에이전트 설명 badges, 줄 짚기). With the defaults below `build-gif.py` reproduces the frame selection and timings of the shipped GIF from that take's work directory.
+Scripts that recorded `docs/assets/heirloom-demo.gif` (960x600, 114 frames, 52.82 s, about 2.0 MB). The first take was on 2026-12-03 and the second on 2026-12-08 for issue #73 (step code, 실행 확인 and 에이전트 설명 badges, 줄 짚기). The shipped one was re-recorded on 2026-12-10 for the dashboard UI rework (수정 전·후 / 이해 점검 / 결정 기록 tabs, the step judgment bar pinned to the panel's bottom). With the defaults below `build-gif.py` reproduces the frame selection and timings of the shipped GIF from that take's work directory.
 
 The GIF has four scenes:
 
@@ -60,14 +60,14 @@ export HEIRLOOM_PORT=17390   # keeps the demo off your real dashboard port
 
 ## Per-take judgment
 
-The `build-gif.py` options default to the 2026-12-08 take. Re-pick them for every recording:
+The `build-gif.py` options default to the 2026-12-10 take. Re-pick them for every recording:
 
-| Option | 2026-12-08 value | What to pick |
+| Option | 2026-12-10 value | What to pick |
 | --- | --- | --- |
 | `--start-work-sec` | 4.0 | Second at which typing ends and the request is sent. Earlier frames play at typing speed. |
 | `--handoff-done-sec` | 85 | Any second after the handoff report finished and before the approval arrived. The last frame at or before it is held 3.8 s. |
-| `--approval-start-sec` | 96.5 | Second the agent shows the approval arrived after the dashboard closes. The take above dropped the first 3 s of the report scrolling back into view to keep the file near 2 MB. |
-| `--approval-end-sec` | 125 | Last second of the approval scene. Frames showing a `Deleted` diff (the spec removal) are dropped, so the GIF ends before it. |
+| `--approval-start-sec` | 94.5 | Second the agent shows the approval arrived after the dashboard closes. The take above starts at the first frame with `Skill(heirloom:apply-approval)` and drops the 6 s before it (the report scrolling back into view, a spinner) to keep the file near 2 MB. |
+| `--approval-end-sec` | 116 | Last second of the approval scene. Frames showing a `Deleted` diff (the spec removal) are dropped, so the GIF ends before it. |
 | `--intro-hold-frame` | 17 | Intro frame index held 3.2 s: the first frame after the spec is printed. It only changes if the intro command in `intro.sh` changes. |
 | `--sample-sec` | 3 | Real seconds between the frames kept while the agent works, each shown 160 ms. Raise it for a long take; the badge reads `round(S / 0.16, -1)×`. |
 
