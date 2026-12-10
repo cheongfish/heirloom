@@ -1,6 +1,6 @@
 # README demo GIF
 
-Scripts that recorded `docs/assets/heirloom-demo.gif` (960x600, 114 frames, 52.82 s, about 2.0 MB). The first take was on 2026-12-03 and the second on 2026-12-08 for issue #73 (step code, 실행 확인 and 에이전트 설명 badges, 줄 짚기). The shipped one was re-recorded on 2026-12-10 for the dashboard UI rework (수정 전·후 / 이해 점검 / 결정 기록 tabs, the step judgment bar pinned to the panel's bottom). With the defaults below `build-gif.py` reproduces the frame selection and timings of the shipped GIF from that take's work directory.
+Scripts that recorded `docs/assets/heirloom-demo.gif` (960x600, 108 frames, 50.87 s, about 2.0 MB). The first take was on 2026-12-03 and the second on 2026-12-08 for issue #73 (step code, 실행 확인 and 에이전트 설명 badges, 줄 짚기). It was re-recorded on 2026-12-10 for the dashboard UI rework (수정 전·후 / 이해 점검 / 결정 기록 tabs, the step judgment bar pinned to the panel's bottom). The shipped one is a second re-recording that day for the SEED recipe adoption (the progress ring in the 이해 점검 tab, 실행 확인 evidence in accordion fold rows, radio lists, the SEED close dialog and snackbar). With the defaults below `build-gif.py` reproduces the frame selection and timings of the shipped GIF from that take's work directory.
 
 The GIF has four scenes:
 
@@ -54,20 +54,20 @@ export HEIRLOOM_PORT=17390   # keeps the demo off your real dashboard port
 12. Build:
     ```sh
     uv run --no-project --with pillow python -I tools/demo/build-gif.py $W $W/heirloom-demo.gif \
-      --start-work-sec 4.0 --handoff-done-sec 85 --approval-start-sec 96.5 --approval-end-sec 125
+      --start-work-sec 4.0 --handoff-done-sec 98 --approval-start-sec 673.7 --approval-end-sec 692.5
     cp $W/heirloom-demo.gif docs/assets/heirloom-demo.gif
     ```
 
 ## Per-take judgment
 
-The `build-gif.py` options default to the 2026-12-10 take. Re-pick them for every recording:
+The `build-gif.py` options default to the second 2026-12-10 take. Re-pick them for every recording:
 
-| Option | 2026-12-10 value | What to pick |
+| Option | 2026-12-10 (second) value | What to pick |
 | --- | --- | --- |
 | `--start-work-sec` | 4.0 | Second at which typing ends and the request is sent. Earlier frames play at typing speed. |
-| `--handoff-done-sec` | 85 | Any second after the handoff report finished and before the approval arrived. The last frame at or before it is held 3.8 s. |
-| `--approval-start-sec` | 94.5 | Second the agent shows the approval arrived after the dashboard closes. The take above starts at the first frame with `Skill(heirloom:apply-approval)` and drops the 6 s before it (the report scrolling back into view, a spinner) to keep the file near 2 MB. |
-| `--approval-end-sec` | 116 | Last second of the approval scene. Frames showing a `Deleted` diff (the spec removal) are dropped, so the GIF ends before it. |
+| `--handoff-done-sec` | 98 | Any second after the handoff report finished and before the approval arrived. The last frame at or before it is held 3.8 s. The take above stops before the frame where Claude Code's grey prompt suggestion (`승인했어, 적용해줘`) appears. |
+| `--approval-start-sec` | 673.7 | Second the agent shows the approval arrived after the dashboard closes. The take above starts at the first frame with `Skill(heirloom:apply-approval)` and drops the 4 s before it (a spinner) to keep the file near 2 MB. The sign-in ran about 9 minutes after the handoff, so the gap is long; only the seconds matter. |
+| `--approval-end-sec` | 692.5 | Last second of the approval scene: the agent's final report. Frames showing a `Deleted` diff (the spec removal) are dropped, so the GIF ends before it. The take above kept the spec, so there was none. |
 | `--intro-hold-frame` | 17 | Intro frame index held 3.2 s: the first frame after the spec is printed. It only changes if the intro command in `intro.sh` changes. |
 | `--sample-sec` | 3 | Real seconds between the frames kept while the agent works, each shown 160 ms. Raise it for a long take; the badge reads `round(S / 0.16, -1)×`. |
 
