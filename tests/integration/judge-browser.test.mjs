@@ -207,13 +207,13 @@ test('browser: read every section, then understand every step and sign', { skip,
   await page.getByText('서명 완료 · 에이전트가 PR을 만들 수 있음').waitFor();
   // Signing offers to close the tab. A page Playwright opened is not one a script may close, so
   // the browser refuses and a dialog, which a refresh cannot clear, asks to close it by hand.
-  const offer = page.locator('dialog.hl-dialog');
+  const offer = page.getByRole('dialog');
   assert.match(await offer.innerText(), /^서명을 마쳤습니다\s+대시보드를 닫을까요\?/);
   await offer.getByRole('button', { name: '닫기', exact: true }).click();
   await page.getByText('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.').waitFor();
   await page.waitForTimeout(1000);
   assert.equal(await page.getByText('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.').isVisible(), true, 'a refresh does not clear it');
-  await page.locator('dialog.hl-dialog').getByRole('button', { name: '확인', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '확인', exact: true }).click();
   await page.locator('dialog').waitFor({ state: 'detached' });
   const done = await page.locator('main').innerText();
   assert.match(done, /이해함\s+할인 경계가 10개에서 100개로 바뀜/);

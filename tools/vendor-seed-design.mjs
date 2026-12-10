@@ -26,6 +26,7 @@ export const RECIPES = [
   'callout',
   'checkbox',
   'checkmark',
+  'dialog',
   'field',
   'field-label',
   'help-bubble',

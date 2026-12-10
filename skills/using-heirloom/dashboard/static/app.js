@@ -227,27 +227,53 @@ function callout(tone, title, description) {
  */
 const button = (cls, label, onclick, props = {}) => h('button', { type: 'button', class: cls, onclick, ...props }, label);
 
+/** SEED alert dialog (a confirmation) and dialog (an offer or a notice). */
+const DIALOG = {
+  alert: {
+    role: 'alertdialog',
+    positioner: 'seed-alert-dialog__positioner hl-dialog',
+    backdrop: 'seed-alert-dialog__backdrop seed-alert-dialog__backdrop--skipAnimation_false',
+    content: 'seed-alert-dialog__content seed-alert-dialog__content--skipAnimation_false',
+    header: 'seed-alert-dialog__header',
+    title: 'seed-alert-dialog__title',
+    description: 'seed-alert-dialog__description',
+    footer: 'seed-alert-dialog__footer',
+  },
+  plain: {
+    role: 'dialog',
+    positioner: 'seed-dialog__positioner hl-dialog',
+    backdrop: 'seed-dialog__backdrop',
+    content: 'seed-dialog__content seed-dialog__content--size_medium',
+    header: 'seed-dialog__header',
+    title: 'seed-dialog__title',
+    description: 'seed-dialog__description',
+    footer: 'seed-dialog__footer',
+  },
+};
+
 /**
- * Ask before a step that cannot be undone, in the page instead of window.confirm: a SEED alert
- * dialog inside a native modal <dialog>, which keeps focus inside, cancels on Escape and puts
- * the page behind it out of reach. Focus starts on the confirming button; Escape or 취소
- * cancels, and focus goes back to where it was.
- * @param {{ title: string, description: string, confirm: string, danger?: boolean, cancel?: boolean }} o
+ * Ask in the page instead of window.confirm: a SEED dialog inside a native modal <dialog>, which
+ * keeps focus inside, cancels on Escape and puts the page behind it out of reach. A step that
+ * cannot be undone asks in an alert dialog; an offer or a notice (`alert: false`) in a plain one.
+ * Focus starts on the confirming button; Escape or 취소 cancels, and focus goes back to where it
+ * was.
+ * @param {{ title: string, description: string, confirm: string, danger?: boolean, cancel?: boolean, alert?: boolean }} o
  *   cancel: false leaves only the confirming button, for a notice
  * @returns {Promise<boolean>}
  */
-function confirmDialog({ title, description, confirm, danger = false, cancel = true }) {
+function confirmDialog({ title, description, confirm, danger = false, cancel = true, alert = true }) {
+  const c = alert ? DIALOG.alert : DIALOG.plain;
   const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const ok = h('button', { type: 'submit', value: 'ok', class: danger ? BUTTON.critical : BUTTON.primary }, confirm);
   const dialog = h(
     'dialog',
-    { class: 'seed-alert-dialog__positioner hl-dialog', role: 'alertdialog', 'aria-labelledby': 'hl-dialog-title', 'aria-describedby': 'hl-dialog-description' },
-    h('div', { class: 'seed-alert-dialog__backdrop seed-alert-dialog__backdrop--skipAnimation_false', 'data-open': true }),
+    { class: c.positioner, role: c.role, 'aria-labelledby': 'hl-dialog-title', 'aria-describedby': 'hl-dialog-description' },
+    h('div', { class: c.backdrop, 'data-open': true }),
     h(
       'form',
-      { method: 'dialog', class: 'seed-alert-dialog__content seed-alert-dialog__content--skipAnimation_false', 'data-open': true },
-      h('div', { class: 'seed-alert-dialog__header' }, h('h2', { class: 'seed-alert-dialog__title', id: 'hl-dialog-title' }, title), h('p', { class: 'seed-alert-dialog__description', id: 'hl-dialog-description' }, description)),
-      h('div', { class: 'seed-alert-dialog__footer' }, h('div', { class: 'hl-dialog-actions' }, cancel ? h('button', { type: 'submit', value: 'cancel', class: BUTTON.outline }, '취소') : null, ok)),
+      { method: 'dialog', class: c.content, 'data-open': true },
+      h('div', { class: c.header }, h('h2', { class: c.title, id: 'hl-dialog-title' }, title), h('p', { class: c.description, id: 'hl-dialog-description' }, description)),
+      h('div', { class: c.footer }, h('div', { class: 'hl-dialog-actions' }, cancel ? h('button', { type: 'submit', value: 'cancel', class: BUTTON.outline }, '취소') : null, ok)),
     ),
   );
   document.body.append(dialog);
@@ -2370,10 +2396,10 @@ async function saveJudgment() {
  * banner.
  */
 async function offerClose() {
-  if (!(await confirmDialog({ title: '서명을 마쳤습니다', description: '대시보드를 닫을까요?', confirm: '닫기' }))) return;
+  if (!(await confirmDialog({ title: '서명을 마쳤습니다', description: '대시보드를 닫을까요?', confirm: '닫기', alert: false }))) return;
   window.close();
   window.setTimeout(() => {
-    if (!window.closed) void confirmDialog({ title: '탭을 닫지 못했습니다', description: '브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.', confirm: '확인', cancel: false });
+    if (!window.closed) void confirmDialog({ title: '탭을 닫지 못했습니다', description: '브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.', confirm: '확인', cancel: false, alert: false });
   }, 300);
 }
 
