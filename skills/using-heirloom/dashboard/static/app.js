@@ -735,16 +735,17 @@ function permitPanel(task) {
 
 /**
  * A radio group styled as a SEED segmented control, with any options. Starts empty.
- * `titles` are tooltips that say what an option means. With `key`, each option
- * gets `data-key="<key>:<value>"`, which keeps focus across a redraw.
- * @param {{ label: string, options: [string, string][], value: string | null, disabled?: boolean, titles?: Record<string, string>, key?: string, onchange: (value: string) => void }} o
+ * `titles` are tooltips that say what an option means; `tones` colour an option's label while it
+ * is chosen. With `key`, each option gets `data-key="<key>:<value>"`, which keeps focus across a
+ * redraw.
+ * @param {{ label: string, options: [string, string][], value: string | null, disabled?: boolean, titles?: Record<string, string>, tones?: Record<string, Tone>, key?: string, onchange: (value: string) => void }} o
  */
-function choiceControl({ label, options, value, disabled = false, titles = {}, key, onchange }) {
+function choiceControl({ label, options, value, disabled = false, titles = {}, tones = {}, key, onchange }) {
   const root = h('div', { class: 'seed-segmented-control__root hl-decision hl-choice', role: 'radiogroup', 'aria-label': label });
   root.style.setProperty('--segment-count', String(options.length));
   root.append(h('div', { class: 'seed-segmented-control__indicator', 'aria-hidden': 'true' }));
   /** @type {HTMLButtonElement[]} */
-  const items = options.map(([v, text]) => h('button', { type: 'button', role: 'radio', class: 'seed-segmented-control__item', 'data-value': v, 'data-key': key && `${key}:${v}`, disabled, title: titles[v] }, text));
+  const items = options.map(([v, text]) => h('button', { type: 'button', role: 'radio', class: 'seed-segmented-control__item', 'data-value': v, 'data-tone': tones[v], 'data-key': key && `${key}:${v}`, disabled, title: titles[v] }, text));
   root.append(...items);
   /** @param {string | null} v */
   const set = (v) => {
@@ -1459,12 +1460,17 @@ function compareView({ f, compare: c }) {
 
 // ---------------------------------------------- 수정 전·후
 
-/** The 수정 전 / 수정 후 switch: the behavior and the code both follow it. @param {JudgeForm} f */
+/**
+ * The 수정 전 / 수정 후 switch: the behavior and the code both follow it. The side chosen takes
+ * the colour its values have in the columns.
+ * @param {JudgeForm} f
+ */
 const sideSwitch = (f) =>
   choiceControl({
     label: '코드 시점',
     key: 'side',
     options: [['before', SIDE_LABEL.before], ['after', SIDE_LABEL.after]],
+    tones: { before: 'warning', after: 'positive' },
     value: f.side,
     onchange: (s) => {
       f.side = /** @type {Side} */ (s);

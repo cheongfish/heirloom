@@ -91,6 +91,9 @@ textarea.seed-text-input__value.hl-one-line { min-height: 0; resize: none; }
 @media (max-width: 480px) { .hl-choice .seed-segmented-control__item { white-space: normal; } }
 .hl-decision .seed-segmented-control__item { border: 0; background: transparent; font-family: inherit; min-width: 0; padding-inline: var(--seed-dimension-x3); }
 .hl-decision:not([data-has-value]) > .seed-segmented-control__indicator { display: none; }
+/* A chosen option with a tone (choiceControl): 수정 전 and 수정 후 take their columns' colours. */
+.hl-choice .seed-segmented-control__item[data-checked]:not(:disabled)[data-tone="warning"] { color: var(--seed-color-fg-warning-contrast); }
+.hl-choice .seed-segmented-control__item[data-checked]:not(:disabled)[data-tone="positive"] { color: var(--seed-color-fg-positive-contrast); }
 /* Small text links and fold rows still get a 24px target. */
 .hl-back { display: inline-block; padding-block: var(--seed-dimension-x0_5); }
 /* Narrow or touch screens: buttons, choices and the back link are at least 44px tall. */
