@@ -31,7 +31,7 @@ Open `/tmp/heirloom-gallery/out/gallery.html`.
 | `permit` | pending 탐침 실행 허락 |
 | `dup-waiting`, `dup-finished` | the same summary in two worktrees of one repository; the second is signed, applied and merged |
 
-`capture.mjs <fixtures dir> <out dir>` starts `skills/using-heirloom/dashboard/main.mjs` with `HEIRLOOM_HOME=<fixtures dir>/home` on `HEIRLOOM_PORT` (default 17392), captures each screen at 1440 and 1024 px wide, 900 px high, and stops the server by its pid. If the port is in use, it stops and says so. It writes:
+`capture.mjs <fixtures dir> <out dir>` starts `skills/using-heirloom/dashboard/main.mjs` with `HEIRLOOM_HOME=<fixtures dir>/home` on `HEIRLOOM_PORT` (default 17392), captures each screen at 1440 and 1024 px wide, 900 px high, once its animations and transitions have ended, and stops the server by its pid. If the port is in use, it stops and says so. It writes:
 
 - `<shot>@<width>.png`: the window as a person sees it.
 - `<shot>@<width>-full.png`: when the panel or the page scrolls, the same screen tall enough to show everything.

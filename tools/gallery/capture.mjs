@@ -124,6 +124,15 @@ function verticalExtra() {
   return { panel, page: Math.max(0, g.document.documentElement.scrollHeight - g.innerHeight) };
 }
 
+/**
+ * Resolves once every animation and transition that ends has ended, such as the help bubble's
+ * opening, so a shot never catches one midway. Runs in the page.
+ */
+function animationsSettled() {
+  const running = /** @type {any} */ (globalThis).document.getAnimations().filter((/** @type {any} */ a) => a.effect?.getTiming().iterations !== Infinity);
+  return Promise.all(running.map((/** @type {any} */ a) => a.finished.catch(() => null))).then(() => running.length);
+}
+
 /** What the screen says when it failed to load. Runs in the page. */
 function screenError() {
   const text = /** @type {any} */ (globalThis).document.body.innerText;
@@ -211,6 +220,7 @@ async function main() {
         await page.waitForSelector(shot.kind === 'judge' ? '.hl-x-panel' : 'main h1', { timeout: 10_000 }).catch(() => errors.push('screen did not render'));
         for (const sel of shot.clicks) await page.click(sel, { timeout: 5_000 }).catch(() => errors.push(`could not click ${sel}`));
         await page.waitForTimeout(250);
+        await page.evaluate(animationsSettled);
         const failed = await page.evaluate(screenError);
         if (failed) errors.push(failed);
         const file = `${shot.id}@${width}.png`;
@@ -223,6 +233,7 @@ async function main() {
           full = `${shot.id}@${width}-full.png`;
           await page.setViewportSize({ width, height: Math.min(FULL_MAX, HEIGHT + extra.panel) });
           await page.waitForTimeout(150);
+          await page.evaluate(animationsSettled);
           await page.screenshot({ path: path.join(out, full) });
         } else if (shot.kind === 'page' && extra.page > 0) {
           full = `${shot.id}@${width}-full.png`;
