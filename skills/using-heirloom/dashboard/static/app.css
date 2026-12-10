@@ -167,6 +167,8 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 /* A title on two lines is taller than the tabs: they stay on the row's bottom edge. */
 .hl-x-nav .seed-tabs__list { align-self: flex-end; }
 .hl-x-nav .seed-tabs__list { flex-shrink: 0; --tabs-list-padding-left: 0px; --tabs-list-padding-right: 0px; background: transparent; box-shadow: none; }
+/* 결정 기록 with nothing to answer: dimmed, still clickable, skipped by prev and next. */
+.hl-x-nav .seed-tabs__trigger[data-empty]:not([aria-selected="true"]) { color: var(--seed-color-fg-disabled); }
 .hl-x-tabs-sep { flex: none; align-self: center; width: 1px; height: 22px; margin: 0 var(--seed-dimension-x2_5); background: var(--seed-color-stroke-neutral-muted); }
 
 .hl-x-scroller { overflow: auto; min-height: 0; padding: var(--seed-dimension-x5) var(--seed-dimension-x6); }

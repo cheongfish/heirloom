@@ -2096,13 +2096,19 @@ function tabPosition(f) {
   return EXPLAIN_TABS.findIndex(([id]) => id === f.tab);
 }
 
-/** Where prev and next go: the neighbouring tab. 작업 정보 is outside the order. @param {JudgeForm} f @param {1 | -1} dir */
+/** Whether 결정 기록 has nothing to answer: no decision, removal, discussion or spec. @param {any} j */
+const nothingToRecord = (j) => !(j.decisions.length || j.retires.length || j.discussions.length || j.specs.length);
+
+/**
+ * Where prev and next go: the neighbouring tab. 작업 정보 is outside the order, and an empty
+ * 결정 기록 is skipped.
+ * @param {JudgeForm} f @param {1 | -1} dir
+ */
 function neighbour(f, dir) {
   if (f.tab === 'info') return null;
-  const t = tabPosition(f) + dir;
-  if (t < 0 || t >= EXPLAIN_TABS.length) return null;
-  const [tab, label] = EXPLAIN_TABS[t];
-  return { tab, label };
+  const order = EXPLAIN_TABS.filter(([id]) => id === f.tab || !(id === 'decision' && nothingToRecord(f.task.judge)));
+  const to = order[order.findIndex(([id]) => id === f.tab) + dir];
+  return to ? { tab: to[0], label: to[1] } : null;
 }
 
 /**
@@ -2143,13 +2149,14 @@ function refreshChrome(f) {
   const all = progressOf(f);
   const count = all.done === all.total ? badge('positive', '✓') : badge('neutral', `${all.done}/${all.total}`);
   const attention = attentionCount(latest);
+  const empty = nothingToRecord(f.task.judge);
   /** @param {ExplainTab} id @param {string} label */
   const tabButton = (id, label) =>
     h(
       'button',
-      { type: 'button', role: 'tab', class: TABS.trigger, 'aria-selected': String(f.tab === id), 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) },
+      { type: 'button', role: 'tab', class: TABS.trigger, 'aria-selected': String(f.tab === id), 'data-key': `tab:${id}`, 'data-tab': id, 'data-empty': id === 'decision' && empty, onclick: () => goTab(f, id) },
       label,
-      id === 'steps' ? count : id === 'info' && attention ? badge('warning', `확인 ${attention}`) : null,
+      id === 'steps' ? count : id === 'decision' && empty ? badge('neutral', '0') : id === 'info' && attention ? badge('warning', `확인 ${attention}`) : null,
     );
   replace(f.el.tabs, EXPLAIN_TABS.map(([id, label]) => tabButton(id, label)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info', '작업 정보'), f.el.tabIndicator);
   replace(f.el.nav, h('h1', { class: 'hl-x-h1', title: f.task.judge.summary }, f.task.judge.summary), f.el.tabs);

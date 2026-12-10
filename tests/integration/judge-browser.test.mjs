@@ -376,6 +376,20 @@ test('browser: a revert asks first in the page, then sends the work back', { ski
   assert.deepEqual(errors, []);
 });
 
+test('browser: with nothing to record, 결정 기록 shows 0 and prev and next skip it', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { specs: [] });
+  await page.locator('.hl-x-nav').waitFor();
+  assert.equal(await tab(page, '결정 기록').innerText(), '결정 기록\n0');
+  await tab(page, '이해 점검').click();
+  assert.equal(await prevButton(page).innerText(), '← 수정 전·후');
+  assert.equal(await nextButton(page).isDisabled(), true, 'nothing follows 이해 점검');
+  // The tab still opens and says why it is empty; prev goes back to 이해 점검.
+  await tab(page, '결정 기록').click();
+  assert.match(await page.locator('.hl-x-panel').innerText(), /남길 결정 기록 없음/);
+  assert.equal(await prevButton(page).innerText(), '← 이해 점검');
+  assert.deepEqual(errors, []);
+});
+
 test('browser: discarding the task is a destructive button in 작업 정보', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors, home, taskId } = await openTask(t);
   await tab(page, '작업 정보').click();
