@@ -760,18 +760,17 @@ function permitPanel(task) {
 // ------------------------------------------------------------------ explanation and judgment
 
 /**
- * A radio group styled as a SEED segmented control, with any options. Starts empty.
- * `titles` are tooltips that say what an option means; `tones` colour an option's label while it
- * is chosen. With `key`, each option gets `data-key="<key>:<value>"`, which keeps focus across a
- * redraw.
- * @param {{ label: string, options: [string, string][], value: string | null, disabled?: boolean, titles?: Record<string, string>, tones?: Record<string, Tone>, key?: string, onchange: (value: string) => void }} o
+ * A view switch styled as a SEED segmented control, with any options. `tones` colour an option's
+ * label while it is chosen. With `key`, each option gets `data-key="<key>:<value>"`, which keeps
+ * focus across a redraw.
+ * @param {{ label: string, options: [string, string][], value: string | null, tones?: Record<string, Tone>, key?: string, onchange: (value: string) => void }} o
  */
-function choiceControl({ label, options, value, disabled = false, titles = {}, tones = {}, key, onchange }) {
+function choiceControl({ label, options, value, tones = {}, key, onchange }) {
   const root = h('div', { class: 'seed-segmented-control__root hl-decision hl-choice', role: 'radiogroup', 'aria-label': label });
   root.style.setProperty('--segment-count', String(options.length));
   root.append(h('div', { class: 'seed-segmented-control__indicator', 'aria-hidden': 'true' }));
   /** @type {HTMLButtonElement[]} */
-  const items = options.map(([v, text]) => h('button', { type: 'button', role: 'radio', class: 'seed-segmented-control__item', 'data-value': v, 'data-tone': tones[v], 'data-key': key && `${key}:${v}`, disabled, title: titles[v] }, text));
+  const items = options.map(([v, text]) => h('button', { type: 'button', role: 'radio', class: 'seed-segmented-control__item', 'data-value': v, 'data-tone': tones[v], 'data-key': key && `${key}:${v}` }, text));
   root.append(...items);
   /** @param {string | null} v */
   const set = (v) => {
@@ -792,6 +791,37 @@ function choiceControl({ label, options, value, disabled = false, titles = {}, t
   });
   set(value);
   return root;
+}
+
+/**
+ * An answer picked from a few options, each shown with what it means: a SEED radio group whose
+ * native inputs lie invisible over the marks, as in keepBox. Starts empty when `value` is null.
+ * Each input gets `data-key="<name>:<value>"`, which keeps focus across a redraw.
+ * @param {{ label: string, name: string, options: [string, string][], help: Record<string, string>, value: string | null, disabled?: boolean, onchange: (value: string) => void }} o
+ */
+function radioGroup({ label, name, options, help, value, disabled = false, onchange }) {
+  const parts = options.map(([v, text]) => {
+    const icon = svgEl('svg', { class: 'seed-radiomark__icon seed-radiomark__icon--tone_brand seed-radiomark__icon--size_medium', viewBox: '0 0 8 8', 'aria-hidden': 'true' }, svgEl('circle', { cx: 4, cy: 4, r: 4 }));
+    const descId = `${name}-${v}-help`;
+    const input = h('input', { type: 'radio', class: 'hl-mark-input', name, value: v, 'aria-label': text, 'aria-describedby': descId, 'data-key': `${name}:${v}`, disabled });
+    input.checked = v === value;
+    const mark = h('div', { class: 'seed-radiomark__root seed-radiomark__root--tone_brand seed-radiomark__root--size_medium' }, icon, input);
+    const caption = h('span', { class: 'seed-radio__label seed-radio__label--size_medium seed-radio__label--weight_regular hl-radio-label' }, h('span', {}, text), h('span', { class: 'hl-radio-help', id: descId }, help[v]));
+    const root = h('label', { class: 'seed-radio__root seed-radio__root--size_medium' }, mark, caption);
+    for (const el of [root, mark, icon, caption]) el.toggleAttribute('data-disabled', disabled);
+    return { input, marks: [mark, icon], root };
+  });
+  const sync = () => {
+    for (const p of parts) for (const el of p.marks) el.toggleAttribute('data-checked', p.input.checked);
+  };
+  for (const p of parts) {
+    p.input.addEventListener('change', () => {
+      sync();
+      onchange(p.input.value);
+    });
+  }
+  sync();
+  return h('div', { class: 'seed-radio-group hl-radios', role: 'radiogroup', 'aria-label': label }, parts.map((p) => p.root));
 }
 
 /** What the spec becomes when a reverted step cites it. @type {[string, string][]} */
@@ -1647,26 +1677,20 @@ function judgmentBar({ f, item }) {
     : null;
   let spec = null;
   if (item.kind === 'step' && v === 'revert' && item.data.citesSpec) {
-    const help = h('span', { class: 'seed-field__description' }, SPEC_CHOICE_HELP[f.specChoices.get(item.id) ?? ''] ?? '');
     spec = fieldBlock(
       'spec 처리',
-      h(
-        'div',
-        { class: 'hl-stack-tight' },
-        choiceControl({
-          label: 'spec 처리',
-          options: SPEC_CHOICE_OPTIONS,
-          value: f.specChoices.get(item.id) ?? null,
-          titles: SPEC_CHOICE_HELP,
-          onchange: (x) => {
-            f.specChoices.set(item.id, x);
-            f.dirty = true;
-            help.textContent = SPEC_CHOICE_HELP[x] ?? '';
-            refreshChrome(f);
-          },
-        }),
-        help,
-      ),
+      radioGroup({
+        label: 'spec 처리',
+        name: `spec-${item.id}`,
+        options: SPEC_CHOICE_OPTIONS,
+        help: SPEC_CHOICE_HELP,
+        value: f.specChoices.get(item.id) ?? null,
+        onchange: (x) => {
+          f.specChoices.set(item.id, x);
+          f.dirty = true;
+          refreshChrome(f);
+        },
+      }),
     );
   }
   return bar(text || spec ? h('div', { class: 'hl-stack' }, text, spec) : null);
@@ -2003,7 +2027,6 @@ function panelDecision(f) {
 /** The spec's lifetime, chosen only when everything is accepted. @param {JudgeForm} f @param {boolean} accept */
 function lifetimeBlock(f, accept) {
   const j = f.task.judge;
-  const help = h('span', { class: 'seed-field__description' }, AFTER_MERGE_HELP[f.afterMerge] ?? '');
   const owner = h('div', {});
   const drawOwner = () =>
     replace(
@@ -2018,25 +2041,20 @@ function lifetimeBlock(f, accept) {
     { class: 'hl-x-decision' },
     h('h3', { class: 'hl-x-step-title' }, '머지할 때 spec 처리'),
     h('div', { class: 'hl-x-chips' }, j.specs.map((/** @type {string} */ r) => chip(r, 'neutral', { mono: true }))),
-    h(
-      'div',
-      { class: 'hl-stack-tight' },
-      choiceControl({
-        label: 'spec 수명',
-        options: AFTER_MERGE_OPTIONS,
-        value: f.afterMerge,
-        disabled: !accept || f.busy,
-        titles: AFTER_MERGE_HELP,
-        onchange: (v) => {
-          f.afterMerge = v;
-          f.dirty = true;
-          help.textContent = AFTER_MERGE_HELP[v] ?? '';
-          drawOwner();
-          refreshChrome(f);
-        },
-      }),
-      help,
-    ),
+    radioGroup({
+      label: 'spec 수명',
+      name: 'after-merge',
+      options: AFTER_MERGE_OPTIONS,
+      help: AFTER_MERGE_HELP,
+      value: f.afterMerge,
+      disabled: !accept || f.busy,
+      onchange: (v) => {
+        f.afterMerge = v;
+        f.dirty = true;
+        drawOwner();
+        refreshChrome(f);
+      },
+    }),
     owner,
   );
 }
@@ -2177,7 +2195,7 @@ const panelHead = (f, title, under) =>
  * @param {ParentNode} root
  */
 function noKeyboard(root) {
-  for (const el of root.querySelectorAll('button, a[href], summary, input[type="checkbox"], [role="radio"]')) /** @type {HTMLElement} */ (el).tabIndex = -1;
+  for (const el of root.querySelectorAll('button, a[href], summary, input[type="checkbox"], input[type="radio"], [role="radio"]')) /** @type {HTMLElement} */ (el).tabIndex = -1;
 }
 
 /** @param {JudgeForm} f @param {ExplainTab} tab */

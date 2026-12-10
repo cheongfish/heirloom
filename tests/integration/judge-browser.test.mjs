@@ -176,6 +176,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await page.getByText('되돌리는 이유', { exact: true }).isVisible(), true);
   await page.getByLabel('되돌리는 이유', { exact: true }).fill('경계는 10개로 둔다');
   assert.equal(await save(page).isDisabled(), true, 'the spec choice is still open');
+  assert.match(await page.getByRole('radiogroup', { name: 'spec 처리' }).innerText(), /미룬다\s*맞는 동작이지만 이번에는 하지 않습니다/, 'every choice says what it does before one is picked');
   await page.getByRole('radiogroup', { name: 'spec 처리' }).getByRole('radio', { name: 'spec이 틀렸다' }).click();
   assert.equal(await save(page).isDisabled(), false);
   await tab(page, '결정 기록').click();
@@ -196,7 +197,8 @@ test('browser: read every section, then understand every step and sign', { skip,
   await keep.click();
   assert.equal(await keep.isChecked(), true);
   const lifetime = page.getByRole('radiogroup', { name: 'spec 수명' });
-  assert.equal(await lifetime.getByRole('radio', { name: '유지' }).getAttribute('aria-checked'), 'true', 'the project default is chosen first');
+  assert.equal(await lifetime.getByRole('radio', { name: '유지' }).isChecked(), true, 'the project default is chosen first');
+  assert.match(await lifetime.innerText(), /docs\/specs\/archive\//, 'each lifetime says what it does');
   assert.equal(await save(page).isDisabled(), false, 'the owner of a kept spec is optional');
   await page.getByLabel('spec 소유자 (선택)').fill('결제팀');
   assert.equal(await save(page).isDisabled(), false);

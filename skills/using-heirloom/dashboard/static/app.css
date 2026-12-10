@@ -451,10 +451,18 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 /* 결정 기록 */
 .hl-x-keep { align-self: flex-start; }
 
-/* SEED checkbox (keepBox in app.js): the native input lies invisible over the mark, so a click
+/* SEED checkbox and radio (keepBox, radioGroup in app.js): the native input lies invisible over the mark, so a click
    and its hover land on the mark. */
 .hl-mark-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .seed-checkmark__icon path { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+/* SEED radio group (radioGroup in app.js): each option says under its name what it means. */
+.seed-radiomark__icon circle { fill: currentColor; }
+.hl-radio-label { display: flex; flex-direction: column; max-width: 40em; word-break: keep-all; overflow-wrap: anywhere; }
+.hl-radio-help { font-size: var(--seed-font-size-t3); line-height: var(--seed-line-height-t3); color: var(--seed-color-fg-neutral-muted); }
+.seed-radio__label[data-disabled] .hl-radio-help { color: var(--seed-color-fg-disabled); }
+/* In the judgment bar (spec 처리) the options sit side by side, so the pinned bar stays low. */
+.hl-x-judge .seed-field__root:has(> .hl-radios) { max-width: none; }
+.hl-x-judge .hl-radios { display: grid; grid-template-columns: repeat(auto-fit, minmax(14em, 1fr)); gap: var(--seed-dimension-x1) var(--seed-dimension-x4); }
 
 @media (max-width: 640px) {
   .hl-x-head { padding-inline: var(--seed-dimension-x4); }

@@ -52,7 +52,7 @@ The step ends in a judgment bar: the position (단계 1/4, or 설명 안 된 줄
 
 - **이해함** (understood).
 - **질문 있음** (question): write what to ask the agent (required).
-- **되돌림** (revert): write why (required). When the step cites the spec, also choose **spec 처리**: spec이 틀렸다, 미룬다, spec은 스냅샷.
+- **되돌림** (revert): write why (required). When the step cites the spec, also choose **spec 처리**: spec이 틀렸다, 미룬다 or spec은 스냅샷, each shown with what it makes the agent do.
 
 **줄 짚기 (pick the line).** Up to two steps of a judgment first show only their name, title and 수정 전 / 수정 후, then **이 동작이 결정되는 줄을 고르세요** (pick the line where this behavior is decided) with every changed hunk of the handoff at head, grouped by file, without diff marks or deleted lines, and a **모르겠음** (don't know) button. The steps are those judged this round whose locations hold a changed line: one a probe backs first, then the narrowest; the same draft always asks the same steps. Click a line. The pick is recorded once and cannot be changed; then a line says **줄 짚기 맞음** (right) with the line picked, or **줄 짚기 틀림** (wrong) with the line picked and the answer (`file:line` of the step's locations), and the step opens as above. A pick is right when it is inside one of the step's locations and no more than two lines from a changed line there; 모르겠음 counts as wrong. A wrong pick still allows 이해함 unless the project sets `judge.pathCheck` to `"require"`; then 이해함 is disabled for that step. Nothing is asked when the change has fewer than two hunks of code or `judge.pathCheck` is `"off"`. The save button stays disabled until every step asked is picked.
 
@@ -62,7 +62,7 @@ An unexplained change (설명 안 된 줄) shows the changed lines as code, with
 
 ### Decisions and spec at merge
 
-Decisions, removals, discussions and the spec lifetime are answered only when everything is understood and checked; while a question or revert is chosen they are disabled. Each proposal is kept by default (저장소에 계속 유지); clear the box to drop it. The spec lifetime (삭제 / 보관 / 유지) is preselected from `spec.afterMerge` (유지 unless the project sets another); with 유지, the owner field (spec 소유자 (선택)) is optional.
+Decisions, removals, discussions and the spec lifetime are answered only when everything is understood and checked; while a question or revert is chosen they are disabled. Each proposal is kept by default (저장소에 계속 유지); clear the box to drop it. The spec lifetime (삭제 / 보관 / 유지, each shown with what it does) is preselected from `spec.afterMerge` (유지 unless the project sets another); with 유지, the owner field (spec 소유자 (선택)) is optional.
 
 ### Saving
 

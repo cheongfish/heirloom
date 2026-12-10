@@ -57,6 +57,9 @@ function planShots(tasks, stepCounts) {
     for (let i = 0; i < items; i++) {
       shots.push({ id: `${t.key}-steps-${i + 1}`, label: `${name} · 이해 점검 / 항목 ${i + 1}`, url: `${url}#steps`, clicks: [`[data-key="stepnav:${i}"]`], kind: 'task' });
     }
+    if (!shots.some((s) => s.id.endsWith('-steps-revert'))) {
+      shots.push({ id: `${t.key}-steps-revert`, label: `${name} · 이해 점검 / 항목 1 되돌림 (이유, spec 처리)`, url: `${url}#steps`, clicks: ['[data-key="stepnav:0"]', '.hl-x-pill--back'], kind: 'task' });
+    }
     if (t.tall) shots.push({ id: `${t.key}-steps-1-scrolled`, label: `${name} · 이해 점검 / 항목 1, 반쯤 내림`, url: `${url}#steps`, clicks: [], kind: 'task', scroll: 0.5 });
     shots.push({ id: `${t.key}-decision`, label: `${name} · 결정 기록`, url: `${url}#decision`, clicks: [], kind: 'task' });
     shots.push({ id: `${t.key}-info`, label: `${name} · 작업 정보`, url: `${url}#info`, clicks: [], kind: 'task' });
