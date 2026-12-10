@@ -46,6 +46,7 @@ function planShots(tasks, stepCounts) {
     }
     if (t.screen === 'finished') {
       shots.push({ id: `${t.key}-approval`, label: `${name} · 판정 내용`, url: `${url}#approval`, clicks: [], kind: 'task' });
+      shots.push({ id: `${t.key}-approval-open`, label: `${name} · 판정 내용 / 자세히 펼침`, url: `${url}#approval`, clicks: ['#panel-approval .hl-x-more > summary'], kind: 'task' });
       shots.push({ id: `${t.key}-overview`, label: `${name} · 개요`, url: `${url}#overview`, clicks: [], kind: 'task' });
       continue;
     }
@@ -58,6 +59,9 @@ function planShots(tasks, stepCounts) {
     for (let i = 0; i < items; i++) {
       shots.push({ id: `${t.key}-steps-${i + 1}`, label: `${name} · 이해 점검 / 항목 ${i + 1}`, url: `${url}#steps`, clicks: [`[data-key="stepnav:${i}"]`], kind: 'task' });
     }
+    if (!shots.some((s) => s.id.endsWith('-steps-evidence'))) {
+      shots.push({ id: `${t.key}-steps-evidence`, label: `${name} · 이해 점검 / 항목 1, 실행 확인 펼침`, url: `${url}#steps`, clicks: ['[data-key="stepnav:0"]', '.hl-x-evidence > summary'], kind: 'task' });
+    }
     if (!shots.some((s) => s.id.endsWith('-steps-revert'))) {
       shots.push({ id: `${t.key}-steps-revert`, label: `${name} · 이해 점검 / 항목 1 되돌림 (이유, spec 처리)`, url: `${url}#steps`, clicks: ['[data-key="stepnav:0"]', '.hl-x-pill--back'], kind: 'task' });
     }
@@ -65,6 +69,7 @@ function planShots(tasks, stepCounts) {
     shots.push({ id: `${t.key}-decision`, label: `${name} · 결정 기록`, url: `${url}#decision`, clicks: [], kind: 'task' });
     shots.push({ id: `${t.key}-info`, label: `${name} · 작업 정보`, url: `${url}#info`, clicks: [], kind: 'task' });
     if (!shots.some((s) => s.id.endsWith('-danger'))) {
+      shots.push({ id: `${t.key}-info-open`, label: `${name} · 작업 정보 / 변경 파일과 자세히 펼침`, url: `${url}#info`, clicks: ['.hl-x-files-fold > summary', '.hl-x-more > summary'], kind: 'task' });
       shots.push({ id: `${t.key}-danger`, label: `${name} · 작업 정보 / 위험 영역 펼침`, url: `${url}#info`, clicks: ['.hl-x-danger > summary'], kind: 'task' });
       shots.push({ id: `${t.key}-discard-confirm`, label: `${name} · 작업 정보 / 작업 폐기 확인 창`, url: `${url}#info`, clicks: ['.hl-x-danger > summary', '.hl-x-danger button'], kind: 'task' });
     }

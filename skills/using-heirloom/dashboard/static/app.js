@@ -196,6 +196,19 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/**
+ * @param {string} tag
+ * @param {Record<string, string | number>} attrs
+ * @param {...(Node | string)} children
+ */
+function svgEl(tag, attrs, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  el.append(...children);
+  return el;
+}
+
 /** @param {Element} el @param {...Child} children */
 function replace(el, ...children) {
   el.replaceChildren();
@@ -339,6 +352,38 @@ const fieldBlock = (label, control, description) =>
     control,
     description ? h('div', { class: 'seed-field__footer' }, h('span', { class: 'seed-field__description' }, description)) : null,
   );
+
+/**
+ * A fold: a SEED accordion item on a native <details>, which opens and closes it. The chevron
+ * and the content take its state as data-open. `prefix` goes before the title.
+ * @param {{ title: Child, prefix?: Child, open?: boolean, class?: string, ontoggle?: (open: boolean) => void }} o
+ * @param {...Child} content
+ */
+function fold({ title, prefix, open = false, class: cls, ontoggle }, ...content) {
+  const icon = svgEl('svg', { class: 'seed-accordion__suffixIcon seed-accordion__suffixIcon--size_medium', viewBox: '0 0 20 20', 'aria-hidden': 'true' }, svgEl('path', { d: 'M5 7.5 10 12.5 15 7.5' }));
+  const body = h('div', { class: 'seed-accordion__content' }, content);
+  const details = h(
+    'details',
+    { class: `seed-accordion__item seed-accordion__item--variant_separated hl-fold${cls ? ` ${cls}` : ''}`, open },
+    h(
+      'summary',
+      { class: 'seed-accordion__trigger seed-accordion__trigger--variant_separated seed-accordion__trigger--size_medium' },
+      prefix ? h('span', { class: 'seed-accordion__prefix seed-accordion__prefix--size_medium' }, prefix) : null,
+      h('span', { class: 'seed-accordion__body' }, h('span', { class: 'seed-accordion__title seed-accordion__title--size_medium' }, title)),
+      icon,
+    ),
+    body,
+  );
+  const sync = () => {
+    for (const el of [icon, body]) el.toggleAttribute('data-open', details.open);
+  };
+  details.addEventListener('toggle', () => {
+    sync();
+    ontoggle?.(details.open);
+  });
+  sync();
+  return details;
+}
 
 // ------------------------------------------------------------------ API
 
@@ -584,10 +629,8 @@ function changedFiles(files) {
   const groups = [...FILE_STATUS, ['?', 'neutral', '기타']];
   const of = (/** @type {string} */ s) => files.filter((f) => (s === '?' ? !known.has(f.status) : f.status === s));
   const counts = groups.map(([s, , label]) => [label, of(s).length]).filter(([, n]) => n);
-  return h(
-    'details',
-    {},
-    h('summary', {}, `변경 파일 ${files.length}개`, counts.length ? h('span', { class: 'hl-small' }, ` (${counts.map(([label, n]) => `${label} ${n}`).join(' · ')})`) : null),
+  return fold(
+    { title: [`변경 파일 ${files.length}개`, counts.length ? h('span', { class: 'hl-muted hl-small' }, ` (${counts.map(([label, n]) => `${label} ${n}`).join(' · ')})`) : null], class: 'hl-x-files-fold' },
     h(
       'div',
       { class: 'hl-stack' },
@@ -613,31 +656,33 @@ function boundaryCard(task) {
     'section',
     { class: 'hl-card' },
     h('h2', { class: 'hl-section-title' }, '작업 경계'),
-    changedFiles(input.source.files),
     h(
-      'details',
-      {},
-      h('summary', {}, '자세히'),
-      h(
-        'dl',
-        { class: 'hl-meta' },
-        h('dt', {}, '작업 ID'),
-        h('dd', {}, h('code', {}, task.taskId)),
-        h('dt', {}, '저장소'),
-        h('dd', {}, h('code', {}, input.repo.root)),
-        h('dt', {}, '검토 대상 상태'),
-        h('dd', {}, '소스 ', h('code', {}, short(input.source.hash)), ' · merge-base ', h('code', {}, input.base.mergeBase.slice(0, 12))),
-        h('dt', {}, '인계 방식'),
-        h('dd', {}, input.trigger === 'manual' ? '수동 요청' : '자동', input.sdlcTaskRef ? ` · ${input.sdlcTaskRef}` : ''),
-        h('dt', {}, '준비 시각'),
-        h('dd', {}, timeAgo(input.createdAt)),
-        h('dt', {}, '자료'),
+      'div',
+      { class: 'seed-accordion__root seed-accordion__root--variant_separated-size_medium' },
+      changedFiles(input.source.files),
+      fold(
+        { title: '자세히', class: 'hl-x-more' },
         h(
-          'dd',
-          {},
-          input.materials.length
-            ? h('ul', { class: 'hl-files' }, input.materials.map((/** @type {any} */ m) => h('li', {}, h('span', { class: 'hl-muted' }, `${m.role} `), h('code', {}, m.ref), h('span', { class: 'hl-muted' }, ` ${short(m.sha256)}`))))
-            : '없음',
+          'dl',
+          { class: 'hl-meta' },
+          h('dt', {}, '작업 ID'),
+          h('dd', {}, h('code', {}, task.taskId)),
+          h('dt', {}, '저장소'),
+          h('dd', {}, h('code', {}, input.repo.root)),
+          h('dt', {}, '검토 대상 상태'),
+          h('dd', {}, '소스 ', h('code', {}, short(input.source.hash)), ' · merge-base ', h('code', {}, input.base.mergeBase.slice(0, 12))),
+          h('dt', {}, '인계 방식'),
+          h('dd', {}, input.trigger === 'manual' ? '수동 요청' : '자동', input.sdlcTaskRef ? ` · ${input.sdlcTaskRef}` : ''),
+          h('dt', {}, '준비 시각'),
+          h('dd', {}, timeAgo(input.createdAt)),
+          h('dt', {}, '자료'),
+          h(
+            'dd',
+            {},
+            input.materials.length
+              ? h('ul', { class: 'hl-files' }, input.materials.map((/** @type {any} */ m) => h('li', {}, h('span', { class: 'hl-muted' }, `${m.role} `), h('code', {}, m.ref), h('span', { class: 'hl-muted' }, ` ${short(m.sha256)}`))))
+              : '없음',
+          ),
         ),
       ),
     ),
@@ -706,10 +751,8 @@ function redesignCallout(repeated) {
 
 const discardButton = button(BUTTON.critical, '작업 폐기', () => void discardTask());
 /** Discard is rare and cannot be undone: folded under 위험 영역 at the end of 작업 정보, away from the judgment. */
-const discardSection = h(
-  'details',
-  { class: 'hl-x-danger' },
-  h('summary', {}, '위험 영역'),
+const discardSection = fold(
+  { title: '위험 영역', class: 'hl-x-danger' },
   h('div', { class: 'hl-stack-tight' }, h('div', { class: 'hl-row' }, discardButton), h('p', { class: 'hl-muted hl-small' }, '이 인계를 끝냅니다. 폐기한 작업은 판정하거나 반영할 수 없습니다.')),
 );
 
@@ -941,19 +984,6 @@ const chevron = () => {
   return svg;
 };
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-/**
- * @param {string} tag
- * @param {Record<string, string | number>} attrs
- * @param {...(Node | string)} children
- */
-function svgEl(tag, attrs, ...children) {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-  el.append(...children);
-  return el;
-}
-
 /**
  * A label on the judgment screen; `mono` sets code names in the code font.
  * @param {string} label @param {Tone} [tone] @param {Record<string, unknown> & { mono?: boolean }} [props]
@@ -981,26 +1011,24 @@ const locText = (loc) => (loc.lines ? `${loc.file}:${loc.lines[0]}${loc.lines[1]
 function evidenceChip({ f, evidence: ev, key }) {
   if (!ev) return null;
   const probe = f.task.judge.probes.find((/** @type {any} */ p) => p.id === ev.probe);
-  const open = f.openProbes.has(key);
-  const details = h(
-    'details',
-    { class: 'hl-x-evidence', open },
-    h('summary', { class: CHIP.warning }, h('span', { class: 'seed-badge__label' }, `실행 확인 · ${ev.text}`)),
+  return fold(
+    {
+      title: ev.text,
+      prefix: badge('positive', '실행 확인'),
+      open: f.openProbes.has(key),
+      class: 'hl-x-evidence',
+      ontoggle: (open) => void (open ? f.openProbes.add(key) : f.openProbes.delete(key)),
+    },
     probe
       ? h(
           'div',
-          { class: 'hl-stack-tight hl-x-evidence-body' },
+          { class: 'hl-stack-tight' },
           h('div', { class: 'hl-row' }, h('strong', {}, probe.title), probe.same ? badge('neutral', 'base와 같음') : null),
           h('code', { class: 'hl-command' }, commandText(probe.run)),
           h('div', { class: 'hl-compare' }, h('div', {}, h('span', { class: 'hl-muted hl-small' }, '변경 전'), outputBlock(probe.base)), h('div', {}, h('span', { class: 'hl-muted hl-small' }, '변경 후'), outputBlock(probe.head))),
         )
-      : h('p', { class: 'hl-muted hl-small hl-x-evidence-body' }, `탐침 ${ev.probe}의 실행 기록을 찾지 못했습니다.`),
+      : h('p', { class: 'hl-muted hl-small' }, `탐침 ${ev.probe}의 실행 기록을 찾지 못했습니다.`),
   );
-  details.addEventListener('toggle', () => {
-    if (details.open) f.openProbes.add(key);
-    else f.openProbes.delete(key);
-  });
-  return details;
 }
 
 // ---------------------------------------------- sides
@@ -2425,11 +2453,9 @@ function judgmentSummaryCard(task) {
   const verdictTone = (v) => (ACCEPTING.has(v) ? 'positive' : v === 'revert' || v === 'split' ? 'critical' : 'informative');
   return [
     h('div', { class: 'hl-spread' }, h('h2', { class: 'hl-x-h2' }, message || '판정 내용'), badge(/** @type {Tone} */ (tone), label, BADGE_LARGE)),
-    h(
-      'details',
-      { class: 'hl-small' },
-      h('summary', {}, timeAgo(a.judgedAt), ' 판정 · 자세히'),
-      h('span', { class: 'hl-muted' }, `판정 ${a.id} · head ${a.target.headSha ? a.target.headSha.slice(0, 12) : '알 수 없음'}${a.basedOn ? ` · 이전 판정 ${a.basedOn}` : ''}`),
+    fold(
+      { title: [timeAgo(a.judgedAt), ' 판정 · 자세히'], class: 'hl-x-more' },
+      h('span', { class: 'hl-muted hl-small' }, `판정 ${a.id} · head ${a.target.headSha ? a.target.headSha.slice(0, 12) : '알 수 없음'}${a.basedOn ? ` · 이전 판정 ${a.basedOn}` : ''}`),
     ),
     h(
       'ul',

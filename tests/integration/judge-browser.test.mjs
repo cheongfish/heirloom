@@ -132,7 +132,8 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await page.locator('.hl-x-step .hl-x-chips .hl-x-chip--mono').count(), 0, 'the code box replaces the location chips');
   // The evidence chip opens the probe run it rests on.
   const evidence = page.locator('.hl-x-step .hl-x-evidence');
-  assert.equal(await evidence.locator('summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120');
+  assert.match(await evidence.locator('summary').innerText(), /^실행 확인\s+12개 구매 결제액 108 → 120$/);
+  assert.equal(await evidence.getByText('변경 전').isVisible(), false, 'folded until clicked');
   await evidence.locator('summary').click();
   assert.match(await evidence.innerText(), /변경 전\s*108\s*변경 후\s*120/);
   await page.getByRole('button', { name: '2단계', exact: true }).click();
@@ -299,7 +300,7 @@ test('browser: a behavior and a step a probe backs say 실행 확인 and keep th
   const behave = page.locator('.hl-x-split > .hl-x-code').first();
   assert.match(await behave.locator('.hl-x-code-head').innerText(), /동작\s*실행 확인$/);
   assert.deepEqual(await markStyle(behave.locator('.hl-x-behave mark').first()), { filled: true, dotted: false });
-  assert.equal(await page.locator('.hl-x-panel > .hl-x-evidence summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120', 'the evidence chip stays');
+  assert.match(await page.locator('.hl-x-panel > .hl-x-evidence summary').innerText(), /^실행 확인\s+12개 구매 결제액 108 → 120$/, 'the evidence chip stays');
   await tab(page, '이해 점검').click();
   assert.deepEqual(await markStyle(page.locator('.hl-x-ba-after mark')), { filled: true, dotted: false });
   assert.deepEqual(errors, []);
@@ -478,7 +479,7 @@ test('browser: 줄 짚기 — a step asked shows only its claim and the changed 
   assert.match(await step.locator('.hl-x-pick-result').innerText(), /줄 짚기 맞음\s*고른 줄 src\/cart\.mjs:3/);
   assert.match(await step.locator('.hl-x-body').innerText(), /total\(\)의 비교 기준이 10에서 100으로/);
   assert.equal(await step.locator('.hl-x-step-code .hl-x-code-head').innerText(), 'src/cart.mjs:3');
-  assert.equal(await step.locator('.hl-x-evidence summary').innerText(), '실행 확인 · 12개 구매 결제액 108 → 120');
+  assert.match(await step.locator('.hl-x-evidence summary').innerText(), /^실행 확인\s+12개 구매 결제액 108 → 120$/);
   assert.equal(await step.locator('.hl-x-pick-ln').count(), 0);
   await pill(page, '이해함').click();
 

@@ -20,6 +20,7 @@ const PACKAGE = '@seed-design/css';
 const DEFAULT_VERSION = '3.2.1';
 /** Component recipes the dashboard uses. Keep in sync with the class names in dashboard/static/. */
 export const RECIPES = [
+  'accordion',
   'action-button',
   'alert-dialog',
   'badge',
