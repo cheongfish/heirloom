@@ -34,6 +34,7 @@ export const RECIPES = [
   'list-header',
   'list-item',
   'page-banner',
+  'progress-circle',
   'radio',
   'radio-group',
   'radiomark',

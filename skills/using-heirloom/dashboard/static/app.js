@@ -2208,6 +2208,25 @@ function newJudgeForm(task) {
   };
 }
 
+/** The radius of the progress ring, in a 24-unit box with a 3-unit stroke (SEED progress-circle size 24). */
+const RING_R = 10.5;
+
+/**
+ * How far the judgment is: a SEED progress circle filled by the share done, then n/N.
+ * @param {{ done: number, total: number }} p
+ */
+function progressRing({ done, total }) {
+  const length = 2 * Math.PI * RING_R;
+  const ring = svgEl(
+    'svg',
+    { class: 'seed-progress-circle__root seed-progress-circle__root--tone_brand seed-progress-circle__root--size_24 hl-progress', viewBox: '0 0 24 24', role: 'progressbar', 'aria-label': '판정한 항목', 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': done },
+    svgEl('circle', { class: 'seed-progress-circle__track', cx: 12, cy: 12, r: RING_R }),
+  );
+  // A round cap would draw a dot for nothing done.
+  if (done) ring.append(svgEl('circle', { class: 'seed-progress-circle__range', cx: 12, cy: 12, r: RING_R, transform: 'rotate(-90 12 12)', 'stroke-dasharray': `${(length * done) / total} ${length}` }));
+  return h('span', { class: 'hl-progress-count' }, ring, `${done}/${total}`);
+}
+
 /** Progress over the items to judge: n of N done. @param {JudgeForm} f @param {'step' | 'unexplained'} [kind] */
 function progressOf(f, kind) {
   const items = allItems(f).filter((i) => !kind || i.kind === kind);
@@ -2288,7 +2307,7 @@ function goTab(f, tab) {
 /** Tab badges, progress, prev/next and the save button: everything that follows the form. @param {JudgeForm} f */
 function refreshChrome(f) {
   const all = progressOf(f);
-  const count = all.done === all.total ? badge('positive', '✓') : badge('neutral', `${all.done}/${all.total}`);
+  const count = progressRing(all);
   const attention = attentionCount(latest);
   const empty = nothingToRecord(f.task.judge);
   /** @param {ExplainTab} id @param {string} label */

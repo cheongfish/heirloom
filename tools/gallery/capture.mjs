@@ -69,6 +69,9 @@ function planShots(tasks, stepCounts) {
     if (!shots.some((s) => s.id.endsWith('-steps-evidence'))) {
       shots.push({ id: `${t.key}-steps-evidence`, label: `${name} · 이해 점검 / 항목 1, 실행 확인 펼침`, url: `${url}#steps`, clicks: ['[data-key="stepnav:0"]', '.hl-x-evidence > summary'], kind: 'task' });
     }
+    if (!shots.some((s) => s.id.endsWith('-steps-understood'))) {
+      shots.push({ id: `${t.key}-steps-understood`, label: `${name} · 이해 점검 / 항목 1 이해함 (진행 고리)`, url: `${url}#steps`, clicks: ['[data-key="stepnav:0"]', '.hl-x-pill--ok'], kind: 'task' });
+    }
     if (!shots.some((s) => s.id.endsWith('-steps-revert'))) {
       shots.push({ id: `${t.key}-steps-revert`, label: `${name} · 이해 점검 / 항목 1 되돌림 (이유, spec 처리)`, url: `${url}#steps`, clicks: ['[data-key="stepnav:0"]', '.hl-x-pill--back'], kind: 'task' });
     }

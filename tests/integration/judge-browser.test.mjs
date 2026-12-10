@@ -168,7 +168,8 @@ test('browser: read every section, then understand every step and sign', { skip,
   await page.getByRole('button', { name: /^1단계/ }).click();
   await page.getByLabel('에이전트에게 물어볼 내용', { exact: true }).fill('12개는 왜 정가인가?');
   assert.equal(await save(page).isDisabled(), false);
-  assert.equal(await tab(page, '이해 점검').innerText().then((/** @type {string} */ s) => s.replace(/\s+/g, ' ').trim()), '이해 점검 ✓');
+  assert.equal(await tab(page, '이해 점검').innerText().then((/** @type {string} */ s) => s.replace(/\s+/g, ' ').trim()), '이해 점검 2/2');
+  assert.equal(await tab(page, '이해 점검').getByRole('progressbar').getAttribute('aria-valuenow'), '2', 'the ring is full');
 
   // A revert outweighs a question; this step cites the spec, so the spec choice is required.
   await pill(page, '되돌림').click();
@@ -332,7 +333,7 @@ test('browser: an unexplained change can be asked about; questions go back witho
   await pill(page, '이해함').click();
   await page.getByRole('button', { name: '2단계', exact: true }).click();
   await pill(page, '이해함').click();
-  assert.match(await tab(page, '이해 점검').innerText(), /✓/);
+  assert.match(await tab(page, '이해 점검').innerText(), /3\/3/);
   assert.equal(await save(page).isDisabled(), false);
   assert.equal(await save(page).innerText(), '질문 보내기');
   await save(page).click();

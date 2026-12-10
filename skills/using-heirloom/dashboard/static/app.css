@@ -169,6 +169,10 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-nav .seed-tabs__list { flex-shrink: 0; --tabs-list-padding-left: 0px; --tabs-list-padding-right: 0px; background: transparent; box-shadow: none; }
 /* 결정 기록 with nothing to answer: dimmed, still clickable, skipped by prev and next. */
 .hl-x-nav .seed-tabs__trigger[data-empty]:not([aria-selected="true"]) { color: var(--seed-color-fg-disabled); }
+/* 이해 점검's progress (progressRing in app.js): SEED's ring, sized and stroked from its own variables. */
+.hl-progress-count { display: inline-flex; align-items: center; gap: var(--seed-dimension-x1); font-size: var(--seed-font-size-t3); font-variant-numeric: tabular-nums; color: var(--seed-color-fg-neutral-muted); }
+.hl-progress { width: var(--size); height: var(--size); }
+.hl-progress circle { fill: none; stroke-width: var(--thickness); }
 .hl-x-tabs-sep { flex: none; align-self: center; width: 1px; height: 22px; margin: 0 var(--seed-dimension-x2_5); background: var(--seed-color-stroke-neutral-muted); }
 
 .hl-x-scroller { --hl-scroller-py: var(--seed-dimension-x5); overflow: auto; min-height: 0; padding: var(--hl-scroller-py) var(--seed-dimension-x6); }
