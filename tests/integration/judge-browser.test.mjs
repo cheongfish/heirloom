@@ -208,7 +208,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   // Signing offers to close the tab. A page Playwright opened is not one a script may close, so
   // the browser refuses and a dialog, which a refresh cannot clear, asks to close it by hand.
   const offer = page.locator('dialog.hl-dialog');
-  assert.equal(await offer.locator('p').innerText(), '서명을 마쳤습니다. 대시보드를 닫을까요?');
+  assert.match(await offer.innerText(), /^서명을 마쳤습니다\s+대시보드를 닫을까요\?/);
   await offer.getByRole('button', { name: '닫기', exact: true }).click();
   await page.getByText('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.').waitFor();
   await page.waitForTimeout(1000);
@@ -390,8 +390,8 @@ test('browser: a revert asks first in the page, then sends the work back', { ski
   await page.getByLabel('되돌리는 이유', { exact: true }).fill('합계도 바꿔야 한다');
   assert.equal(await page.getByRole('radiogroup', { name: 'spec 처리' }).count(), 0, 'a step that cites no spec asks no spec choice');
   await save(page).click();
-  const dialog = page.getByRole('dialog');
-  assert.match(await dialog.innerText(), /되돌림이 있어 작업이 에이전트에게 돌아갑니다/);
+  const dialog = page.getByRole('alertdialog');
+  assert.match(await dialog.innerText(), /^되돌림으로 저장할까요\?\s+되돌림이 있어 작업이 에이전트에게 돌아갑니다/);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await page.locator(':focus').getAttribute('id'), 'judge-submit', 'focus goes back to the save button');
@@ -426,8 +426,12 @@ test('browser: discarding the task is a destructive button folded under 위험 �
   assert.equal(await discard.isVisible(), false, 'hidden until 위험 영역 opens');
   await page.locator('.hl-x-panel summary', { hasText: '위험 영역' }).click();
   await discard.click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('alertdialog');
   assert.match(await dialog.innerText(), /이 인계를 폐기할까요\?/);
+  await dialog.getByRole('button', { name: '취소', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'awaiting_approval', '취소 keeps the task');
+  await discard.click();
   await dialog.getByRole('button', { name: '폐기', exact: true }).click();
   await page.getByText('폐기됨').first().waitFor();
   assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'discarded');

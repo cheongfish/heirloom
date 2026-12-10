@@ -228,22 +228,27 @@ function callout(tone, title, description) {
 const button = (cls, label, onclick, props = {}) => h('button', { type: 'button', class: cls, onclick, ...props }, label);
 
 /**
- * Ask before a step that cannot be undone, in the page instead of window.confirm. As there,
- * focus starts on the confirming button; Escape or 취소 cancels, and focus goes back to where
- * it was.
- * @param {string} message
- * @param {string} confirmLabel
- * @param {{ danger?: boolean, cancel?: boolean }} [options] cancel: false leaves only the
- *   confirming button, for a notice
+ * Ask before a step that cannot be undone, in the page instead of window.confirm: a SEED alert
+ * dialog inside a native modal <dialog>, which keeps focus inside, cancels on Escape and puts
+ * the page behind it out of reach. Focus starts on the confirming button; Escape or 취소
+ * cancels, and focus goes back to where it was.
+ * @param {{ title: string, description: string, confirm: string, danger?: boolean, cancel?: boolean }} o
+ *   cancel: false leaves only the confirming button, for a notice
  * @returns {Promise<boolean>}
  */
-function confirmDialog(message, confirmLabel, { danger = false, cancel = true } = {}) {
+function confirmDialog({ title, description, confirm, danger = false, cancel = true }) {
   const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const ok = h('button', { type: 'submit', value: 'ok', class: danger ? BUTTON.critical : BUTTON.primary }, confirmLabel);
+  const ok = h('button', { type: 'submit', value: 'ok', class: danger ? BUTTON.critical : BUTTON.primary }, confirm);
   const dialog = h(
     'dialog',
-    { class: 'hl-dialog', 'aria-labelledby': 'hl-dialog-message' },
-    h('form', { method: 'dialog', class: 'hl-stack' }, h('p', { id: 'hl-dialog-message' }, message), h('div', { class: 'hl-row hl-dialog-actions' }, cancel ? h('button', { type: 'submit', value: 'cancel', class: BUTTON.outline }, '취소') : null, ok)),
+    { class: 'seed-alert-dialog__positioner hl-dialog', role: 'alertdialog', 'aria-labelledby': 'hl-dialog-title', 'aria-describedby': 'hl-dialog-description' },
+    h('div', { class: 'seed-alert-dialog__backdrop seed-alert-dialog__backdrop--skipAnimation_false', 'data-open': true }),
+    h(
+      'form',
+      { method: 'dialog', class: 'seed-alert-dialog__content seed-alert-dialog__content--skipAnimation_false', 'data-open': true },
+      h('div', { class: 'seed-alert-dialog__header' }, h('h2', { class: 'seed-alert-dialog__title', id: 'hl-dialog-title' }, title), h('p', { class: 'seed-alert-dialog__description', id: 'hl-dialog-description' }, description)),
+      h('div', { class: 'seed-alert-dialog__footer' }, h('div', { class: 'hl-dialog-actions' }, cancel ? h('button', { type: 'submit', value: 'cancel', class: BUTTON.outline }, '취소') : null, ok)),
+    ),
   );
   document.body.append(dialog);
   return new Promise((resolve) => {
@@ -685,7 +690,7 @@ const discardSection = h(
 async function discardTask() {
   if (!judge) return;
   const j = judge;
-  if (!(await confirmDialog('이 인계를 폐기할까요? 폐기한 작업은 판정하거나 반영할 수 없습니다.', '폐기', { danger: true }))) return;
+  if (!(await confirmDialog({ title: '이 인계를 폐기할까요?', description: '폐기한 작업은 판정하거나 반영할 수 없습니다.', confirm: '폐기', danger: true }))) return;
   await judgeStep(j, '폐기 실패', () => post(`/api/tasks/${encodeURIComponent(j.task.taskId)}/discard`, { reason: 'user' }));
 }
 
@@ -719,7 +724,7 @@ function permitPanel(task) {
   };
   /** @param {'allowed' | 'denied'} decision */
   async function decide(decision) {
-    if (decision === 'allowed' && !(await confirmDialog('이 명령들을 base와 head 임시 worktree에서 실행해도 될까요? 이 저장소에서 같은 명령은 다시 묻지 않습니다.', '실행'))) return;
+    if (decision === 'allowed' && !(await confirmDialog({ title: '명령을 실행할까요?', description: '이 명령들을 base와 head 임시 worktree에서 실행합니다. 이 저장소에서 같은 명령은 다시 묻지 않습니다.', confirm: '실행' }))) return;
     allow.disabled = true;
     deny.disabled = true;
     try {
@@ -2329,7 +2334,7 @@ async function saveJudgment() {
   const f = judge;
   const j = f.task.judge;
   const outcome = outcomeOf(f);
-  if (outcome === 'returned' && !(await confirmDialog('되돌림이 있어 작업이 에이전트에게 돌아갑니다. PR은 열리지 않습니다. 저장할까요?', '되돌림으로 저장', { danger: true }))) return;
+  if (outcome === 'returned' && !(await confirmDialog({ title: '되돌림으로 저장할까요?', description: '되돌림이 있어 작업이 에이전트에게 돌아갑니다. PR은 열리지 않습니다.', confirm: '되돌림으로 저장', danger: true }))) return;
   const items = allItems(f)
     .filter((i) => !i.data.carried)
     .map((i) => {
@@ -2365,10 +2370,10 @@ async function saveJudgment() {
  * banner.
  */
 async function offerClose() {
-  if (!(await confirmDialog('서명을 마쳤습니다. 대시보드를 닫을까요?', '닫기'))) return;
+  if (!(await confirmDialog({ title: '서명을 마쳤습니다', description: '대시보드를 닫을까요?', confirm: '닫기' }))) return;
   window.close();
   window.setTimeout(() => {
-    if (!window.closed) void confirmDialog('브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.', '확인', { cancel: false });
+    if (!window.closed) void confirmDialog({ title: '탭을 닫지 못했습니다', description: '브라우저가 이 탭을 닫지 못하게 했습니다. 탭을 직접 닫아 주세요.', confirm: '확인', cancel: false });
   }, 300);
 }
 

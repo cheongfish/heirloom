@@ -21,6 +21,7 @@ const DEFAULT_VERSION = '3.2.1';
 /** Component recipes the dashboard uses. Keep in sync with the class names in dashboard/static/. */
 export const RECIPES = [
   'action-button',
+  'alert-dialog',
   'badge',
   'callout',
   'checkbox',

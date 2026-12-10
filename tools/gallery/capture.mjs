@@ -40,6 +40,7 @@ function planShots(tasks, stepCounts) {
     const name = `${t.key} (${t.covers.join('; ')})`;
     if (t.screen === 'permit') {
       shots.push({ id: `${t.key}-permit`, label: `${name} · 탐침 실행 허락`, url: `${url}#permit`, clicks: [], kind: 'task' });
+      shots.push({ id: `${t.key}-permit-confirm`, label: `${name} · 탐침 실행 허락 / 실행 확인 창`, url: `${url}#permit`, clicks: ['.hl-x-panel button:has-text("허락하고 실행")'], kind: 'task' });
       shots.push({ id: `${t.key}-overview`, label: `${name} · 개요`, url: `${url}#overview`, clicks: [], kind: 'task' });
       continue;
     }
@@ -65,6 +66,7 @@ function planShots(tasks, stepCounts) {
     shots.push({ id: `${t.key}-info`, label: `${name} · 작업 정보`, url: `${url}#info`, clicks: [], kind: 'task' });
     if (!shots.some((s) => s.id.endsWith('-danger'))) {
       shots.push({ id: `${t.key}-danger`, label: `${name} · 작업 정보 / 위험 영역 펼침`, url: `${url}#info`, clicks: ['.hl-x-danger > summary'], kind: 'task' });
+      shots.push({ id: `${t.key}-discard-confirm`, label: `${name} · 작업 정보 / 작업 폐기 확인 창`, url: `${url}#info`, clicks: ['.hl-x-danger > summary', '.hl-x-danger button'], kind: 'task' });
     }
   }
   return shots;

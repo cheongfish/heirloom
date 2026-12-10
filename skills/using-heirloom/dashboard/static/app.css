@@ -473,12 +473,12 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
   .hl-x-h1 { font-size: var(--seed-font-size-t7); line-height: var(--seed-line-height-t7); }
 }
 
-/* Confirmation dialog (confirmDialog in app.js), in place of window.confirm. */
-.hl-dialog {
-  width: min(calc(100% - 2 * var(--seed-dimension-x4)), 440px);
-  padding: var(--seed-dimension-x5);
-  border: 0; border-radius: var(--seed-radius-r4);
-  background: var(--seed-color-bg-layer-floating); color: var(--seed-color-fg-neutral);
-}
-.hl-dialog::backdrop { background: var(--seed-color-bg-overlay); }
-.hl-dialog-actions { justify-content: flex-end; }
+/* Dialogs (confirmDialog in app.js): a native modal <dialog> is SEED's full-window positioner,
+   with SEED's backdrop and content inside it. Its own box, backdrop and closed state are reset. */
+dialog.hl-dialog { margin: 0; padding: 0; border: 0; width: auto; height: auto; max-width: none; max-height: none; overflow: hidden; background: transparent; color: var(--seed-color-fg-neutral); }
+dialog.hl-dialog:not([open]) { display: none; }
+dialog.hl-dialog::backdrop { background: transparent; }
+.hl-dialog .seed-action-button { font-family: inherit; }
+.hl-dialog :is(.seed-alert-dialog__title, .seed-alert-dialog__description) { word-break: keep-all; }
+.hl-dialog-actions { display: flex; gap: var(--seed-dimension-x2); }
+.hl-dialog-actions > * { flex: 1; }
