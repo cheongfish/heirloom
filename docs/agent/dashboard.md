@@ -40,7 +40,9 @@ The screen is used with a pointer only: buttons, tabs and checkboxes take no key
 
 ### Explanation steps
 
-Each step is one feature: its name, the title, how the feature behaved 수정 전 and 수정 후, up to three sentences, the spec lines or your own words it rests on, and a "실행 확인 · …" chip when a probe backs it (opening it shows the base and head output). Beside the words, on the right, is the code at each of the step's locations, headed `file:line` and marked as context, added and deleted lines; long code scrolls inside its box. Wherever a box hides content sideways (code, the module strip, the behavior view), its edge on that side fades. On a narrow screen the code goes below the words. The changed words of 수정 후 are filled when a probe backs the step and underlined with dots when none does, as in 수정 전·후. Choose:
+Each step is one feature: its name, the title, how the feature behaved 수정 전 and 수정 후, up to three sentences, the spec lines or your own words it rests on, and a "실행 확인 · …" chip when a probe backs it (opening it shows the base and head output). Beside the words, on the right, is the code at each of the step's locations, headed `file:line` and marked as context, added and deleted lines; long code scrolls inside its box. Wherever a box hides content sideways (code, the module strip, the behavior view), its edge on that side fades. On a narrow screen the code goes below the words. The changed words of 수정 후 are filled when a probe backs the step and underlined with dots when none does, as in 수정 전·후.
+
+The step ends in a judgment bar: the position (단계 1/4, or 설명 안 된 줄 1/1 for an unexplained change), the step's title, the verdict buttons and the note field a verdict needs. While the step is taller than the panel the bar stays at the bottom of the panel's visible area, so you can judge without scrolling down; scrolled to the end it sits under the step's last content and covers nothing. The ← / → and save buttons stay in the panel's head. Choose:
 
 - **이해함** (understood).
 - **질문 있음** (question): write what to ask the agent (required).
@@ -50,7 +52,7 @@ Each step is one feature: its name, the title, how the feature behaved 수정 �
 
 A step asked about in the last round shows your question and the agent's answer. A step whose words and code did not change since you understood it is locked as **이전 판정 유지** (previous judgment kept). When the same step was reverted before, the step shows that reason, and the second time **설계부터 다시 합의하세요** (agree on the design first) appears: another round of fixes is unlikely to converge. It is only a recommendation.
 
-An unexplained change (설명 안 된 줄) shows the changed lines as code. Choose **확인함** (checked) or **설명 요청** (ask, with an optional note).
+An unexplained change (설명 안 된 줄) shows the changed lines as code, with the same judgment bar. Choose **확인함** (checked) or **설명 요청** (ask, with an optional note).
 
 ### Decisions and spec at merge
 

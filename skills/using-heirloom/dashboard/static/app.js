@@ -1574,10 +1574,19 @@ const mayAccept = (f) => outcomeOf(f) === 'accepted';
  */
 
 /**
- * The verdict pills of one item, and the text and spec fields its verdict needs.
+ * The bar under one item: which item it is, its verdict pills, and the text and spec fields
+ * the verdict needs. It stays at the bottom of the panel while the item is taller than it.
  * @param {JudgmentBarProps} p
  */
 function judgmentBar({ f, item }) {
+  const list = item.kind === 'step' ? f.task.judge.steps : f.task.judge.unexplained;
+  const at = `${list.findIndex((/** @type {any} */ x) => x.id === item.id) + 1}/${list.length}`;
+  const what = h(
+    'div',
+    { class: 'hl-x-judge-what' },
+    h('span', { class: 'hl-x-judge-at' }, item.kind === 'step' ? `단계 ${at}` : `설명 안 된 줄 ${at}`),
+    h('span', { class: 'hl-x-judge-title', title: item.data.title }, item.data.title),
+  );
   const carried = item.data.carried;
   const v = verdictOf(f, item);
   const options = VERDICT_OPTIONS[item.kind];
@@ -1607,7 +1616,9 @@ function judgmentBar({ f, item }) {
     ),
     carried ? badge('neutral', '이전 판정 유지') : null,
   );
-  if (carried || !v) return pills;
+  /** @param {Child} [fields] */
+  const bar = (fields) => h('div', { class: 'hl-x-judge' }, h('div', { class: 'hl-x-judge-row' }, what, pills), fields);
+  if (carried || !v) return bar();
   const optional = item.kind === 'unexplained' && v === 'ask';
   const textLabel = v === 'revert' ? '되돌리는 이유' : optional ? '에이전트에게 물어볼 내용 (선택)' : '에이전트에게 물어볼 내용';
   const text = NEEDS_TEXT.has(v) || optional
@@ -1637,7 +1648,7 @@ function judgmentBar({ f, item }) {
       ),
     );
   }
-  return h('div', { class: 'hl-stack' }, pills, text, spec);
+  return bar(text || spec ? h('div', { class: 'hl-stack' }, text, spec) : null);
 }
 
 /**

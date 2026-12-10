@@ -171,8 +171,9 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-nav .seed-tabs__trigger[data-empty]:not([aria-selected="true"]) { color: var(--seed-color-fg-disabled); }
 .hl-x-tabs-sep { flex: none; align-self: center; width: 1px; height: 22px; margin: 0 var(--seed-dimension-x2_5); background: var(--seed-color-stroke-neutral-muted); }
 
-.hl-x-scroller { overflow: auto; min-height: 0; padding: var(--seed-dimension-x5) var(--seed-dimension-x6); }
+.hl-x-scroller { --hl-scroller-py: var(--seed-dimension-x5); overflow: auto; min-height: 0; padding: var(--hl-scroller-py) var(--seed-dimension-x6); }
 .hl-x-panel {
+  --hl-panel-px: var(--seed-dimension-x7);
   max-width: 1180px; min-height: 100%; margin: 0 auto;
   background: var(--seed-color-bg-layer-default); border: 1px solid var(--seed-color-stroke-neutral-muted); border-radius: var(--seed-radius-r4);
   padding: var(--seed-dimension-x6) var(--seed-dimension-x7);
@@ -407,7 +408,21 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
 .hl-x-round-row { display: flex; flex-wrap: wrap; gap: var(--seed-dimension-x1) var(--seed-dimension-x3); max-width: 46em; word-break: keep-all; overflow-wrap: anywhere; }
 .hl-x-round-label { flex: none; font-weight: var(--seed-font-weight-bold); }
 
-/* JudgmentBar (judgmentBar in app.js): the verdicts on one item, and the fields a verdict needs. */
+/* JudgmentBar (judgmentBar in app.js): which item, its verdicts, and the fields a verdict needs.
+   It ends the item and sticks to the bottom of the scrolling panel while the item runs past it,
+   on the window's edge rather than the scroller's padding; scrolled to the end it sits in place,
+   under the item's last content. */
+.hl-x-judge {
+  position: sticky; bottom: calc(-1 * var(--hl-scroller-py)); z-index: 1;
+  margin-inline: calc(-1 * var(--hl-panel-px)); padding: var(--seed-dimension-x3) var(--hl-panel-px);
+  background: var(--seed-color-bg-layer-default); border-top: 1px solid var(--seed-color-stroke-neutral-muted);
+  display: flex; flex-direction: column; gap: var(--seed-dimension-x3);
+}
+.hl-x-judge-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--seed-dimension-x2) var(--seed-dimension-x4); }
+.hl-x-judge-what { flex: 1 1 16em; min-width: 0; display: flex; align-items: baseline; gap: var(--seed-dimension-x2_5); }
+.hl-x-judge-at { flex: none; font-size: var(--seed-font-size-t3); font-weight: var(--seed-font-weight-bold); color: var(--seed-color-fg-neutral-muted); font-variant-numeric: tabular-nums; }
+.hl-x-judge-title { min-width: 0; font-weight: var(--seed-font-weight-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-x-judge textarea.seed-text-input__value { max-height: 8em; }
 .hl-x-pills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x2); }
 .hl-x-pill {
   min-height: 44px; padding: 0 var(--seed-dimension-x4_5); border-radius: var(--seed-radius-r2); cursor: pointer;
@@ -450,8 +465,8 @@ body.hl-explain-mode .hl-main { flex: 1; min-height: 0; max-width: none; margin:
   .hl-x-head { padding-inline: var(--seed-dimension-x4); }
   .hl-x-nav { flex-wrap: wrap; padding-left: var(--seed-dimension-x4); }
   .hl-x-split { grid-template-columns: minmax(0, 1fr); }
-  .hl-x-scroller { padding: var(--seed-dimension-x3); }
-  .hl-x-panel { padding: var(--seed-dimension-x4); }
+  .hl-x-scroller { --hl-scroller-py: var(--seed-dimension-x3); padding: var(--seed-dimension-x3); }
+  .hl-x-panel { --hl-panel-px: var(--seed-dimension-x4); padding: var(--seed-dimension-x4); }
   .hl-x-h1 { font-size: var(--seed-font-size-t7); line-height: var(--seed-line-height-t7); }
 }
 

@@ -242,6 +242,29 @@ test('browser: a step shows its code beside the explanation, stacked on a narrow
   assert.deepEqual(errors, []);
 });
 
+
+test('browser: the judgment bar stays in view while a step is taller than the panel, and covers none of it at the end', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await tab(page, '이해 점검').click();
+  const scroller = page.locator('.hl-x-scroller');
+  const bar = page.locator('.hl-x-judge');
+  const box = async (/** @type {any} */ l) => /** @type {{ y: number, height: number }} */ (await l.boundingBox());
+  assert.match(await bar.innerText(), /단계 1\/2\s*할인 경계가 10개에서 100개로 바뀜[\s\S]*이해함\s*질문 있음\s*되돌림/);
+  assert.ok(await scroller.evaluate((/** @type {any} */ s) => s.scrollHeight > s.clientHeight + 100), 'the step runs past the panel');
+  const view = await box(scroller);
+  let b = await box(bar);
+  assert.ok(b.y >= view.y && b.y + b.height <= view.y + view.height + 1, 'the bar is in view before scrolling');
+  await pill(page, '이해함').click();
+  assert.equal(await pill(page, '이해함').getAttribute('aria-pressed'), 'true');
+  // At the end the bar sits under the step's last content.
+  await scroller.evaluate((/** @type {any} */ s) => void (s.scrollTop = s.scrollHeight));
+  b = await box(bar);
+  const content = await box(page.locator('.hl-x-step .hl-x-split'));
+  assert.ok(content.y + content.height <= b.y, 'the last content is above the bar');
+  assert.deepEqual(errors, []);
+});
+
 /** How a changed value is marked: filled or only underlined. @param {any} mark */
 const markStyle = (mark) =>
   mark.evaluate((/** @type {any} */ el) => {
