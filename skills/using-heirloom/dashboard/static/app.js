@@ -841,18 +841,6 @@ function outputBlock(run) {
   return h('div', { class: 'hl-stack-tight' }, h('pre', { class: 'hl-output' }, run.stdout || h('span', { class: 'hl-muted' }, '(출력 없음)')), tail ? h('span', { class: 'hl-muted hl-small' }, tail, run.stderr ? ` — ${run.stderr.slice(0, 300)}` : '') : null);
 }
 
-/** A right arrow between a before and an after value. */
-const arrow = () => {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'hl-x-arrow');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('viewBox', '0 0 18 10');
-  svg.setAttribute('width', '18');
-  svg.setAttribute('height', '10');
-  svg.append(svgEl('path', { d: 'M1 5 H16 M12 1 L16 5 L12 9' }));
-  return svg;
-};
-
 /** The chevron between flow nodes and modules. */
 const chevron = () => {
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -888,34 +876,21 @@ const chip = (label, tone = 'neutral', { mono = false, ...props } = {}) =>
 /** @param {{ file: string, lines?: [number, number] | null }} loc */
 const locText = (loc) => (loc.lines ? `${loc.file}:${loc.lines[0]}${loc.lines[1] !== loc.lines[0] ? `-${loc.lines[1]}` : ''}` : loc.file);
 
-/**
- * Lines of code as Heirloom cut them from the diff: context, added and deleted lines, with the
- * head line number when there is one.
- * @param {{ kind: string, text: string, n?: number }[]} lines
- */
-const codeLines = (lines) =>
-  h(
-    'div',
-    { class: 'hl-x-code-body seed-scroll-fog' },
-    lines.length
-      ? lines.map((l) => h('div', { class: `hl-x-ln hl-x-ln--${l.kind}` }, h('span', { class: 'hl-x-ln-n', 'aria-hidden': 'true' }, l.n ?? ''), h('span', { class: 'hl-x-ln-sign', 'aria-hidden': 'true' }, l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '), h('span', {}, l.text)))
-      : h('div', { class: 'hl-x-ln hl-muted' }, '(표시할 줄 없음)'),
-  );
+// ---------------------------------------------- EvidenceChip
 
 /**
- * A code box: where it is, then the lines.
- * @param {Child} head
- * @param {{ kind: string, text: string, n?: number }[]} lines
+ * @typedef {object} EvidenceChipProps
+ * @property {JudgeForm} f
+ * @property {{ probe: string, text: string } | undefined} evidence the probe run a claim rests on
+ * @property {string} key keeps the chip open across redraws
  */
-const codeBox = (head, lines) => h('div', { class: 'hl-x-code' }, h('div', { class: 'hl-x-code-head' }, head), codeLines(lines));
 
 /**
- * A probe run that backs a claim, folded under a chip "실행 확인 · <text>".
- * @param {JudgeForm} f
- * @param {{ probe: string, text: string } | undefined} ev
- * @param {string} key
+ * A probe run that backs a claim, folded under a chip "실행 확인 · <text>"; opened, the command
+ * and its output at base and head.
+ * @param {EvidenceChipProps} p
  */
-function evidenceBlock(f, ev, key) {
+function evidenceChip({ f, evidence: ev, key }) {
   if (!ev) return null;
   const probe = f.task.judge.probes.find((/** @type {any} */ p) => p.id === ev.probe);
   const open = f.openProbes.has(key);
@@ -940,17 +915,14 @@ function evidenceBlock(f, ev, key) {
   return details;
 }
 
-// ---------------------------------------------- 수정 전·후
+// ---------------------------------------------- sides
 
 /** @typedef {'before' | 'after'} Side */
 
 /** Header of the column that shows one side. @type {Record<Side, string>} */
 const SIDE_LABEL = { before: '수정 전', after: '수정 후' };
 
-const SEG_TONES = ['informative', 'positive', 'warning', 'critical', 'neutral'];
-
-/** @param {number} v @param {string | undefined} unit */
-const numText = (v, unit) => `${v.toLocaleString('ko-KR')}${unit ?? ''}`;
+// ---------------------------------------------- BeforeAfterValue
 
 /**
  * The part of `before` and `after` that differs: the common head and tail are kept, the middle
@@ -975,22 +947,186 @@ function diffMarked(before, after, side, words = true) {
 }
 
 /**
+ * @typedef {object} BeforeAfterValueProps
+ * @property {string | boolean | null} before
+ * @property {string | boolean | null} after
+ * @property {Side} side which value to show
+ * @property {(v: string | boolean) => Child} [format] draws a value whole; without it a value is
+ *   text, and the words that changed are marked
+ */
+
+/**
  * One side of a value that may have changed. Before the change, a changed value is marked as
  * one that will change; after it, the old value is struck through next to the new one.
- * @param {string | null} before
- * @param {string | null} after
- * @param {Side} side
+ * @param {BeforeAfterValueProps} p
  */
-function sideValue(before, after, side) {
-  /** @param {string | null} v */
-  const plain = (v) => (v === null ? h('span', { class: 'hl-muted' }, '없음') : v);
-  if (before === after) return plain(side === 'after' ? after : before);
-  if (before === null || after === null) return side === 'after' ? [before === null ? null : h('s', { class: 'hl-x-was' }, before), plain(after)] : plain(before);
-  return side === 'after' ? [h('s', { class: 'hl-x-was' }, before), diffMarked(before, after, 'after')] : diffMarked(before, after, 'before');
+function beforeAfterValue({ before, after, side, format }) {
+  /** @param {string | boolean | null} v */
+  const show = (v) => (v === null ? h('span', { class: 'hl-muted' }, '없음') : format ? format(v) : String(v));
+  if (before === after) return show(side === 'after' ? after : before);
+  const marked = !format && before !== null && after !== null;
+  if (side === 'before') return marked ? diffMarked(String(before), String(after), 'before') : show(before);
+  return [before === null ? null : h('s', { class: 'hl-x-was' }, show(before)), marked ? diffMarked(String(before), String(after), 'after') : show(after)];
 }
 
 /** The note beside a changed row. @param {Side} side */
 const changeNote = (side) => h('span', { class: `hl-x-note hl-x-note--${side}` }, side === 'after' ? '바뀜' : '수정 후 달라짐');
+
+// ---------------------------------------------- CodeHunk
+
+/** A line Heirloom cut from the diff, with its head (`n`) and merge-base (`o`) numbers. @typedef {{ kind: 'ctx' | 'add' | 'del', text: string, n?: number, o?: number }} CodeLine */
+
+/**
+ * @typedef {object} CodeHunkProps
+ * @property {Child} head where the code is; beside `title` on one row when there is one
+ * @property {string} [title]
+ * @property {Child} body the lines: diffLines, sideLines or codeRows
+ * @property {Child} [foot] prose under the lines
+ */
+
+/**
+ * A code box: its head, the lines, and prose under them.
+ * @param {CodeHunkProps} p
+ */
+const codeHunk = ({ head, title, body, foot }) =>
+  h(
+    'div',
+    { class: 'hl-x-code' },
+    title ? h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, title), head) : h('div', { class: 'hl-x-code-head' }, head),
+    body,
+    foot ? h('div', { class: 'hl-x-code-foot hl-x-prose' }, foot) : null,
+  );
+
+/** The lines of a code box, scrolling sideways. @param {Child} rows */
+const codeRows = (rows) => h('div', { class: 'hl-x-code-body seed-scroll-fog' }, rows);
+
+/** @param {Child} n @param {Child} text @param {string} [sign] */
+const codeLine = (n, text, sign) => [h('span', { class: 'hl-x-ln-n', 'aria-hidden': 'true' }, n), sign === undefined ? null : h('span', { class: 'hl-x-ln-sign', 'aria-hidden': 'true' }, sign), h('span', {}, text)];
+
+/**
+ * Lines as Heirloom cut them from the diff: context, added and deleted lines, with the head line
+ * number when there is one.
+ * @param {CodeLine[]} lines
+ */
+const diffLines = (lines) =>
+  codeRows(
+    lines.length
+      ? lines.map((l) => h('div', { class: `hl-x-ln hl-x-ln--${l.kind}` }, codeLine(l.n ?? '', l.text, l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' ')))
+      : h('div', { class: 'hl-x-ln hl-muted' }, '(표시할 줄 없음)'),
+  );
+
+/**
+ * One side of the lines: before the change the context and deleted lines with their merge-base
+ * numbers, after it the context and added lines with their head numbers. A changed line is marked
+ * inside, against the line it replaced.
+ * @param {CodeLine[]} code
+ * @param {Side} side
+ */
+function sideLines(code, side) {
+  const mine = side === 'after' ? 'add' : 'del';
+  // A run of deleted lines followed by added lines pairs them up in order.
+  /** @type {Map<number, string>} */
+  const partner = new Map();
+  for (let i = 0; i < code.length; ) {
+    if (code[i].kind === 'ctx') {
+      i += 1;
+      continue;
+    }
+    const dels = [];
+    const adds = [];
+    while (i < code.length && code[i].kind === 'del') dels.push(i++);
+    while (i < code.length && code[i].kind === 'add') adds.push(i++);
+    for (let k = 0; k < Math.min(dels.length, adds.length); k += 1) {
+      partner.set(dels[k], code[adds[k]].text);
+      partner.set(adds[k], code[dels[k]].text);
+    }
+  }
+  const lines = code.map((l, i) => ({ ...l, i })).filter((l) => l.kind === 'ctx' || l.kind === mine);
+  if (!lines.length) return codeRows(h('div', { class: 'hl-x-ln hl-muted' }, side === 'before' ? '(수정 전에는 없던 코드)' : '(수정 후에는 없는 코드)'));
+  return codeRows(
+    lines.map((l) => {
+      const other = partner.get(l.i);
+      const text = l.kind === 'ctx' || other === undefined ? l.text : side === 'after' ? diffMarked(other, l.text, 'after', false) : diffMarked(l.text, other, 'before', false);
+      return h('div', { class: `hl-x-ln${l.kind === 'ctx' ? '' : ` hl-x-ln--${side}`}` }, codeLine((side === 'after' ? l.n : l.o) ?? '', text));
+    }),
+  );
+}
+
+// ---------------------------------------------- FlowLane
+
+/** A right arrow between a before and an after value. */
+const arrow = () => {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'hl-x-arrow');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('viewBox', '0 0 18 10');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '10');
+  svg.append(svgEl('path', { d: 'M1 5 H16 M12 1 L16 5 L12 9' }));
+  return svg;
+};
+
+/**
+ * @typedef {object} FlowLaneProps
+ * @property {any[]} flow the flow nodes; `module` is the index of the module holding one
+ * @property {{ modules: any[], notes: string[] }} lanes
+ * @property {Side} side
+ * @property {string | null} selected the node whose code is shown
+ * @property {(id: string) => void} onselect
+ */
+
+/**
+ * The modules in order, each holding its flow nodes; nodes no module holds come last. A module
+ * whose responsibility changed shows how.
+ * @param {FlowLaneProps} p
+ */
+function flowLane({ flow, lanes, side, selected, onselect }) {
+  const modules = lanes.modules;
+  /** @param {any} n */
+  const nodeButton = (n) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: `hl-x-node${n.changed ? ` hl-x-node--changed hl-x-node--${side}` : ''}`,
+        'aria-pressed': String(n.id === selected),
+        'data-key': `node:${n.id}`,
+        onclick: () => onselect(n.id),
+      },
+      h('b', {}, n.label),
+      n.symbol ? h('span', { class: 'hl-x-fn' }, n.symbol) : null,
+      n.changed ? h('span', { class: 'hl-x-tag' }, '바뀜') : null,
+    );
+  const groups = modules.map((/** @type {any} */ m, /** @type {number} */ i) => ({ m, nodes: flow.filter((n) => n.module === i) }));
+  const loose = flow.filter((n) => !(n.module >= 0 && n.module < modules.length));
+  /** @type {Child[]} */
+  const parts = groups.map(({ m, nodes }) =>
+    h(
+      'div',
+      { class: `hl-x-lane${m.changed || m.delta?.length ? ` hl-x-lane--changed hl-x-lane--${side}` : ''}` },
+      h('div', { class: 'hl-x-lane-head' }, h('b', {}, m.name), h('span', { class: 'hl-muted' }, m.role), (m.delta ?? []).map(deltaLine)),
+      nodes.length ? h('div', { class: 'hl-x-lane-nodes' }, nodes.map(nodeButton)) : null,
+    ),
+  );
+  if (loose.length) parts.push(h('div', { class: 'hl-x-lane hl-x-lane--loose' }, h('div', { class: 'hl-x-lane-nodes' }, loose.map(nodeButton))));
+  return h(
+    'div',
+    { class: 'hl-stack-tight' },
+    h('div', { class: 'hl-x-lanes seed-scroll-fog' }, parts.map((p, i) => [i ? chevron() : null, p])),
+    lanes.notes.length ? h('div', { class: 'hl-x-chips' }, lanes.notes.map((n) => chip(n))) : null,
+  );
+}
+
+/** @param {{ subject?: string, before?: string, after: string }} d */
+const deltaLine = (d) =>
+  h(
+    'span',
+    { class: 'hl-x-delta-line' },
+    d.subject ? h('b', {}, d.subject) : null,
+    d.before ? [h('s', { class: 'hl-muted' }, d.before), arrow(), h('b', {}, d.after)] : h('span', {}, d.after),
+  );
+
+// ---------------------------------------------- CompareView
 
 /**
  * Select the flow node a row of the view names; rows without one fall back to the view's node.
@@ -1030,7 +1166,7 @@ function sideTable(f, c, labelHead, rows) {
           'tr',
           { class: f.row === key ? 'hl-x-row--sel' : undefined, 'data-key': key, onclick: () => selectRow(f, c, key, r.node) },
           h('th', { scope: 'row' }, r.label),
-          h('td', { class: changed ? `hl-x-val hl-x-val--${side}` : 'hl-x-val' }, sideValue(r.before, r.after, side)),
+          h('td', { class: changed ? `hl-x-val hl-x-val--${side}` : 'hl-x-val' }, beforeAfterValue({ before: r.before, after: r.after, side })),
           h('td', { class: 'hl-x-note-cell' }, changed ? changeNote(side) : null),
         );
       }),
@@ -1056,14 +1192,19 @@ const compareCases = (f, c) =>
         'div',
         { class: `hl-x-case${changed ? ` hl-x-case--${f.side}` : ''}${f.row === key ? ' hl-x-row--sel' : ''}`, 'data-key': key, onclick: () => selectRow(f, c, key, x.node) },
         h('div', { class: 'hl-x-case-head' }, h('strong', {}, x.title), changed ? changeNote(f.side) : null),
-        h('div', { class: 'hl-x-case-value' }, sideValue(x.before, x.after, f.side)),
+        h('div', { class: 'hl-x-case-value' }, beforeAfterValue({ before: x.before, after: x.after, side: f.side })),
       );
     }),
   );
 
 /** @param {JudgeForm} f @param {any} c */
 const compareText = (f, c) =>
-  h('div', { class: `hl-x-case${c.before !== c.after ? ` hl-x-case--${f.side}` : ''}` }, h('div', { class: 'hl-x-case-value' }, sideValue(c.before, c.after, f.side)));
+  h('div', { class: `hl-x-case${c.before !== c.after ? ` hl-x-case--${f.side}` : ''}` }, h('div', { class: 'hl-x-case-value' }, beforeAfterValue({ before: c.before, after: c.after, side: f.side })));
+
+const SEG_TONES = ['informative', 'positive', 'warning', 'critical', 'neutral'];
+
+/** @param {number} v @param {string | undefined} unit */
+const numText = (v, unit) => `${v.toLocaleString('ko-KR')}${unit ?? ''}`;
 
 /** One side of a number line, with the boundaries that move marked. @param {JudgeForm} f @param {any} c */
 function compareNumberline(f, c) {
@@ -1117,7 +1258,7 @@ function compareNumberline(f, c) {
     { class: 'hl-stack' },
     h('div', { class: 'hl-x-bars' }, h('div', { class: 'hl-x-bar-row' }, bar), h('div', { class: 'hl-x-bar-row' }, axis)),
     h('div', { class: 'hl-x-legend' }, labels.map((l) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: 'hl-x-swatch', 'data-tone': tone(l) }), l))),
-    hl ? h('div', { class: `hl-x-callout hl-x-callout--${side}` }, h('b', {}, hl.label), h('span', {}, sideValue(hl.before, hl.after, side))) : null,
+    hl ? h('div', { class: `hl-x-callout hl-x-callout--${side}` }, h('b', {}, hl.label), h('span', {}, beforeAfterValue({ before: hl.before, after: hl.after, side }))) : null,
   );
 }
 
@@ -1135,9 +1276,8 @@ function compareMatrix(f, c) {
       { class: f.row === key ? 'hl-x-row--sel' : undefined, 'data-key': key, onclick: () => selectRow(f, c, key, r.node) },
       h('th', { scope: 'row' }, r.label),
       r.cells.map((/** @type {[boolean | string, boolean | string]} */ [b, a]) => {
-        if (b === a) return h('td', {}, cellText(a));
-        changed += 1;
-        return h('td', { class: `hl-x-cell--${side}` }, side === 'after' ? [h('s', { class: 'hl-x-was' }, cellText(b)), cellText(a)] : cellText(b));
+        if (b !== a) changed += 1;
+        return h('td', { class: b === a ? undefined : `hl-x-cell--${side}` }, beforeAfterValue({ before: b, after: a, side, format: cellText }));
       }),
     );
   });
@@ -1282,7 +1422,9 @@ function compareTimeline(f, c) {
   );
 }
 
-/** @type {Record<string, (f: JudgeForm, c: any) => Child>} */
+/** @typedef {'table' | 'numberline' | 'matrix' | 'states' | 'cases' | 'record' | 'ranking' | 'timeline' | 'text'} CompareKind */
+
+/** How each kind of comparison draws the side shown. @type {Record<CompareKind, (f: JudgeForm, c: any) => Child>} */
 const COMPARE = {
   table: compareTable,
   numberline: compareNumberline,
@@ -1296,104 +1438,26 @@ const COMPARE = {
 };
 
 /**
- * The flow node's code on one side: before the change the context and deleted lines with their
- * merge-base numbers, after it the context and added lines with their head numbers. A changed
- * line is marked inside, against the line it replaced.
- * @param {{ kind: string, text: string, n?: number, o?: number }[]} code
- * @param {Side} side
+ * @typedef {object} CompareViewProps
+ * @property {JudgeForm} f
+ * @property {any} compare the handoff's comparison; `type` names its kind
  */
-function sideCode(code, side) {
-  const mine = side === 'after' ? 'add' : 'del';
-  // A run of deleted lines followed by added lines pairs them up in order.
-  /** @type {Map<number, string>} */
-  const partner = new Map();
-  for (let i = 0; i < code.length; ) {
-    if (code[i].kind === 'ctx') {
-      i += 1;
-      continue;
-    }
-    const dels = [];
-    const adds = [];
-    while (i < code.length && code[i].kind === 'del') dels.push(i++);
-    while (i < code.length && code[i].kind === 'add') adds.push(i++);
-    for (let k = 0; k < Math.min(dels.length, adds.length); k += 1) {
-      partner.set(dels[k], code[adds[k]].text);
-      partner.set(adds[k], code[dels[k]].text);
-    }
-  }
-  const lines = code.map((l, i) => ({ ...l, i })).filter((l) => l.kind === 'ctx' || l.kind === mine);
-  if (!lines.length) return h('div', { class: 'hl-x-code-body seed-scroll-fog' }, h('div', { class: 'hl-x-ln hl-muted' }, side === 'before' ? '(수정 전에는 없던 코드)' : '(수정 후에는 없는 코드)'));
-  return h(
-    'div',
-    { class: 'hl-x-code-body seed-scroll-fog' },
-    lines.map((l) => {
-      const other = partner.get(l.i);
-      const text = l.kind === 'ctx' || other === undefined ? l.text : side === 'after' ? diffMarked(other, l.text, 'after', false) : diffMarked(l.text, other, 'before', false);
-      const n = side === 'after' ? l.n : l.o;
-      return h('div', { class: `hl-x-ln${l.kind === 'ctx' ? '' : ` hl-x-ln--${side}`}` }, h('span', { class: 'hl-x-ln-n', 'aria-hidden': 'true' }, n ?? ''), h('span', {}, text));
-    }),
-  );
-}
 
 /**
- * The modules in order, each holding its flow nodes; nodes no module holds come last. A module
- * whose responsibility changed shows how.
- * @param {JudgeForm} f
+ * How the feature behaves on the side shown, drawn by the comparison's kind, and whether a probe
+ * run backs it.
+ * @param {CompareViewProps} p
  */
-function moduleStrip(f) {
-  const j = f.task.judge;
-  /** @type {any[]} */
-  const flow = j.flow;
-  /** @type {any[]} */
-  const modules = j.lanes.modules;
-  const side = f.side;
-  /** @param {any} n */
-  const nodeButton = (n) =>
-    h(
-      'button',
-      {
-        type: 'button',
-        class: `hl-x-node${n.changed ? ` hl-x-node--changed hl-x-node--${side}` : ''}`,
-        'aria-pressed': String(n.id === f.node),
-        'data-key': `node:${n.id}`,
-        onclick: () => {
-          f.node = n.id;
-          f.row = null;
-          redraw(f);
-        },
-      },
-      h('b', {}, n.label),
-      n.symbol ? h('span', { class: 'hl-x-fn' }, n.symbol) : null,
-      n.changed ? h('span', { class: 'hl-x-tag' }, '바뀜') : null,
-    );
-  const groups = modules.map((/** @type {any} */ m, /** @type {number} */ i) => ({ m, nodes: flow.filter((n) => n.module === i) }));
-  const loose = flow.filter((n) => !(n.module >= 0 && n.module < modules.length));
-  /** @type {Child[]} */
-  const parts = groups.map(({ m, nodes }) =>
-    h(
-      'div',
-      { class: `hl-x-lane${m.changed || m.delta?.length ? ` hl-x-lane--changed hl-x-lane--${side}` : ''}` },
-      h('div', { class: 'hl-x-lane-head' }, h('b', {}, m.name), h('span', { class: 'hl-muted' }, m.role), (m.delta ?? []).map(deltaLine)),
-      nodes.length ? h('div', { class: 'hl-x-lane-nodes' }, nodes.map(nodeButton)) : null,
-    ),
-  );
-  if (loose.length) parts.push(h('div', { class: 'hl-x-lane hl-x-lane--loose' }, h('div', { class: 'hl-x-lane-nodes' }, loose.map(nodeButton))));
-  return h(
-    'div',
-    { class: 'hl-stack-tight' },
-    h('div', { class: 'hl-x-lanes seed-scroll-fog' }, parts.map((p, i) => [i ? chevron() : null, p])),
-    j.lanes.notes.length ? h('div', { class: 'hl-x-chips' }, j.lanes.notes.map((/** @type {string} */ n) => chip(n))) : null,
-  );
+function compareView({ f, compare: c }) {
+  const draw = COMPARE[/** @type {CompareKind} */ (c?.type)];
+  return codeHunk({
+    title: '동작',
+    head: c?.evidence ? badge('positive', '실행 확인') : badge('neutral', '에이전트 설명 · 실행으로 확인 안 됨'),
+    body: h('div', { class: `hl-x-behave seed-scroll-fog${c?.evidence ? '' : ' hl-x-behave--claimed'}` }, draw ? draw(f, c) : callout('warning', `알 수 없는 형식: ${c?.type}`)),
+  });
 }
 
-/** @param {{ subject?: string, before?: string, after: string }} d */
-const deltaLine = (d) =>
-  h(
-    'span',
-    { class: 'hl-x-delta-line' },
-    d.subject ? h('b', {}, d.subject) : null,
-    d.before ? [h('s', { class: 'hl-muted' }, d.before), arrow(), h('b', {}, d.after)] : h('span', {}, d.after),
-  );
+// ---------------------------------------------- 수정 전·후
 
 /** The 수정 전 / 수정 후 switch: the behavior and the code both follow it. @param {JudgeForm} f */
 const sideSwitch = (f) =>
@@ -1412,33 +1476,35 @@ const sideSwitch = (f) =>
 function panelCompare(f) {
   const j = f.task.judge;
   const c = j.compare;
-  const draw = COMPARE[c?.type];
   /** @type {any} */
   const sel = j.flow.find((/** @type {any} */ n) => n.id === f.node) ?? j.flow[0];
-  const code = sel
-    ? h(
-        'div',
-        { class: 'hl-x-code' },
-        h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, '이렇게 동작한 코드'), h('span', {}, `${locText(sel)} · ${f.side === 'after' ? 'head' : '기준 커밋'}`)),
-        sideCode(sel.code, f.side),
-        h('div', { class: 'hl-x-code-foot hl-x-prose' }, sel.explain),
-      )
-    : null;
   return [
     panelHead(f, '수정 전·후', sideSwitch(f)),
-    moduleStrip(f),
+    flowLane({
+      flow: j.flow,
+      lanes: j.lanes,
+      side: f.side,
+      selected: f.node,
+      onselect: (id) => {
+        f.node = id;
+        f.row = null;
+        redraw(f);
+      },
+    }),
     h(
       'div',
       { class: 'hl-x-split' },
-      h(
-        'div',
-        { class: 'hl-x-code' },
-        h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, '동작'), c?.evidence ? badge('positive', '실행 확인') : badge('neutral', '에이전트 설명 · 실행으로 확인 안 됨')),
-        h('div', { class: `hl-x-behave seed-scroll-fog${c?.evidence ? '' : ' hl-x-behave--claimed'}` }, draw ? draw(f, c) : callout('warning', `알 수 없는 형식: ${c?.type}`)),
-      ),
-      code,
+      compareView({ f, compare: c }),
+      sel
+        ? codeHunk({
+            title: '이렇게 동작한 코드',
+            head: h('span', {}, `${locText(sel)} · ${f.side === 'after' ? 'head' : '기준 커밋'}`),
+            body: sideLines(sel.code, f.side),
+            foot: sel.explain,
+          })
+        : null,
     ),
-    evidenceBlock(f, c?.evidence, 'compare'),
+    evidenceChip({ f, evidence: c?.evidence, key: 'compare' }),
     j.inferences.length
       ? h(
           'div',
@@ -1491,11 +1557,16 @@ function outcomeOf(f) {
 const mayAccept = (f) => outcomeOf(f) === 'accepted';
 
 /**
- * The verdict pills of one item, and the text and spec fields its verdict needs.
- * @param {JudgeForm} f
- * @param {JudgedItem} item
+ * @typedef {object} JudgmentBarProps
+ * @property {JudgeForm} f
+ * @property {JudgedItem} item the step or unexplained change judged
  */
-function verdictBlock(f, item) {
+
+/**
+ * The verdict pills of one item, and the text and spec fields its verdict needs.
+ * @param {JudgmentBarProps} p
+ */
+function judgmentBar({ f, item }) {
   const carried = item.data.carried;
   const v = verdictOf(f, item);
   const options = VERDICT_OPTIONS[item.kind];
@@ -1668,13 +1739,9 @@ function pickBlock(f, s) {
       'div',
       { class: 'hl-x-pick-files', role: 'group', 'aria-label': '바뀐 코드' },
       [...files].map(([file, hunks]) =>
-        h(
-          'div',
-          { class: 'hl-x-code' },
-          h('div', { class: 'hl-x-code-head' }, file),
-          h(
-            'div',
-            { class: 'hl-x-code-body seed-scroll-fog' },
+        codeHunk({
+          head: file,
+          body: codeRows(
             hunks.map((hunk, k) => [
               k ? h('div', { class: 'hl-x-pick-gap', 'aria-hidden': 'true' }, '⋯') : null,
               hunk.lines.map((/** @type {{ n: number, text: string }} */ l) =>
@@ -1694,7 +1761,7 @@ function pickBlock(f, s) {
               ),
             ]),
           ),
-        ),
+        }),
       ),
     ),
     h('div', { class: 'hl-row' }, button(BUTTON.outline, '모르겠음', () => void pickLine(f, s.id, null, null), { 'data-key': `pick:${s.id}:unknown`, disabled: f.busy })),
@@ -1766,12 +1833,12 @@ function stepArticle(f, item, i) {
         { class: 'hl-x-step-text' },
         beforeAfter(s),
         h('ul', { class: 'hl-x-body' }, s.body.map((/** @type {string} */ t) => h('li', {}, t))),
-        evidenceBlock(f, s.evidence, `step:${s.id}`),
+        evidenceChip({ f, evidence: s.evidence, key: `step:${s.id}` }),
         sourceList(s.sources),
       ),
-      h('div', { class: 'hl-x-step-code' }, s.code.map((/** @type {any} */ loc) => codeBox(locText(loc), loc.code))),
+      h('div', { class: 'hl-x-step-code' }, s.code.map((/** @type {any} */ loc) => codeHunk({ head: locText(loc), body: diffLines(loc.code) }))),
     ),
-    verdictBlock(f, item),
+    judgmentBar({ f, item }),
   );
 }
 
@@ -1781,9 +1848,9 @@ const extraArticle = (f, item) =>
     'article',
     { class: 'hl-x-step hl-x-extra', 'aria-label': item.data.title },
     h('span', { class: 'hl-x-unit hl-x-unit--extra' }, '설명되지 않은 변경'),
-    codeBox(item.data.title, item.data.code),
+    codeHunk({ head: item.data.title, body: diffLines(item.data.code) }),
     lastRound(item.data),
-    verdictBlock(f, item),
+    judgmentBar({ f, item }),
   );
 
 /** @param {JudgeForm} f */
