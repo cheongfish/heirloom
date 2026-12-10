@@ -59,6 +59,15 @@ const BADGE_LARGE = {
   critical: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_critical-variant_weak hl-state',
 };
 
+/** Labels on the judgment screen: SEED badges whose text wraps instead of being cut. @type {Record<Tone, string>} */
+const CHIP = {
+  neutral: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_neutral-variant_weak hl-x-chip',
+  informative: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_informative-variant_weak hl-x-chip',
+  positive: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_positive-variant_weak hl-x-chip',
+  warning: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_warning-variant_weak hl-x-chip',
+  critical: 'seed-badge__root seed-badge__root--size_large seed-badge__root--variant_weak seed-badge__root--tone_critical-variant_weak hl-x-chip',
+};
+
 /** @type {Record<Tone, { root: string, title: string, description: string }>} */
 const CALLOUT = {
   neutral: {
@@ -696,15 +705,16 @@ function permitPanel(task) {
 
 /**
  * A radio group styled as a SEED segmented control, with any options. Starts empty.
- * `titles` are tooltips that say what an option means.
- * @param {{ label: string, options: [string, string][], value: string | null, disabled?: boolean, titles?: Record<string, string>, onchange: (value: string) => void }} o
+ * `titles` are tooltips that say what an option means. With `key`, each option
+ * gets `data-key="<key>:<value>"`, which keeps focus across a redraw.
+ * @param {{ label: string, options: [string, string][], value: string | null, disabled?: boolean, titles?: Record<string, string>, key?: string, onchange: (value: string) => void }} o
  */
-function choiceControl({ label, options, value, disabled = false, titles = {}, onchange }) {
+function choiceControl({ label, options, value, disabled = false, titles = {}, key, onchange }) {
   const root = h('div', { class: 'seed-segmented-control__root hl-decision hl-choice', role: 'radiogroup', 'aria-label': label });
   root.style.setProperty('--segment-count', String(options.length));
   root.append(h('div', { class: 'seed-segmented-control__indicator', 'aria-hidden': 'true' }));
   /** @type {HTMLButtonElement[]} */
-  const items = options.map(([v, text]) => h('button', { type: 'button', role: 'radio', class: 'seed-segmented-control__item', 'data-value': v, disabled, title: titles[v] }, text));
+  const items = options.map(([v, text]) => h('button', { type: 'button', role: 'radio', class: 'seed-segmented-control__item', 'data-value': v, 'data-key': key && `${key}:${v}`, disabled, title: titles[v] }, text));
   root.append(...items);
   /** @param {string | null} v */
   const set = (v) => {
@@ -784,7 +794,7 @@ const NEEDS_TEXT = new Set(['question', 'revert']);
  * @property {string} afterMerge the spec's lifetime when everything is accepted
  * @property {string} owner who owns a kept spec
  * @property {Set<string>} openProbes evidence opened on the screen
- * @property {{ nav: HTMLElement, panel: HTMLElement, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, stepnav: HTMLElement | null }} el
+ * @property {{ nav: HTMLElement, tabs: HTMLElement, tabIndicator: HTMLElement, panel: HTMLElement, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, stepnav: HTMLElement | null }} el
  * @property {boolean} dirty
  * @property {boolean} busy
  */
@@ -838,8 +848,12 @@ function svgEl(tag, attrs, ...children) {
   return el;
 }
 
-/** A plain chip (mockup look): `mono` for code names. @param {string} label @param {string} [kind] @param {Record<string, unknown>} [props] */
-const chip = (label, kind = '', props = {}) => h('span', { class: `hl-x-chip${kind ? ` hl-x-chip--${kind}` : ''}`, ...props }, label);
+/**
+ * A label on the judgment screen; `mono` sets code names in the code font.
+ * @param {string} label @param {Tone} [tone] @param {Record<string, unknown> & { mono?: boolean }} [props]
+ */
+const chip = (label, tone = 'neutral', { mono = false, ...props } = {}) =>
+  h('span', { class: `${CHIP[tone]}${mono ? ' hl-x-chip--mono' : ''}`, ...props }, h('span', { class: 'seed-badge__label' }, label));
 
 /** @param {{ file: string, lines?: [number, number] | null }} loc */
 const locText = (loc) => (loc.lines ? `${loc.file}:${loc.lines[0]}${loc.lines[1] !== loc.lines[0] ? `-${loc.lines[1]}` : ''}` : loc.file);
@@ -881,7 +895,7 @@ function evidenceBlock(f, ev, key) {
   const details = h(
     'details',
     { class: 'hl-x-evidence', open },
-    h('summary', { class: 'hl-x-chip hl-x-chip--chg' }, `실행 확인 · ${ev.text}`),
+    h('summary', { class: CHIP.warning }, h('span', { class: 'seed-badge__label' }, `실행 확인 · ${ev.text}`)),
     probe
       ? h(
           'div',
@@ -1215,14 +1229,14 @@ function compareRanking(f, c) {
   /** @type {string[]} */
   const after = c.after;
   if (f.side === 'before') {
-    return h('ol', { class: 'hl-x-rank' }, before.map((item, i) => h('li', {}, item, after.includes(item) ? (after.indexOf(item) === i ? null : chip('순위 바뀜', 'chg')) : chip('수정 후 빠짐', 'chg'))));
+    return h('ol', { class: 'hl-x-rank' }, before.map((item, i) => h('li', {}, item, after.includes(item) ? (after.indexOf(item) === i ? null : chip('순위 바뀜', 'warning')) : chip('수정 후 빠짐', 'warning'))));
   }
   /** @param {string} item @param {number} i */
   const move = (item, i) => {
     const was = before.indexOf(item);
-    if (was < 0) return chip('새로', 'new');
+    if (was < 0) return chip('새로', 'positive');
     if (was === i) return null;
-    return chip(was > i ? `▲ ${was - i}` : `▼ ${i - was}`, 'new');
+    return chip(was > i ? `▲ ${was - i}` : `▼ ${i - was}`, 'positive');
   };
   return h('ol', { class: 'hl-x-rank' }, after.map((item, i) => h('li', {}, item, move(item, i))));
 }
@@ -1341,7 +1355,7 @@ function moduleStrip(f) {
     'div',
     { class: 'hl-stack-tight' },
     h('div', { class: 'hl-x-lanes' }, parts.map((p, i) => [i ? chevron() : null, p])),
-    j.lanes.notes.length ? h('div', { class: 'hl-x-chips' }, j.lanes.notes.map((/** @type {string} */ n) => chip(n, 'gray'))) : null,
+    j.lanes.notes.length ? h('div', { class: 'hl-x-chips' }, j.lanes.notes.map((/** @type {string} */ n) => chip(n))) : null,
   );
 }
 
@@ -1356,13 +1370,16 @@ const deltaLine = (d) =>
 
 /** The 수정 전 / 수정 후 switch: the behavior and the code both follow it. @param {JudgeForm} f */
 const sideSwitch = (f) =>
-  h(
-    'div',
-    { class: 'hl-x-side-switch', role: 'group', 'aria-label': '코드 시점' },
-    /** @type {Side[]} */ (['before', 'after']).map((s) =>
-      h('button', { type: 'button', class: `hl-x-side-btn hl-x-side-btn--${s}`, 'aria-pressed': String(f.side === s), 'data-key': `side:${s}`, onclick: () => { f.side = s; redraw(f); } }, SIDE_LABEL[s]),
-    ),
-  );
+  choiceControl({
+    label: '코드 시점',
+    key: 'side',
+    options: [['before', SIDE_LABEL.before], ['after', SIDE_LABEL.after]],
+    value: f.side,
+    onchange: (s) => {
+      f.side = /** @type {Side} */ (s);
+      redraw(f);
+    },
+  });
 
 /** @param {JudgeForm} f */
 function panelCompare(f) {
@@ -1760,8 +1777,8 @@ function anchorChips(anchors) {
   return h(
     'div',
     { class: 'hl-x-chips' },
-    anchors.filter((a) => !a.test).map((a) => chip(a.symbol ?? a.file, 'mono', { title: a.symbol ? a.file : undefined })),
-    tests.length ? chip(`지키는 테스트 ${tests.length}개`, 'ok', { title: tests.map((a) => a.plain).filter(Boolean).join('\n') || undefined }) : null,
+    anchors.filter((a) => !a.test).map((a) => chip(a.symbol ?? a.file, 'neutral', { mono: true, title: a.symbol ? a.file : undefined })),
+    tests.length ? chip(`지키는 테스트 ${tests.length}개`, 'positive', { title: tests.map((a) => a.plain).filter(Boolean).join('\n') || undefined }) : null,
   );
 }
 
@@ -1811,7 +1828,7 @@ function panelDecision(f) {
         'section',
         { class: 'hl-x-decision' },
         h('h3', { class: 'hl-x-step-title', id }, r.record?.choice ?? `결정 기록 ${r.id}`),
-        h('div', { class: 'hl-x-chips' }, chip(r.id, 'mono'), r.record?.anchorCheck === 'possibly-stale' ? chip('다시 확인 필요', 'chg') : null),
+        h('div', { class: 'hl-x-chips' }, chip(r.id, 'neutral', { mono: true }), r.record?.anchorCheck === 'possibly-stale' ? chip('다시 확인 필요', 'warning') : null),
         h('p', { class: 'hl-x-prose' }, r.reason),
         keepBox(f, '이 결정 기록 지우기', f.retires.get(r.id) ?? true, `retire:${r.id}`, (on) => f.retires.set(r.id, on), id),
       ),
@@ -1834,7 +1851,7 @@ function panelDecision(f) {
   if (j.specs.length) parts.push(lifetimeBlock(f, accept));
   return [
     panelHead(f, '결정 기록', parts.length && !accept ? badge('warning', '질문이나 되돌림이 있어 이번에는 남기지 않음') : null),
-    parts.length ? parts : h('div', { class: 'hl-x-empty' }, chip('남길 결정 기록 없음', 'gray')),
+    parts.length ? parts : h('div', { class: 'hl-x-empty' }, chip('남길 결정 기록 없음')),
   ];
 }
 
@@ -1855,7 +1872,7 @@ function lifetimeBlock(f, accept) {
     'section',
     { class: 'hl-x-decision' },
     h('h3', { class: 'hl-x-step-title' }, '머지할 때 spec 처리'),
-    h('div', { class: 'hl-x-chips' }, j.specs.map((/** @type {string} */ r) => chip(r, 'mono'))),
+    h('div', { class: 'hl-x-chips' }, j.specs.map((/** @type {string} */ r) => chip(r, 'neutral', { mono: true }))),
     h(
       'div',
       { class: 'hl-stack-tight' },
@@ -1893,9 +1910,9 @@ function panelInfo(f) {
       { class: 'hl-x-chips' },
       chip(`바뀐 파일 ${j.files}개`),
       chip(`설명 단계 ${j.steps.length}개`),
-      j.unexplained.length ? chip(`설명되지 않은 변경 ${j.unexplained.length}개`, 'bad') : chip('설명되지 않은 변경 없음', 'ok'),
-      carried ? chip(`이전 판정 유지 ${carried}개`, 'gray') : null,
-      j.basedOn ? chip('이전 판정 이후 다시 인계됨', 'gray', { title: j.basedOn }) : null,
+      j.unexplained.length ? chip(`설명되지 않은 변경 ${j.unexplained.length}개`, 'critical') : chip('설명되지 않은 변경 없음', 'positive'),
+      carried ? chip(`이전 판정 유지 ${carried}개`) : null,
+      j.basedOn ? chip('이전 판정 이후 다시 인계됨', 'neutral', { title: j.basedOn }) : null,
     ),
     j.basedOn && j.unlinked.length ? callout('warning', '설명에 연결되지 않은 파일', j.unlinked.join(', ')) : null,
     noticesBlock(task, { notes: false }),
@@ -1933,6 +1950,8 @@ function newJudgeForm(task) {
     openProbes: new Set(),
     el: {
       nav: h('nav', { class: 'hl-x-nav', 'aria-label': '인계 섹션' }),
+      tabs: h('div', { class: TABS.list, role: 'tablist', 'aria-label': '인계 섹션' }),
+      tabIndicator: h('div', { class: TABS.indicator, 'aria-hidden': 'true' }),
       panel: h('section', { class: 'hl-x-panel', id: 'explain-panel' }),
       scroller: h('div', { class: 'hl-x-scroller' }),
       prev: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'prev' })),
@@ -2013,27 +2032,25 @@ function goTab(f, tab) {
   window.history.replaceState(null, '', `#${tab}`);
   redraw(f);
   f.el.scroller.scrollTop = 0;
-  f.el.nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  f.el.tabs.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 /** Tab badges, progress, prev/next and the save button: everything that follows the form. @param {JudgeForm} f */
 function refreshChrome(f) {
   const all = progressOf(f);
-  const count = h('span', { class: `hl-x-count${all.done === all.total ? ' hl-x-count--done' : ''}` }, all.done === all.total ? '✓' : `${all.done}/${all.total}`);
+  const count = all.done === all.total ? badge('positive', '✓') : badge('neutral', `${all.done}/${all.total}`);
   const attention = attentionCount(latest);
   /** @param {ExplainTab} id @param {string} label */
   const tabButton = (id, label) =>
     h(
       'button',
-      { type: 'button', class: 'hl-x-tab', 'aria-current': f.tab === id ? 'page' : 'false', 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) },
+      { type: 'button', role: 'tab', class: TABS.trigger, 'aria-selected': String(f.tab === id), 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) },
       label,
       id === 'steps' ? count : id === 'info' && attention ? badge('warning', `확인 ${attention}`) : null,
     );
-  replace(
-    f.el.nav,
-    h('h1', { class: 'hl-x-h1', title: f.task.judge.summary }, f.task.judge.summary),
-    h('div', { class: 'hl-x-tabs' }, EXPLAIN_TABS.map(([id, label]) => tabButton(id, label)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info', '작업 정보')),
-  );
+  replace(f.el.tabs, EXPLAIN_TABS.map(([id, label]) => tabButton(id, label)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info', '작업 정보'), f.el.tabIndicator);
+  replace(f.el.nav, h('h1', { class: 'hl-x-h1', title: f.task.judge.summary }, f.task.judge.summary), f.el.tabs);
+  window.requestAnimationFrame(() => positionIndicator(f.el.tabs, f.el.tabIndicator));
   drawStepNav(f);
   const why = judgeBlockers(f);
   const outcome = outcomeOf(f);
@@ -2266,14 +2283,18 @@ function tabLabel(id) {
   return [h('span', {}, '탐침 실행 허락'), badge('warning', '대기')];
 }
 
-function positionIndicator() {
-  const selected = /** @type {HTMLElement | null} */ (tabList.querySelector('[aria-selected="true"]'));
+/** Move a SEED tabs indicator under the selected trigger of its list. @param {HTMLElement} list @param {HTMLElement} indicator */
+function positionIndicator(list, indicator) {
+  const selected = /** @type {HTMLElement | null} */ (list.querySelector('[aria-selected="true"]'));
   if (!selected) return;
-  const pad = parseFloat(getComputedStyle(tabList).paddingLeft) || 0;
-  tabIndicator.style.setProperty('--indicator-left', `${selected.offsetLeft - pad}px`);
-  tabIndicator.style.setProperty('--indicator-width', `${selected.offsetWidth}px`);
+  const pad = parseFloat(getComputedStyle(list).paddingLeft) || 0;
+  indicator.style.setProperty('--indicator-left', `${selected.offsetLeft - pad}px`);
+  indicator.style.setProperty('--indicator-width', `${selected.offsetWidth}px`);
 }
-window.addEventListener('resize', positionIndicator);
+window.addEventListener('resize', () => {
+  positionIndicator(tabList, tabIndicator);
+  if (judge) positionIndicator(judge.el.tabs, judge.el.tabIndicator);
+});
 
 /** Tabs are picked with a pointer only; they take no keyboard focus. @param {TabId} id */
 function selectTab(id) {
@@ -2284,7 +2305,7 @@ function selectTab(id) {
   }
   for (const [key, panel] of Object.entries(panels)) panel.setAttribute('aria-selected', String(key === id));
   if (window.location.hash.slice(1) !== id) window.history.replaceState(null, '', `#${id}`);
-  window.requestAnimationFrame(positionIndicator);
+  window.requestAnimationFrame(() => positionIndicator(tabList, tabIndicator));
 }
 
 /** @param {TabId[]} ids */
@@ -2305,7 +2326,7 @@ function refreshTabLabels() {
     const trigger = tabList.querySelector(`#tab-${id}`);
     if (trigger) replace(trigger, tabLabel(id));
   }
-  window.requestAnimationFrame(positionIndicator);
+  window.requestAnimationFrame(() => positionIndicator(tabList, tabIndicator));
 }
 
 /** @param {boolean} on */

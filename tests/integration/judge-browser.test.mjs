@@ -53,7 +53,7 @@ async function openTask(t, options, make = judgedTask) {
 }
 
 /** @param {any} page @param {string} name */
-const tab = (page, name) => page.locator('.hl-x-nav').getByRole('button', { name: new RegExp(`^${name}`) });
+const tab = (page, name) => page.locator('.hl-x-nav').getByRole('tab', { name: new RegExp(`^${name}`) });
 /** The buttons that move between tabs, in the panel's head. @param {any} page */
 const prevButton = (page) => page.locator('.hl-x-actions').getByRole('button', { name: /←|이전/ });
 /** @param {any} page */
@@ -82,7 +82,7 @@ test('browser: read every section, then understand every step and sign', { skip,
     (await page.locator('.hl-x-nav button').allInnerTexts()).map((/** @type {string} */ s) => s.replace(/\s+/g, ' ').trim()),
     ['수정 전·후', '이해 점검 0/2', '결정 기록', '작업 정보'],
   );
-  assert.equal(await tab(page, '수정 전·후').getAttribute('aria-current'), 'page');
+  assert.equal(await tab(page, '수정 전·후').getAttribute('aria-selected'), 'true');
 
   // Every section renders, the page never scrolls, and no test file path shows anywhere.
   /** @type {Record<string, RegExp>} */
@@ -94,7 +94,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   };
   for (const [name, text] of Object.entries(expected)) {
     await tab(page, name).click();
-    assert.equal(await tab(page, name).getAttribute('aria-current'), 'page');
+    assert.equal(await tab(page, name).getAttribute('aria-selected'), 'true');
     const shown = await page.locator('main').innerText();
     assert.match(shown, text, name);
     assert.doesNotMatch(shown, /test\/small\.test\.mjs|small orders pay full price/, `${name}: no test path or name`);
@@ -105,8 +105,8 @@ test('browser: read every section, then understand every step and sign', { skip,
   await tab(page, '수정 전·후').click();
   assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /결제액 계산/, 'the changed node is selected first');
   assert.doesNotMatch(await page.locator('.hl-x-code-body').innerText(), /return qty >= 100/, 'before the change the new line is not there');
-  await page.getByRole('button', { name: '수정 후', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: '수정 후', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('radio', { name: '수정 후', exact: true }).click();
+  assert.equal(await page.getByRole('radio', { name: '수정 후', exact: true }).getAttribute('aria-checked'), 'true');
   const after = await page.locator('.hl-x-panel').innerText();
   assert.match(after, /100개[\s\S]*12개 구매\s*108원\s*120원[\s\S]*src\/cart\.mjs:1-4 · head[\s\S]*return qty >= 100 \?/);
   assert.doesNotMatch(await page.locator('.hl-x-code-body').innerText(), /return qty >= 10 \?/, 'after the change the old line is gone');
@@ -246,7 +246,7 @@ const markStyle = (mark) =>
 test('browser: values no probe ran are marked as the agent\'s claim, not filled like run values', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t, { editDraft: (d) => void delete d.steps[0].evidence });
   await page.locator('.hl-x-nav').waitFor();
-  await page.getByRole('button', { name: '수정 후', exact: true }).click();
+  await page.getByRole('radio', { name: '수정 후', exact: true }).click();
   const behave = page.locator('.hl-x-split > .hl-x-code').first();
   assert.match(await behave.locator('.hl-x-code-head').innerText(), /동작\s*에이전트 설명 · 실행으로 확인 안 됨/);
   assert.doesNotMatch(await behave.locator('.hl-x-code-head').innerText(), /실행 확인(?! 안)/);
@@ -260,7 +260,7 @@ test('browser: values no probe ran are marked as the agent\'s claim, not filled 
 test('browser: a behavior and a step a probe backs say 실행 확인 and keep the filled mark', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t, { editDraft: (d) => void (d.compare.evidence = { probe: 'p1', text: '12개 구매 결제액 108 → 120' }) });
   await page.locator('.hl-x-nav').waitFor();
-  await page.getByRole('button', { name: '수정 후', exact: true }).click();
+  await page.getByRole('radio', { name: '수정 후', exact: true }).click();
   const behave = page.locator('.hl-x-split > .hl-x-code').first();
   assert.match(await behave.locator('.hl-x-code-head').innerText(), /동작\s*실행 확인$/);
   assert.deepEqual(await markStyle(behave.locator('.hl-x-behave mark').first()), { filled: true, dotted: false });
@@ -339,7 +339,7 @@ test('browser: a row of the behavior shows the code behind it, before and after 
   assert.equal((await page.locator('.hl-x-code-body').innerText()).trim(), '2\n  const sum = qty * unit;');
   await rows.nth(0).click();
   assert.match(await page.locator('.hl-x-node[aria-pressed="true"]').innerText(), /결제액 계산/);
-  await page.getByRole('button', { name: '수정 후', exact: true }).click();
+  await page.getByRole('radio', { name: '수정 후', exact: true }).click();
   assert.match(await rows.nth(0).innerText(), /108원\s*120원\s*●?\s*바뀜/);
   assert.equal(await rows.nth(0).locator('s').innerText(), '108원');
   assert.equal(await rows.nth(0).locator('mark').innerText(), '120원');
