@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { makeRepo } from '../helpers/git-fixture.mjs';
-import { RELEASE_PATHS, buildRelease } from '../../tools/build-release.mjs';
+import { CLAUDE_RELEASE_PATHS, RELEASE_PATHS, buildRelease } from '../../tools/build-release.mjs';
 
 const FILES = {
   '.claude-plugin/plugin.json': '{}\n',
@@ -87,4 +87,25 @@ test('errors: missing plugin directory, unknown source, existing build branch, n
   repo.git('branch', 'release-build/x');
   await assert.rejects(buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/x' }), /이미 있음/);
   await assert.rejects(buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: '' }), /브랜치 이름/);
+});
+
+test('the Claude directory target holds only what Claude Code reads, plus the readmes and the license', async () => {
+  const repo = await makeRepo({ ...FILES, 'hooks/hooks-cursor.json': '{}\n', 'hooks/run-hook.cmd': ': run\n', 'README.en.md': '# en\n', LICENSE: 'Apache\n' });
+  const out = await buildRelease({ cwd: repo.dir, from: 'main', base: 'release-claude', branch: 'release-claude-build/1', target: 'claude' });
+  assert.equal(out.updated, true);
+  assert.equal(out.base, null, 'the first Claude build has no parent');
+  const top = repo.git('ls-tree', '--name-only', 'release-claude-build/1').split('\n').sort();
+  assert.deepEqual(top, [...CLAUDE_RELEASE_PATHS].sort());
+  for (const p of ['.codex-plugin', '.antigravity-plugin', '.cursor-plugin', 'plugin.json', 'hooks.json', 'rules', '.gitattributes', 'examples', 'AGENTS.md', 'CLAUDE.md']) {
+    assert.ok(!top.includes(p), `${p} is not in the Claude build`);
+  }
+  for (const p of ['README.md', 'README.en.md', 'LICENSE']) assert.ok(top.includes(p), `${p} is in the Claude build`);
+  const hooks = repo.git('ls-tree', '--name-only', 'release-claude-build/1:hooks').split('\n').sort();
+  assert.deepEqual(hooks, ['hooks.json', 'run-hook.cmd'], "Cursor's hooks file is left out");
+  assert.equal(repo.git('show', 'release-claude-build/1:skills/a/scripts/x.mjs'), 'export {};');
+});
+
+test('an unknown target is refused', async () => {
+  const repo = await makeRepo(FILES);
+  await assert.rejects(buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'b', target: 'nope' }), /nope/);
 });
