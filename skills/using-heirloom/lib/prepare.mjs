@@ -263,13 +263,13 @@ async function judgmentRecheck({ root, approved, base, source, materials }) {
     baseChanged: await filesChangedBetween({ cwd: root, from: approved.input.base.mergeBase, to: base.mergeBase }),
   });
   const draft = approved.draft;
-  const linked = draft.steps.flatMap((/** @type {any} */ s) => s.locs.map((/** @type {any} */ l) => l.file));
+  const linked = new Set(draft.steps.flatMap((/** @type {any} */ s) => s.locs.map((/** @type {any} */ l) => l.file)));
   const code = diff.changes.map((c) => c.path).filter((p) => !isMarkdownCodePath(p));
   return {
     kind: 'explanation',
     basedOn: approved.approval.id,
     mergeBaseChanged: diff.mergeBaseChanged,
     changes: diff.changes.map((c) => ({ path: c.path, reason: c.reason })),
-    unlinked: code.filter((p) => !matchesAny(p, linked)),
+    unlinked: code.filter((p) => !linked.has(p)),
   };
 }

@@ -230,7 +230,7 @@ const decisionId = str({ pattern: /^d-[0-9a-hjkmnp-tv-z]{8}$/ });
 const anchorProblems = (o) => {
   const problems = [];
   if (('symbol' in o) === ('test' in o)) problems.push('symbol과 test 중 정확히 하나를 쓴다');
-  if (typeof o.file === 'string' && /[*?[{]/.test(o.file)) problems.push('file은 glob이 아닌 파일 하나여야 함');
+  if (typeof o.file === 'string' && /[*?]/.test(o.file)) problems.push('file은 glob이 아닌 파일 하나여야 함');
   return problems;
 };
 
