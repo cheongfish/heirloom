@@ -52,6 +52,14 @@ test('transcript: Read calls on spec files inside the repository, relative to th
   assert.deepEqual(await specsReadInTranscript({ transcriptPath: undefined, root: repo.dir, globs: DEFAULTS }), []);
 });
 
+test('transcript: a read with a path relative to the workspace counts from the repository root', async () => {
+  const { repo } = await workRepo();
+  const file = path.join(await tempDir('transcript'), 'cursor.jsonl');
+  const line = { role: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { path: 'docs/superpowers/specs/units.md' } }] } };
+  await writeFile(file, `${JSON.stringify(line)}\n`);
+  assert.deepEqual(await specsReadInTranscript({ transcriptPath: file, root: repo.dir, globs: DEFAULTS }), ['docs/superpowers/specs/units.md']);
+});
+
 /** A Codex rollout (JSON lines) with the given response items. */
 async function codexTranscript(/** @type {object[]} */ items) {
   const file = path.join(await tempDir('transcript'), 'rollout.jsonl');
