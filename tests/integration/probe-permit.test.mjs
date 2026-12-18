@@ -255,3 +255,21 @@ test('a denial in this task holds even when another task of the repository allow
   await assert.rejects(runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 0, ...screen() }), (/** @type {any} */ e) => e.code === 'E_INPUT' && /이 작업에서는 안 됨/.test(e.message));
   assert.equal(await exists(path.join(taskPaths(home, taskId).probes, 'result.json')), false);
 });
+
+test('an allowance covers a command only in its role, and a denial holds when probes are renamed or reordered', async () => {
+  const { home, taskId } = await preparedTask();
+  const P2 = { id: 'p2', title: '버전', run: ['node', '--version'] };
+  const run = (/** @type {any} */ spec) => runPermittedProbes({ home, taskId, spec, timeoutMs: 0, ...screen() });
+  const asked = /** @type {any} */ (await run(SPEC));
+  await decideProbePermit({ home, taskId, request: { requestSha256: asked.permission.requestSha256, decision: 'allowed' } });
+  const asProbe = /** @type {any} */ (await run({ probes: [P1, { id: 't', title: '테스트', run: SPEC.tests.command }] }));
+  assert.equal(asProbe.permission.state, 'pending', 'the tests command was allowed as tests, not as a probe');
+  assert.deepEqual(asProbe.permission.commands, [{ role: 'probe', id: 't', run: SPEC.tests.command }]);
+
+  const deniedSpec = { probes: [P1, P2] };
+  const second = /** @type {any} */ (await run(deniedSpec));
+  await decideProbePermit({ home, taskId, request: { requestSha256: second.permission.requestSha256, decision: 'denied', reason: '버전은 필요 없음' } });
+  const isDenied = (/** @type {any} */ e) => e.code === 'E_INPUT' && /버전은 필요 없음/.test(e.message);
+  await assert.rejects(run({ probes: [P1, { ...P2, id: 'p3', title: '다른 이름' }] }), isDenied);
+  await assert.rejects(run({ probes: [P2, P1] }), isDenied);
+});
