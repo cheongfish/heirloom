@@ -2,6 +2,7 @@
 // SEED class names are written out in full (never assembled from parts) so the layout test
 // can check that each one exists in the vendored CSS.
 
+import { webHref } from './links.js';
 import { relativeTime } from './time.js';
 
 const TOKEN = document.querySelector('meta[name="heirloom-token"]')?.getAttribute('content') ?? '';
@@ -873,7 +874,7 @@ async function discardTask() {
 function prLink(task) {
   const event = [...(task.events ?? [])].reverse().find((/** @type {any} */ e) => e.type === 'pr_created');
   if (!event?.url) return null;
-  return h('p', {}, 'PR: ', h('a', { href: event.url, rel: 'noreferrer noopener', target: '_blank' }, event.url));
+  return h('p', {}, 'PR: ', h('a', { href: webHref(event.url), rel: 'noreferrer noopener', target: '_blank' }, event.url));
 }
 
 // ------------------------------------------------------------------ probe permit
@@ -2174,7 +2175,7 @@ function panelDecision(f) {
         { class: 'hl-x-decision' },
         h('h3', { class: 'hl-x-step-title', id }, d.choice),
         h('blockquote', { class: 'hl-x-quote' }, d.quote),
-        h('p', { class: 'hl-small hl-muted' }, h('a', { href: d.url, target: '_blank', rel: 'noopener noreferrer' }, d.url), d.fetched?.author ? ` · ${d.fetched.author}` : ''),
+        h('p', { class: 'hl-small hl-muted' }, h('a', { href: webHref(d.url), target: '_blank', rel: 'noopener noreferrer' }, d.url), d.fetched?.author ? ` · ${d.fetched.author}` : ''),
         anchorChips(d.anchors),
         keepBox(f, '확정된 결정으로 기록', f.discussions.get(d.id) ?? true, `discussion:${d.id}`, (on) => f.discussions.set(d.id, on), id),
       ),
