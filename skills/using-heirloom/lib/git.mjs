@@ -196,6 +196,30 @@ export async function filesChangedBetween({ cwd, from, to }) {
 }
 
 /**
+ * Contents of blobs, in the order of `oids`, read with one `cat-file --batch`.
+ * @param {{ cwd: string, oids: string[], timeoutMs?: number }} options
+ * @returns {Promise<Buffer[]>}
+ */
+export async function readBlobs({ cwd, oids, timeoutMs }) {
+  if (!oids.length) return [];
+  const buf = await gitBytes(['cat-file', '--batch'], { cwd, timeoutMs, input: oids.map((oid) => `${oid}\n`).join('') });
+  /** @type {Buffer[]} */
+  const out = [];
+  let at = 0;
+  for (const oid of oids) {
+    const nl = buf.indexOf(10, at);
+    const header = buf.subarray(at, nl).toString('latin1').split(' ');
+    const size = Number(header[2]);
+    if (nl === -1 || header[1] !== 'blob' || !Number.isInteger(size) || nl + 1 + size > buf.length) {
+      throw new HeirloomError('E_INTERNAL', `git cat-file 출력 해석 실패: ${oid}`);
+    }
+    out.push(buf.subarray(nl + 1, nl + 1 + size));
+    at = nl + 1 + size + 1;
+  }
+  return out;
+}
+
+/**
  * Text of the files under `dirs` in the tree of `ref`, read with one `ls-tree` and one
  * `cat-file --batch` (merge detection reads every record file of the base branch).
  * @param {{ cwd: string, ref: string, dirs: string[], timeoutMs?: number }} options
@@ -209,20 +233,6 @@ export async function readTreeTexts({ cwd, ref, dirs, timeoutMs = 10_000 }) {
     const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/s.exec(entry);
     if (m) blobs.push({ oid: m[1], path: m[2] });
   }
-  /** @type {Map<string, string>} */
-  const out = new Map();
-  if (!blobs.length) return out;
-  const buf = await gitBytes(['cat-file', '--batch'], { cwd, timeoutMs, input: blobs.map((b) => `${b.oid}\n`).join('') });
-  let at = 0;
-  for (const blob of blobs) {
-    const nl = buf.indexOf(10, at);
-    const header = buf.subarray(at, nl).toString('latin1').split(' ');
-    const size = Number(header[2]);
-    if (nl === -1 || header[1] !== 'blob' || !Number.isInteger(size) || nl + 1 + size > buf.length) {
-      throw new HeirloomError('E_INTERNAL', `git cat-file 출력 해석 실패: ${blob.path}`);
-    }
-    out.set(blob.path, buf.subarray(nl + 1, nl + 1 + size).toString('utf8'));
-    at = nl + 1 + size + 1;
-  }
-  return out;
+  const contents = await readBlobs({ cwd, oids: blobs.map((b) => b.oid), timeoutMs });
+  return new Map(blobs.map((b, i) => [b.path, contents[i].toString('utf8')]));
 }
