@@ -33,7 +33,7 @@ The development agent has shell and file write access. Heirloom therefore does n
 A probe run executes the commands of the agent's probes file, the test command and the setup commands, once on the base and once on the head of the change.
 
 - Before anything runs, the dashboard shows every command in full and you allow or deny them (탐침 실행 허락). Your answer is signed with your key and kept in `~/.heirloom/tasks/<taskId>/probe-permits/`; an unsigned or altered file allows nothing.
-- An allowance covers the exact commands (argument lists) in it. The same command later runs in the same repository without asking again; any new or changed command asks again.
+- An allowance covers the exact commands (argument lists) in it, each in its role (setup, probe, tests). The same command in the same role later runs in the same repository without asking again; any new or changed command asks again. A denial holds in its task for the same set of commands, whatever the probe ids or order, even if another task allowed them.
 - An allowance does not cover the repository code a command runs. A test command allowed once runs whatever the tests are at that time, including tests the agent changed later.
 - They run without a shell, in temporary worktrees outside the repository (removed afterwards), with your user's permissions. The network is not limited.
 - The commands are recorded with their outputs in `~/.heirloom/tasks/<taskId>/probes/`, so you can see what ran.

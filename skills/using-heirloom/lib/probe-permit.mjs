@@ -1,9 +1,10 @@
 // The person's allowance of probe commands. A probe run starts commands the agent wrote (setup,
 // probes, tests) with the user's permissions, so before anything runs the person reads every
 // command in the dashboard and allows or denies them. The answer is signed. An allowance
-// covers the exact argument vectors in it: the same command in the same repository later runs
-// without asking again. It does not cover what a command does with the repository's code; a
-// test command that was allowed once runs whatever the tests are at that time.
+// covers the exact argument vectors in it, each in its role: the same command in the same role
+// and repository later runs without asking again. It does not cover what a command does with
+// the repository's code; a test command that was allowed once runs whatever the tests are at
+// that time.
 
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -37,8 +38,8 @@ const PROBING = new Set(['prepared', 'drafted']);
  * @property {string[]} run
  */
 
-/** @param {string[]} run */
-const commandKey = (run) => canonicalJson(run);
+/** @param {ProbeCommand['role']} role @param {string[]} run */
+const commandKey = (role, run) => canonicalJson([role, run]);
 
 /**
  * Every command a probe run of this spec starts, in run order. `setup` is already resolved
@@ -58,7 +59,7 @@ export function probeCommands(spec) {
  * @param {string} taskId
  * @param {ProbeCommand[]} commands
  */
-const requestDigest = (taskId, commands) => sha256Hex(canonicalJson({ taskId, commands: commands.map(({ role, id, run }) => ({ role, id: id ?? null, run })) }));
+const requestDigest = (taskId, commands) => sha256Hex(canonicalJson({ taskId, commands: [...new Set(commands.map((c) => commandKey(c.role, c.run)))].sort() }));
 
 /**
  * The task's waiting request, or null when there is none or the file does not match its own
@@ -123,7 +124,7 @@ async function allowedCommands(home, repoId) {
   }
   for (const id of ids) {
     for (const p of await taskPermits(home, id)) {
-      if (p.decision === 'allowed' && p.repoId === repoId) for (const c of p.commands) allowed.add(commandKey(c.run));
+      if (p.decision === 'allowed' && p.repoId === repoId) for (const c of p.commands) allowed.add(commandKey(c.role, c.run));
     }
   }
   return allowed;
@@ -169,10 +170,10 @@ async function prepareRequest({ home, taskId, spec: rawSpec, specLabel, now }) {
     const sha256 = requestDigest(taskId, commands);
     const answer = await answerTo(home, taskId, sha256);
     if (answer?.decision === 'denied') throw denied(answer);
-    if (commands.every((c) => allowed.has(commandKey(c.run)))) return { spec, sha256, ready: /** @type {const} */ ('remembered') };
+    if (commands.every((c) => allowed.has(commandKey(c.role, c.run)))) return { spec, sha256, ready: /** @type {const} */ ('remembered') };
     if (answer) return { spec, sha256, ready: /** @type {const} */ ('allowed'), permitId: /** @type {string} */ (answer.id) };
 
-    const known = commands.map((c) => ({ ...c, known: allowed.has(commandKey(c.run)) }));
+    const known = commands.map((c) => ({ ...c, known: allowed.has(commandKey(c.role, c.run)) }));
     const fresh = (await readRequest(paths, taskId, input.repo.id))?.sha256 !== sha256;
     if (fresh) {
       const request = { schemaVersion: 1, taskId, repoId: input.repo.id, sha256, requestedAt: now.toISOString(), commands: known };
