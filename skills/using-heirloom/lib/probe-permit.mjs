@@ -61,6 +61,19 @@ export function probeCommands(spec) {
 const requestDigest = (taskId, commands) => sha256Hex(canonicalJson({ taskId, commands: commands.map(({ role, id, run }) => ({ role, id: id ?? null, run })) }));
 
 /**
+ * The task's waiting request, or null when there is none or the file does not match its own
+ * digest, the task or the repository.
+ * @param {ReturnType<typeof taskPaths>} paths
+ * @param {string} taskId
+ * @param {string | undefined} repoId
+ */
+async function readRequest(paths, taskId, repoId) {
+  const request = /** @type {any} */ (await readJson(paths.probePermitRequest));
+  if (request === undefined || validate(probePermitRequestSchema, request).length) return null;
+  return request.taskId === taskId && request.repoId === repoId && request.sha256 === requestDigest(taskId, request.commands) ? request : null;
+}
+
+/**
  * A signed permit, or null when the file is not one (unsigned, tampered, another key).
  * @param {string} home
  * @param {string} file
@@ -160,8 +173,7 @@ async function prepareRequest({ home, taskId, spec: rawSpec, specLabel, now }) {
     if (answer) return { spec, sha256, ready: /** @type {const} */ ('allowed'), permitId: /** @type {string} */ (answer.id) };
 
     const known = commands.map((c) => ({ ...c, known: allowed.has(commandKey(c.run)) }));
-    const current = /** @type {any} */ (await readJson(paths.probePermitRequest));
-    const fresh = current?.sha256 !== sha256;
+    const fresh = (await readRequest(paths, taskId, input.repo.id))?.sha256 !== sha256;
     if (fresh) {
       const request = { schemaVersion: 1, taskId, repoId: input.repo.id, sha256, requestedAt: now.toISOString(), commands: known };
       assertValid(probePermitRequestSchema, request, 'probe permit request');
@@ -237,8 +249,8 @@ export async function runPermittedProbes({ home, taskId, spec: rawSpec, specLabe
  */
 export async function probePermitView({ home, taskId }) {
   const paths = taskPaths(home, taskId);
-  const request = /** @type {any} */ (await readJson(paths.probePermitRequest));
-  if (request === undefined || validate(probePermitRequestSchema, request).length) return null;
+  const request = await readRequest(paths, taskId, (/** @type {any} */ (await readJson(paths.input)))?.repo.id);
+  if (request === null) return null;
   const answer = await answerTo(home, taskId, request.sha256);
   const state = deriveState(await readEvents(paths.events));
   return {
@@ -276,11 +288,12 @@ export async function decideProbePermit({ home, taskId, request: body, keystore,
     if (b.decision === 'denied' && !reason) throw new HeirloomError('E_INPUT', '거절할 때는 이유가 필요함');
     const state = deriveState(await readEvents(paths.events));
     if (!PROBING.has(state ?? '')) throw new HeirloomError('E_CONFLICT', `탐침 실행을 허락할 수 있는 상태가 아님 (현재: ${state ?? '없음'})`);
-    const request = /** @type {any} */ (await readJson(paths.probePermitRequest));
-    if (request === undefined) throw new HeirloomError('E_CONFLICT', '허락을 기다리는 탐침 명령이 없음');
+    const input = /** @type {any} */ (await readJson(paths.input));
+    const request = await readRequest(paths, taskId, input?.repo.id);
+    if (request === null) throw new HeirloomError('E_CONFLICT', '허락을 기다리는 탐침 명령이 없음');
     if (request.sha256 !== b.requestSha256) throw new HeirloomError('E_CONFLICT', '화면이 보던 탐침 명령이 현재 요청과 다름. 화면을 새로 고친다.');
     if (await answerTo(home, taskId, request.sha256)) throw new HeirloomError('E_CONFLICT', '이 탐침 명령에는 이미 답함');
-    const ident = await tryGit(['var', 'GIT_AUTHOR_IDENT'], { cwd: (/** @type {any} */ (await readJson(paths.input)))?.repo.root ?? process.cwd() });
+    const ident = await tryGit(['var', 'GIT_AUTHOR_IDENT'], { cwd: input?.repo.root ?? process.cwd() });
     const record = {
       schemaVersion: 1,
       id: newApprovalId(),
