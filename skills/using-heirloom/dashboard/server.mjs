@@ -18,6 +18,7 @@ import { ensureDir, homePaths, taskPaths } from '../lib/paths.mjs';
 import { refreshPrExpiry } from '../lib/pr-expiry.mjs';
 import { appliedTaskMerged } from '../lib/record-status.mjs';
 import { PATTERNS } from '../lib/schema.mjs';
+import { withTaskLock } from '../lib/task-lock.mjs';
 import { VERSION } from '../lib/version.mjs';
 import { isJudgedDraft, judgeTask, judgeView, recordPathCheck, visibleDraft } from './judge.mjs';
 import { decideProbePermit, permitPending, probePermitView } from '../lib/probe-permit.mjs';
@@ -328,10 +329,12 @@ export async function createDashboardServer(options) {
         const judgment = await judgeTask({ home, taskId, request: body, keystore });
         return json(res, 200, { ok: true, judgment });
       }
-      const state = await appendEvent(taskPaths(home, taskId).events, {
-        type: 'discarded',
-        reason: typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'user',
-      });
+      const state = await withTaskLock(home, taskId, () =>
+        appendEvent(taskPaths(home, taskId).events, {
+          type: 'discarded',
+          reason: typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'user',
+        }),
+      );
       return json(res, 200, { ok: true, state });
     }
     return fail(res, 405, 'E_INPUT', '허용되지 않은 메서드');
