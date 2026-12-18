@@ -75,4 +75,4 @@ Deleting finished task folders also removes them from these numbers.
 | `tasks/<taskId>/draft.initial.json` | Yes. Left by versions before 0.4, no longer used. |
 | `keys/public/` | No: past judgments can no longer be verified. |
 | `ids/` | No: the repository gets new IDs and loses the link to its open tasks. |
-| `keys/private.key` or the keychain entry | A new key is created at the next judgment. Verifying past judgments needs only the public keys. |
+| `keys/private.key` or the keychain entry | A new key is created at the next judgment, as it is when the private key no longer matches `keys/current.json`. Verifying past judgments needs only the public keys. |

@@ -19,6 +19,8 @@ The development agent has shell and file write access. Heirloom therefore does n
   1. the macOS keychain,
   2. Linux `secret-tool` (when a D-Bus session is available),
   3. `~/.heirloom/keys/private.key` (mode 0600).
+
+  If a keychain fails to keep the key, it goes to the file instead, and the dashboard server writes a `warning:` line to `~/.heirloom/server/server.log`. The key reaches the macOS keychain on `security`'s standard input, never on its command line.
 - Old public keys stay in `keys/public/` when the key changes, so past approvals can still be verified.
 
 ## Dashboard server
