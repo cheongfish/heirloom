@@ -56,3 +56,23 @@ test('the private key reaches the macOS keychain on stdin, never on the command 
   for (const call of calls) assert.ok(!call.args.some((/** @type {string} */ arg) => arg.includes(secret)), JSON.stringify(call.args));
   assert.ok(calls.some((call) => call.stdin.includes(secret)));
 });
+
+test('a key the keychain did not keep goes to the file with a process warning', async () => {
+  for (const mode of ['fail', 'drop']) {
+    const { home } = await keychain();
+    process.env.FAKE_SECURITY_MODE = mode;
+    /** @type {string[]} */
+    const warnings = [];
+    /** @param {Error} warning */
+    const onWarning = (warning) => warnings.push(warning.message);
+    process.on('warning', onWarning);
+    try {
+      const signed = await sign(home, record('ap-000000000001'), mac);
+      assert.equal((await ensureSigningKey(home, mac)).storage, 'file', mode);
+      assert.deepEqual(await verify(home, signed), { ok: true }, mode);
+    } finally {
+      process.off('warning', onWarning);
+    }
+    assert.ok(warnings.some((message) => message.includes(path.join(home, 'keys', 'private.key'))), `${mode}: ${JSON.stringify(warnings)}`);
+  }
+});
