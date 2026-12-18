@@ -188,16 +188,16 @@ async function checkDraftV3({ root, input, draft, repoFiles, diffs, conversation
     ...(isObject(enriched.compare) && isObject(enriched.compare.evidence) ? [{ e: enriched.compare.evidence, at: '$.compare.evidence' }] : []),
     ...(Array.isArray(enriched.steps) ? enriched.steps : []).map((/** @type {any} */ s, /** @type {number} */ i) => (isObject(s) && isObject(s.evidence) ? { e: s.evidence, at: `$.steps[${i}].evidence` } : null)).filter(Boolean),
   ];
-  /** @type {Map<string, any>} */
-  const probeById = new Map();
+  /** @type {Map<string, any> | null} */
+  let probeById = null;
   if (cited.length || enriched.probeSetHash !== undefined) {
     if (!probes) errors.push('$.probeSetHash: 탐침 실행 기록이 없음. 실행 확인을 붙이려면 probe.mjs로 탐침을 먼저 실행한다');
     else if (probes.inputSourceHash !== input.source.hash) errors.push('$.probeSetHash: 탐침 실행 기록이 지금 인계 입력의 소스 상태와 다름. prepare를 다시 실행했다면 probe.mjs도 다시 실행한다');
     else if (enriched.probeSetHash !== probes.probeSetHash) errors.push(`$.probeSetHash: 마지막 탐침 실행(${probes.probeSetHash})과 다름. probe.mjs 결과의 probeSetHash를 쓴다`);
-    else for (const p of probes.probes) probeById.set(p.id, p);
+    else probeById = new Map(probes.probes.map((/** @type {any} */ p) => [p.id, p]));
   }
   for (const { e, at } of /** @type {{ e: any, at: string }[]} */ (cited)) {
-    if (!probeById.size || typeof e.probe !== 'string' || typeof e.text !== 'string') continue;
+    if (!probeById || typeof e.probe !== 'string' || typeof e.text !== 'string') continue;
     const p = probeById.get(e.probe);
     if (!p) {
       errors.push(`${at}.probe: 실행된 탐침이 아님 (${e.probe})`);
