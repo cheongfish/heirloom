@@ -51,6 +51,18 @@ test('hooks.json wires SessionStart (startup|resume|clear|compact), Stop and Pre
   assert.match(config.hooks.PreToolUse[0].hooks[0].command, /run-hook\.cmd" pre-tool-use$/);
 });
 
+test('run-hook.cmd on Windows looks for Git Bash under %ProgramFiles% and next to git on PATH, and prints {} for Antigravity and Cursor without it', async () => {
+  const text = await readFile(RUN_HOOK, 'utf8');
+  const windows = text.slice(0, text.indexOf('\nCMDBLOCK\n')).split(/\r?\n/);
+  assert.ok(windows.some((l) => l.includes('if exist "%ProgramFiles%\\Git\\bin\\bash.exe"')), 'checks %ProgramFiles%');
+  assert.ok(windows.some((l) => /where git\.exe/.test(l) && l.includes('..\\bin\\bash.exe')), 'derives Git Bash from git.exe on PATH');
+  for (const host of ['antigravity', 'cursor']) {
+    assert.ok(windows.includes(`if not defined BASH_EXE if /i "%~2"=="${host}" echo {}`), host);
+  }
+  const quit = windows.indexOf('if not defined BASH_EXE exit /b 0');
+  assert.ok(windows.findIndex((l) => l.endsWith('echo {}')) < quit, 'prints {} before giving up');
+});
+
 test('session-start without Node injects a one-line notice and exits 0', { skip }, () => {
   const r = runHook('session-start', { env: { PATH: '', HEIRLOOM_NODE: undefined } });
   assert.equal(r.status, 0);
