@@ -264,7 +264,7 @@ async function checkDraftV3({ root, input, draft, repoFiles, diffs, conversation
 
   checkCompare(enriched.compare, new Set(flow.map((/** @type {any} */ n) => n.id)), errors);
 
-  const decisionCheck = decisionChecker({ root, repoFiles, probes, errors });
+  const decisionCheck = decisionChecker({ root, repoFiles, probes, sourceHash: input.source.hash, errors });
   const decisions = Array.isArray(enriched.decisions) ? enriched.decisions : [];
   uniqueIds(decisions, '$.decisions', errors, '결정 제안');
   for (let i = 0; i < decisions.length; i += 1) {
@@ -370,9 +370,9 @@ export const hasSymbol = (text, symbol) => new RegExp(`(^|[^\\p{L}\\p{N}_$])${es
  * Checks of what a decision record would rest on: its scope matches repository
  * files, its anchor files and symbols exist, its test anchors passed on head in the recorded
  * test run, and a replaced or retired record exists.
- * @param {{ root: string, repoFiles: string[], probes: any, errors: string[] }} options
+ * @param {{ root: string, repoFiles: string[], probes: any, sourceHash: string, errors: string[] }} options
  */
-function decisionChecker({ root, repoFiles, probes, errors }) {
+function decisionChecker({ root, repoFiles, probes, sourceHash, errors }) {
   const files = new Set(repoFiles);
   /** @type {Set<string> | null} */
   let known = null;
@@ -387,6 +387,7 @@ function decisionChecker({ root, repoFiles, probes, errors }) {
         if (!hasSymbol(text, a.symbol)) errors.push(`${at}.symbol: ${a.file}에 없는 이름 (${a.symbol})`);
       }
       if (typeof a.test === 'string') {
+        if (probes && probes.inputSourceHash !== sourceHash) return void errors.push(`${at}.test: 탐침 실행 기록이 지금 인계 입력의 소스 상태와 다름. prepare를 다시 실행했다면 probe.mjs도 다시 실행한다`);
         if (!results) return void errors.push(`${at}.test: 테스트별 결과가 기록된 탐침 실행이 없음. probes.json의 tests로 테스트를 함께 돌린다`);
         const r = results[a.test];
         if (!r) return void errors.push(`${at}.test: head 테스트 결과에 없는 테스트 (${a.test})`);
