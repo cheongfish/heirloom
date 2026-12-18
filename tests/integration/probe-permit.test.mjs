@@ -240,3 +240,18 @@ test('a request file changed after it was written is not signed', async () => {
   assert.deepEqual(/** @type {any} */ (await readJson(paths.probePermitRequest)).commands, original.commands, 'the next run writes the request again');
   assert.equal(await decide(), 'ok');
 });
+
+test('a denial in this task holds even when another task of the repository allowed the same commands', async () => {
+  const { repo, home, taskId } = await preparedTask();
+  const wt = path.join(await tempDir('wt'), 'other');
+  repo.git('worktree', 'add', '-q', '-b', 'other', wt);
+  await writeFile(path.join(wt, 'src/a.mjs'), 'export const a = 3;\n');
+  spawnSync('git', ['commit', '-qam', 'b'], { cwd: wt });
+  const other = (await prepareHandoff({ cwd: wt, home, manual: true })).taskId;
+  const ask = async (/** @type {string} */ id) => /** @type {any} */ (await runPermittedProbes({ home, taskId: id, spec: SPEC, timeoutMs: 0, ...screen() })).permission.requestSha256;
+
+  await decideProbePermit({ home, taskId, request: { requestSha256: await ask(taskId), decision: 'denied', reason: '이 작업에서는 안 됨' } });
+  await decideProbePermit({ home, taskId: other, request: { requestSha256: await ask(other), decision: 'allowed' } });
+  await assert.rejects(runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 0, ...screen() }), (/** @type {any} */ e) => e.code === 'E_INPUT' && /이 작업에서는 안 됨/.test(e.message));
+  assert.equal(await exists(path.join(taskPaths(home, taskId).probes, 'result.json')), false);
+});
