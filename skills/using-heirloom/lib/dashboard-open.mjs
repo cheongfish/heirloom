@@ -11,6 +11,7 @@ import { HeirloomError } from './errors.mjs';
 import { appendEvent, deriveState, isTerminal, readEvents } from './events.mjs';
 import { readJson } from './fsx.mjs';
 import { taskPaths } from './paths.mjs';
+import { PATTERNS } from './schema.mjs';
 import { ensureServer } from './server-control.mjs';
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -42,6 +43,9 @@ export async function openDashboard({ home, taskId, once = false, ensure = ensur
       throw new HeirloomError('E_INPUT', `작업이 없음: ${taskId}`);
     }
     input = /** @type {any} */ (await readJson(paths.input));
+    if (input && !(PATTERNS.repoId.test(input.repo?.id) && PATTERNS.worktreeId.test(input.worktree?.id))) {
+      throw new HeirloomError('E_INPUT', `input.json의 저장소 또는 워크트리 ID가 올바르지 않음: ${taskId}`);
+    }
   }
 
   const server = await ensure({ home, pluginRoot: PLUGIN_ROOT });
