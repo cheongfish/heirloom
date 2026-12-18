@@ -1,7 +1,7 @@
-// Atomic writes, mkdir-based locks and JSON/JSONL helpers.
+// Atomic writes, owner-file locks and JSON/JSONL helpers.
 
 import { randomBytes } from 'node:crypto';
-import { appendFile, mkdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { HeirloomError } from './errors.mjs';
@@ -63,9 +63,12 @@ export async function readJson(file) {
 /** @param {number} ms */
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** @param {unknown} err */
+const errCode = (err) => /** @type {NodeJS.ErrnoException} */ (err).code;
+
 /**
- * Run `fn` while holding `<target>.lock/`. The holder touches the lock every `staleMs / 3`, so a
- * lock untouched for `staleMs` was abandoned.
+ * Run `fn` while holding `<target>.lock/`. The holder is the caller that created `owner` in it
+ * and touches `owner` every `staleMs / 3`, so an `owner` untouched for `staleMs` was abandoned.
  * @template T
  * @param {string} target
  * @param {() => Promise<T>} fn
@@ -75,24 +78,21 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function withLock(target, fn, options = {}) {
   const { staleMs = 30_000, timeoutMs = 10_000, retryMs = 25 } = options;
   const lockDir = `${target}.lock`;
+  const owner = path.join(lockDir, 'owner');
+  const token = randomBytes(8).toString('hex');
   await ensureDir(path.dirname(target));
   const started = Date.now();
   for (;;) {
     try {
-      await mkdir(lockDir);
+      await mkdir(lockDir).catch((err) => {
+        if (errCode(err) !== 'EEXIST') throw err;
+      });
+      await writeFile(owner, token, { flag: 'wx', mode: 0o600 });
       break;
     } catch (err) {
-      if (/** @type {NodeJS.ErrnoException} */ (err).code !== 'EEXIST') throw err;
+      if (errCode(err) !== 'EEXIST' && errCode(err) !== 'ENOENT') throw err;
     }
-    try {
-      const { mtimeMs } = await stat(lockDir);
-      if (Date.now() - mtimeMs > staleMs) {
-        await rm(lockDir, { recursive: true, force: true });
-        continue;
-      }
-    } catch {
-      continue; // released between mkdir and stat
-    }
+    if (await reclaimAbandoned(owner, staleMs)) continue;
     if (Date.now() - started > timeoutMs) {
       throw new HeirloomError('E_TRANSIENT', `잠금을 얻지 못함: ${lockDir}`, {
         hint: '다른 Heirloom 프로세스가 끝난 뒤 다시 시도한다. 프로세스가 없는데 남아 있다면 잠금 디렉터리를 지운다.',
@@ -102,14 +102,46 @@ export async function withLock(target, fn, options = {}) {
   }
   const heartbeat = setInterval(() => {
     const now = new Date();
-    utimes(lockDir, now, now).catch(() => {});
+    utimes(owner, now, now).catch(() => {});
   }, staleMs / 3);
   heartbeat.unref();
   try {
     return await fn();
   } finally {
     clearInterval(heartbeat);
-    await rm(lockDir, { recursive: true, force: true });
+    if ((await readFile(owner, 'utf8').catch(() => null)) === token) {
+      await rm(owner, { force: true });
+      await rmdir(lockDir).catch(() => {});
+    }
+  }
+}
+
+/**
+ * Remove an abandoned `owner`. Callers that saw the same holder abandoned take turns through a
+ * claim named after it, so none of them removes the `owner` of a later holder.
+ * @param {string} owner
+ * @param {number} staleMs
+ * @returns {Promise<boolean>} whether an abandoned `owner` was removed
+ */
+async function reclaimAbandoned(owner, staleMs) {
+  const abandonedHolder = async () => {
+    const { mtimeMs } = await stat(owner);
+    return Date.now() - mtimeMs > staleMs ? readFile(owner, 'utf8') : null;
+  };
+  const holder = await abandonedHolder().catch(() => null);
+  if (holder === null) return false;
+  const claim = path.join(path.dirname(owner), `reclaim-${holder}`);
+  try {
+    await mkdir(claim);
+  } catch {
+    return false;
+  }
+  try {
+    if ((await abandonedHolder().catch(() => null)) !== holder) return false;
+    await rm(owner, { force: true });
+    return true;
+  } finally {
+    await rmdir(claim).catch(() => {});
   }
 }
 
