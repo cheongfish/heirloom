@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { symlink, writeFile } from 'node:fs/promises';
+import { chmod, readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { makeRepo, cloneRepo, tempDir } from '../helpers/git-fixture.mjs';
@@ -205,6 +205,34 @@ test('readTreeTexts rejects cut-off cat-file output instead of returning part of
       output,
     );
   }
+});
+
+test('computeCommitState reads any number of files with the same few git runs and matches the working tree', { skip: process.platform === 'win32' }, async (t) => {
+  const repo = await makeRepo({ 'README.txt': 'hello\n', 'gone.txt': 'bye\n', 'tool.sh': 'echo 1\n' });
+  t.after(() => repo.cleanup());
+  const mergeBase = repo.git('rev-parse', 'HEAD');
+  await repo.write('one.txt', '1\n');
+  repo.commitAll('one file');
+  const oneFile = repo.git('rev-parse', 'HEAD');
+  for (let i = 0; i < 60; i += 1) await repo.write(`src/f${i}.txt`, `file ${i}\n`);
+  await repo.write('README.txt', 'hello again\n');
+  await writeFile(path.join(repo.dir, 'bin.dat'), Buffer.from([0, 255, 10, 13, 0]));
+  await repo.write('.heirloom/decisions/d-00000000.md', 'ignored\n');
+  await repo.remove('gone.txt');
+  await chmod(path.join(repo.dir, 'tool.sh'), 0o755);
+  await symlink('README.txt', path.join(repo.dir, 'link'));
+  repo.commitAll('many files');
+  assert.deepEqual(await computeCommitState({ root: repo.dir, mergeBase, commit: 'HEAD' }), await computeSourceState({ root: repo.dir, mergeBase }));
+
+  const log = path.join(await tempDir('git-runs'), 'log');
+  await fakeGit(t, 'echo run >> "$GIT_RUN_LOG"\nPATH="$REAL_PATH" exec git "$@"', { GIT_RUN_LOG: log, REAL_PATH: process.env.PATH });
+  /** @param {string} commit */
+  const runs = async (commit) => {
+    await writeFile(log, '');
+    await computeCommitState({ root: repo.dir, mergeBase, commit });
+    return (await readFile(log, 'utf8')).split('\n').filter(Boolean).length;
+  };
+  assert.equal(await runs('HEAD'), await runs(oneFile));
 });
 
 test('hashEntries is order independent and sensitive to status', () => {
