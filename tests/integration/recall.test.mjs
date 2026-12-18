@@ -213,7 +213,7 @@ test('without a resolvable base branch the merge state is unknown and worktree f
   const repo = await makeRepo({ 'src/a.mjs': 'export const a = 1;\n', 'test/a.test.mjs': A_TEST });
   await repo.write(recordFile('d-00000001'), decisionText('d-00000001'));
   const home = await tempDir('home');
-  const view = await recordView({ cwd: repo.dir, home });
+  const view = await recordView({ info: await repoInfo(repo.dir), home });
   assert.equal(view.merge.status, 'unknown');
   assert.match(String(view.merge.reason), /원격이 없어/);
   const out = await recall({ cwd: repo.dir, home, paths: ['src/a.mjs'] });

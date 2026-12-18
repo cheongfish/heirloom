@@ -140,7 +140,7 @@ export async function recall({ cwd, home, paths = [], topics = [], ids = [], lim
   }
   const query = { paths: queryPaths, topics, ids };
 
-  const view = await recordView({ cwd: info.root, home });
+  const view = await recordView({ info, home });
   const runs = await lastTestRuns(home, info);
 
   const candidates = [];

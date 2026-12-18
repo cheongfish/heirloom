@@ -41,10 +41,11 @@ export async function lastTestRuns(home, info) {
 }
 
 /**
- * The part of a test name the test file spells out: the last segment of "suite > test".
+ * The part of a test name the test file spells out: without the " #N" of a repeated name, the
+ * last segment of "suite > test" or of a pytest node id, without pytest parameters.
  * @param {string} name
  */
-const ownName = (name) => name.split(' > ').at(-1) ?? name;
+const ownName = (name) => name.replace(/ #\d+$/, '').replace(/^.*(?: > |::)/, '').replace(/\[.*\]$/, '');
 
 /**
  * Check a record's anchors in the working tree.

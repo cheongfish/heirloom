@@ -4,8 +4,8 @@
 // (`hookSpecificOutput.additionalContext`, `decision: "block"`, `stop_hook_active`), so the
 // plugin shares hooks/hooks.json with Claude Code. Its PreToolUse hook gets shell calls as
 // `tool_name: "Bash"` and takes the same deny output (the reason must not be empty). Its
-// `tool_input` documents only `command`, and `cwd` is the session's folder, so a `workdir` the
-// shell call names is not seen. The transcript differs: Codex has no file reading tool. Files
+// `tool_input` has only `command`; `cwd` is the folder the shell call runs in (its `workdir`).
+// The transcript differs: Codex has no file reading tool. Files
 // are read with shell commands, recorded as text, often inside the
 // JavaScript `exec` tool (`tools.exec_command({cmd:"cat …",workdir:"…"})`).
 

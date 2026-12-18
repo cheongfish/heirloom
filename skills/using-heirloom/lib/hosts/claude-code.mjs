@@ -57,7 +57,7 @@ export function denyOutput(message) {
  */
 export function transcriptCalls(entry) {
   const content = entry?.message?.content;
-  if (!Array.isArray(content)) return [];
+  if (entry?.type !== 'assistant' || !Array.isArray(content)) return [];
   /** @type {TranscriptCall[]} */
   const calls = [];
   for (const part of content) {

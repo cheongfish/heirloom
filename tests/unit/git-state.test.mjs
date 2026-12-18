@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { symlink } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { chmod, readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { makeRepo, cloneRepo } from '../helpers/git-fixture.mjs';
-import { repoInfo, resolveBase, changedFiles } from '../../skills/using-heirloom/lib/git.mjs';
-import { computeSourceState, hashEntries, hashMaterial } from '../../skills/using-heirloom/lib/state.mjs';
+import { makeRepo, cloneRepo, tempDir } from '../helpers/git-fixture.mjs';
+import { changedFiles, gitBytes, readTreeTexts, repoInfo, resolveBase } from '../../skills/using-heirloom/lib/git.mjs';
+import { computeCommitState, computeSourceState, hashEntries, hashMaterial } from '../../skills/using-heirloom/lib/state.mjs';
 
 /** @param {import('../helpers/git-fixture.mjs').Repo} repo */
 async function branchWithChanges(repo) {
@@ -135,6 +136,103 @@ test('computeSourceState: deleted files and symlinks are hashed deterministicall
     assert.equal(link?.status, 'A');
     assert.match(/** @type {string} */ (link?.sha256), /^[0-9a-f]{64}$/);
   }
+});
+
+test('source and commit state change with the commit a submodule points at', async (t) => {
+  const sub = await makeRepo({ 'lib.txt': 'v1\n' });
+  const repo = await makeRepo();
+  t.after(() => Promise.all([sub.cleanup(), repo.cleanup()]));
+  const mergeBase = repo.git('rev-parse', 'HEAD');
+  repo.git('-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', sub.dir, 'vendor/sub');
+  repo.commitAll('add submodule');
+  const first = await computeSourceState({ root: repo.dir, mergeBase });
+  assert.deepEqual(await computeCommitState({ root: repo.dir, mergeBase, commit: 'HEAD' }), first);
+
+  const inner = path.join(repo.dir, 'vendor/sub');
+  await writeFile(path.join(inner, 'lib.txt'), 'v2\n');
+  execFileSync('git', ['commit', '-q', '-am', 'v2'], { cwd: inner });
+  const moved = await computeSourceState({ root: repo.dir, mergeBase });
+  assert.notEqual(moved.hash, first.hash, 'a new submodule commit in the working tree');
+
+  repo.commitAll('bump submodule');
+  const committed = await computeCommitState({ root: repo.dir, mergeBase, commit: 'HEAD' });
+  assert.notEqual(committed.hash, first.hash, 'a new submodule commit in a commit');
+  assert.deepEqual(committed, moved);
+
+  repo.git('submodule', '-q', 'deinit', '-f', 'vendor/sub');
+  assert.deepEqual(await computeSourceState({ root: repo.dir, mergeBase }), committed, 'a submodule that is not checked out');
+});
+
+/**
+ * Run a shell-script `git` instead of the real one for the rest of the test, with `env` set.
+ * @param {import('node:test').TestContext} t
+ * @param {string} script
+ * @param {Record<string, string | undefined>} env
+ */
+async function fakeGit(t, script, env = {}) {
+  const dir = await tempDir('fake-git');
+  await writeFile(path.join(dir, 'git'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  const saved = Object.fromEntries(['PATH', ...Object.keys(env)].map((k) => [k, process.env[k]]));
+  const set = (/** @type {Record<string, string | undefined>} */ vars) => {
+    for (const [k, v] of Object.entries(vars)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  };
+  set({ ...env, PATH: `${dir}${path.delimiter}${process.env.PATH}` });
+  t.after(() => set(saved));
+}
+
+test('gitBytes runs git like git(): no prompt, C locale, timeout, input errors', { skip: process.platform === 'win32' }, async (t) => {
+  const outside = await tempDir('not-a-repo');
+  await assert.rejects(gitBytes(['cat-file', 'blob', 'HEAD:x'], { cwd: outside }), (err) => /** @type {any} */ (err).code === 'E_INPUT');
+
+  await fakeGit(t, '[ "$1" = sleep ] && exec sleep 5\nprintf "%s %s" "$GIT_TERMINAL_PROMPT" "$LC_ALL"', { GIT_TERMINAL_PROMPT: undefined, LC_ALL: 'en_US.UTF-8' });
+  assert.equal((await gitBytes(['env'], { cwd: outside })).toString(), '0 C');
+  const started = Date.now();
+  await assert.rejects(gitBytes(['sleep'], { cwd: outside, timeoutMs: 200 }));
+  assert.ok(Date.now() - started < 3000, 'stopped at the timeout');
+});
+
+test('readTreeTexts rejects cut-off cat-file output instead of returning part of a file', { skip: process.platform === 'win32' }, async (t) => {
+  const oid = '0123456789abcdef0123456789abcdef01234567';
+  await fakeGit(t, `[ "$1" = ls-tree ] && exec printf '100644 blob ${oid}\\t.heirloom/a.md\\0'\ncat >/dev/null\nprintf "$FAKE_CAT_FILE"`, { FAKE_CAT_FILE: '' });
+  for (const output of [`${oid} blob 12`, `${oid} blob 12\\nshort`]) {
+    process.env.FAKE_CAT_FILE = output;
+    await assert.rejects(
+      readTreeTexts({ cwd: await tempDir('fake-tree'), ref: 'HEAD', dirs: ['.heirloom'] }),
+      (err) => /** @type {any} */ (err).code === 'E_INTERNAL',
+      output,
+    );
+  }
+});
+
+test('computeCommitState reads any number of files with the same few git runs and matches the working tree', { skip: process.platform === 'win32' }, async (t) => {
+  const repo = await makeRepo({ 'README.txt': 'hello\n', 'gone.txt': 'bye\n', 'tool.sh': 'echo 1\n' });
+  t.after(() => repo.cleanup());
+  const mergeBase = repo.git('rev-parse', 'HEAD');
+  await repo.write('one.txt', '1\n');
+  repo.commitAll('one file');
+  const oneFile = repo.git('rev-parse', 'HEAD');
+  for (let i = 0; i < 60; i += 1) await repo.write(`src/f${i}.txt`, `file ${i}\n`);
+  await repo.write('README.txt', 'hello again\n');
+  await writeFile(path.join(repo.dir, 'bin.dat'), Buffer.from([0, 255, 10, 13, 0]));
+  await repo.write('.heirloom/decisions/d-00000000.md', 'ignored\n');
+  await repo.remove('gone.txt');
+  await chmod(path.join(repo.dir, 'tool.sh'), 0o755);
+  await symlink('README.txt', path.join(repo.dir, 'link'));
+  repo.commitAll('many files');
+  assert.deepEqual(await computeCommitState({ root: repo.dir, mergeBase, commit: 'HEAD' }), await computeSourceState({ root: repo.dir, mergeBase }));
+
+  const log = path.join(await tempDir('git-runs'), 'log');
+  await fakeGit(t, 'echo run >> "$GIT_RUN_LOG"\nPATH="$REAL_PATH" exec git "$@"', { GIT_RUN_LOG: log, REAL_PATH: process.env.PATH });
+  /** @param {string} commit */
+  const runs = async (commit) => {
+    await writeFile(log, '');
+    await computeCommitState({ root: repo.dir, mergeBase, commit });
+    return (await readFile(log, 'utf8')).split('\n').filter(Boolean).length;
+  };
+  assert.equal(await runs('HEAD'), await runs(oneFile));
 });
 
 test('hashEntries is order independent and sensitive to status', () => {

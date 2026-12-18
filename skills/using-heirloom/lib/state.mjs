@@ -6,7 +6,7 @@ import { lstat, readFile, readlink } from 'node:fs/promises';
 import path from 'node:path';
 
 import { HeirloomError } from './errors.mjs';
-import { changedFiles, git, gitBytes, tryGit } from './git.mjs';
+import { changedFiles, git, readBlobs, tryGit } from './git.mjs';
 import { REPO_DIR } from './paths.mjs';
 
 /** @typedef {{ path: string, status: 'A' | 'M' | 'D', sha256: string }} FileState */
@@ -27,8 +27,20 @@ export function hashEntries(files) {
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 /**
+ * Commit a submodule directory points at: its checked-out HEAD, else the superproject's index entry.
+ * @param {string} abs
+ * @returns {Promise<string>}
+ */
+async function gitlinkOid(abs) {
+  const checkedOut = await lstat(path.join(abs, '.git')).then(() => true, () => false);
+  if (checkedOut) return (await tryGit(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: abs })) ?? '';
+  const entry = await git(['ls-files', '-s', '-z', '--', path.basename(abs)], { cwd: path.dirname(abs) });
+  return entry.split(' ')[1] ?? '';
+}
+
+/**
  * Content hash of one working-tree entry. Raw bytes for files, the link target for
- * symlinks, and a marker for directories (submodules). Null when the entry is gone.
+ * symlinks, and the commit a directory (submodule) points at. Null when the entry is gone.
  * @param {string} abs
  * @returns {Promise<string | null>}
  */
@@ -41,7 +53,7 @@ export async function hashEntry(abs) {
     throw err;
   }
   if (info.isSymbolicLink()) return sha256(`symlink\0${await readlink(abs)}`);
-  if (info.isDirectory()) return sha256('directory');
+  if (info.isDirectory()) return sha256(`gitlink\0${await gitlinkOid(abs)}`);
   return sha256(await readFile(abs));
 }
 
@@ -88,24 +100,28 @@ export async function hashMaterial(root, ref) {
 export async function computeCommitState({ root, mergeBase, commit }) {
   const resolved = await tryGit(['rev-parse', '--verify', '-q', `${commit}^{commit}`], { cwd: root });
   if (!resolved) throw new HeirloomError('E_INPUT', `커밋을 찾을 수 없음: ${commit}`);
-  const diff = (await git(['diff', '--name-status', '-z', '--no-renames', mergeBase, resolved, '--'], { cwd: root })).split('\0');
+  const diff = (await git(['diff', '--raw', '--no-abbrev', '-z', '--no-renames', mergeBase, resolved, '--'], { cwd: root })).split('\0');
+  /** @type {{ path: string, letter: string, mode: string, object: string }[]} */
+  const entries = [];
+  for (let i = 0; i + 1 < diff.length; i += 2) {
+    const file = diff[i + 1];
+    if (!diff[i] || !file || file.startsWith(`${REPO_DIR}/`)) continue;
+    const [, mode, , object, letter] = diff[i].split(' ');
+    entries.push({ path: file, letter, mode, object });
+  }
+  const contents = await readBlobs({ cwd: root, oids: entries.filter((e) => e.letter !== 'D' && e.mode !== '160000').map((e) => e.object) });
   /** @type {FileState[]} */
   const files = [];
-  for (let i = 0; i + 1 < diff.length; i += 2) {
-    const letter = diff[i];
-    const file = diff[i + 1];
-    if (!letter || !file || file.startsWith(`${REPO_DIR}/`)) continue;
+  let next = 0;
+  for (const { path: file, letter, mode, object } of entries) {
     if (letter === 'D') {
       files.push({ path: file, status: 'D', sha256: 'deleted' });
       continue;
     }
-    const entry = (await git(['ls-tree', '-z', resolved, '--', file], { cwd: root })).split('\0')[0];
-    const [meta] = entry.split('\t');
-    const [mode, , object] = meta.split(' ');
     let digest;
-    if (mode === '160000') digest = sha256('directory');
+    if (mode === '160000') digest = sha256(`gitlink\0${object}`);
     else {
-      const bytes = await gitBytes(['cat-file', 'blob', object], { cwd: root });
+      const bytes = contents[next++];
       digest = mode === '120000' ? sha256(`symlink\0${bytes.toString('utf8')}`) : sha256(bytes);
     }
     files.push({ path: file, status: letter === 'A' ? 'A' : 'M', sha256: digest });

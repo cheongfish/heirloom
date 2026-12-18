@@ -116,7 +116,8 @@ export function parsePytest(text) {
 const JEST_STATUS = /** @type {Record<string, TestStatus>} */ ({ passed: 'pass', failed: 'fail', pending: 'skip', skipped: 'skip', todo: 'skip', disabled: 'skip' });
 
 /**
- * `jest --json` (add `--testLocationInResults` for line numbers). Names are "file > full name".
+ * `jest --json` (add `--testLocationInResults` for line numbers). Names are "file > describe >
+ * test", each title as the test file spells it.
  * @param {string} text
  * @param {string[]} roots
  * @returns {TestResults | null}
@@ -139,7 +140,8 @@ export function parseJestJson(text, roots) {
       const status = JEST_STATUS[a.status];
       if (!status) continue;
       const line = a.location?.line;
-      add(results, `${rel} > ${a.fullName ?? a.title}`, { status, location: Number.isInteger(line) ? `${rel}:${line}` : rel || null });
+      const titles = Array.isArray(a.ancestorTitles) && typeof a.title === 'string' ? [...a.ancestorTitles, a.title] : [a.fullName ?? a.title];
+      add(results, [rel, ...titles].join(' > '), { status, location: Number.isInteger(line) ? `${rel}:${line}` : rel || null });
     }
   }
   return Object.keys(results).length ? results : null;

@@ -219,6 +219,11 @@ test('transcriptCalls / transcriptUtterances (Cursor): Read paths and shell comm
   assert.deepEqual(transcriptCalls(assistant), [{ read: '/w/docs/specs/a.md' }, { text: 'cat docs/specs/b.md workdir:"/w"' }]);
 });
 
+test('transcriptCalls: a Cursor Read with file_path counts once, not again as a Claude Code line', () => {
+  const line = { role: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/w/docs/specs/a.md' } }] } };
+  assert.deepEqual(transcriptCalls(line), [{ read: '/w/docs/specs/a.md' }]);
+});
+
 test('transcriptFromEnv: the Cursor agent shell names its own transcript; other environments give none', () => {
   assert.equal(transcriptFromEnv({ CURSOR_CONVERSATION_ID: 'abc', AGENT_TRANSCRIPTS: '/p/agent-transcripts' }), '/p/agent-transcripts/abc/abc.jsonl');
   assert.equal(transcriptFromEnv({ CURSOR_CONVERSATION_ID: 'abc' }), null);

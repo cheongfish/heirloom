@@ -10,8 +10,13 @@ setlocal
 set "HOOK_DIR=%~dp0"
 set "BASH_EXE="
 if exist "C:\Program Files\Git\bin\bash.exe" set "BASH_EXE=C:\Program Files\Git\bin\bash.exe"
+if not defined BASH_EXE if exist "%ProgramFiles%\Git\bin\bash.exe" set "BASH_EXE=%ProgramFiles%\Git\bin\bash.exe"
 if not defined BASH_EXE if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\Programs\Git\bin\bash.exe" set "BASH_EXE=%LOCALAPPDATA%\Programs\Git\bin\bash.exe"
+REM Git elsewhere: its bash is in bin\ next to cmd\git.exe. "where bash.exe" would find the WSL launcher first.
+if not defined BASH_EXE for /f "delims=" %%G in ('where git.exe 2^>nul') do if not defined BASH_EXE if exist "%%~dpG..\bin\bash.exe" set "BASH_EXE=%%~dpG..\bin\bash.exe"
 REM Without bash the hook is skipped; Heirloom then works only through manual handoff.
+if not defined BASH_EXE if /i "%~2"=="antigravity" echo {}
+if not defined BASH_EXE if /i "%~2"=="cursor" echo {}
 if not defined BASH_EXE exit /b 0
 "%BASH_EXE%" "%HOOK_DIR%%~1" %2
 exit /b %ERRORLEVEL%

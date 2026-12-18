@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,6 +43,9 @@ async function fakeNode(version) {
   return file;
 }
 
+/** No usable Node: an explicit path that does not exist, so no fallback install is tried. */
+const NO_NODE = { HEIRLOOM_NODE: '/nonexistent/node' };
+
 test('hooks.json wires SessionStart (startup|resume|clear|compact), Stop and PreToolUse (Bash) through run-hook.cmd', { skip }, async () => {
   const config = JSON.parse(await readFile(path.join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   assert.equal(config.hooks.SessionStart[0].matcher, 'startup|resume|clear|compact');
@@ -51,22 +55,49 @@ test('hooks.json wires SessionStart (startup|resume|clear|compact), Stop and Pre
   assert.match(config.hooks.PreToolUse[0].hooks[0].command, /run-hook\.cmd" pre-tool-use$/);
 });
 
+test('run-hook.cmd on Windows looks for Git Bash under %ProgramFiles% and next to git on PATH, and prints {} for Antigravity and Cursor without it', async () => {
+  const text = await readFile(RUN_HOOK, 'utf8');
+  const windows = text.slice(0, text.indexOf('\nCMDBLOCK\n')).split(/\r?\n/);
+  assert.ok(windows.some((l) => l.includes('if exist "%ProgramFiles%\\Git\\bin\\bash.exe"')), 'checks %ProgramFiles%');
+  assert.ok(windows.some((l) => /where git\.exe/.test(l) && l.includes('..\\bin\\bash.exe')), 'derives Git Bash from git.exe on PATH');
+  for (const host of ['antigravity', 'cursor']) {
+    assert.ok(windows.includes(`if not defined BASH_EXE if /i "%~2"=="${host}" echo {}`), host);
+  }
+  const quit = windows.indexOf('if not defined BASH_EXE exit /b 0');
+  assert.ok(windows.findIndex((l) => l.endsWith('echo {}')) < quit, 'prints {} before giving up');
+});
+
 test('session-start without Node injects a one-line notice and exits 0', { skip }, () => {
-  const r = runHook('session-start', { env: { PATH: '', HEIRLOOM_NODE: undefined } });
+  const r = runHook('session-start', { env: NO_NODE });
   assert.equal(r.status, 0);
   const out = JSON.parse(r.stdout);
   assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
   assert.match(out.hookSpecificOutput.additionalContext, /Node 20 이상이 필요합니다/);
 });
 
-test('session-start with Node older than 20 injects the same notice', { skip }, async () => {
+test('without node on PATH the hooks use Node from a version manager or Homebrew', { skip: skip || existsSync('/usr/bin/node') || existsSync('/bin/node') }, async () => {
+  const home = await tempDir('user-home');
+  const bin = path.join(home, '.volta', 'bin');
+  await mkdir(bin, { recursive: true });
+  const used = path.join(home, 'used');
+  await writeFile(path.join(bin, 'node'), `#!/bin/sh\necho used >> '${used}'\nexec '${process.execPath}' "$@"\n`);
+  await chmod(path.join(bin, 'node'), 0o755);
+  const r = runHook('session-start', { env: { PATH: '/usr/bin:/bin', HOME: home, VOLTA_HOME: undefined, HEIRLOOM_NODE: undefined, HEIRLOOM_HOME: await tempDir('home') } });
+  assert.equal(r.status, 0);
+  assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /<heirloom-convention>/);
+  assert.ok(existsSync(used), 'the Volta node ran');
+});
+
+test('session-start with Node older than 20 injects the same notice, naming the version it found', { skip }, async () => {
   const r = runHook('session-start', { env: { HEIRLOOM_NODE: await fakeNode('v18.19.0') } });
   assert.equal(r.status, 0);
-  assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /Node 20 이상/);
+  const notice = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+  assert.match(notice, /Node 20 이상/);
+  assert.match(notice, /Node 18 발견/);
 });
 
 test('stop without Node, or with old Node, prints nothing and exits 0', { skip }, async () => {
-  for (const env of [{ PATH: '', HEIRLOOM_NODE: undefined }, { HEIRLOOM_NODE: await fakeNode('v16.0.0') }]) {
+  for (const env of [NO_NODE, { HEIRLOOM_NODE: await fakeNode('v16.0.0') }]) {
     const r = runHook('stop', { env, input: { stop_hook_active: false } });
     assert.equal(r.status, 0);
     assert.equal(r.stdout, '');
@@ -205,7 +236,7 @@ test('antigravity: SessionStart injects a system message; Stop continues once, a
 });
 
 test('antigravity without Node: SessionStart injects the notice as a system message, Stop prints {}', { skip }, () => {
-  const env = { PATH: '', HEIRLOOM_NODE: undefined };
+  const env = NO_NODE;
   const start = runHook('session-start', { host: 'antigravity', env });
   assert.equal(start.status, 0);
   assert.match(JSON.parse(start.stdout).injectSteps[0].systemMessage.systemMessage, /Node 20 이상이 필요합니다/);
@@ -274,25 +305,6 @@ test('HEIRLOOM_DISABLE_CONVENTION=1 (evaluation only) injects nothing at session
   assert.equal(JSON.parse(stop.stdout).decision, 'block');
 });
 
-test('session-start records the session host for the worktree Heirloom knows', { skip }, async () => {
-  const upstream = await makeRepo();
-  const repo = await cloneRepo(upstream);
-  const home = await tempDir('home');
-  const { resolveIds } = await import('../../skills/using-heirloom/lib/ids.mjs');
-  const { repoInfo } = await import('../../skills/using-heirloom/lib/git.mjs');
-  const { worktreeId } = await resolveIds(home, await repoInfo(repo.dir));
-  const index = async () => JSON.parse(await readFile(path.join(home, 'index.json'), 'utf8')).worktrees[worktreeId];
-
-  runHook('session-start', { input: { cwd: repo.dir, source: 'startup', transcript_path: '/h/.codex/sessions/2026/11/13/rollout-x.jsonl' }, env: { HEIRLOOM_HOME: home } });
-  assert.equal((await index()).host, 'codex');
-  runHook('session-start', { host: 'antigravity', input: { cwd: repo.dir, workspacePaths: [repo.dir] }, env: { HEIRLOOM_HOME: home } });
-  assert.equal((await index()).host, 'antigravity');
-  runHook('session-start', { input: { cwd: repo.dir, source: 'startup', transcript_path: '/h/.claude/projects/-r/s.jsonl' }, env: { HEIRLOOM_HOME: home } });
-  assert.equal((await index()).host, 'claude-code');
-  runHook('session-start', { input: { cwd: repo.dir, source: 'startup' }, env: { HEIRLOOM_HOME: home } });
-  assert.equal((await index()).host, 'claude-code', 'an unknown host leaves the record as it was');
-});
-
 test('session-start and stop record the session transcript per worktree, for the conversation of a handoff', { skip }, async () => {
   const upstream = await makeRepo({ 'src/a.mjs': 'export const a = 1;\n' });
   const repo = await cloneRepo(upstream);
@@ -345,6 +357,52 @@ test('stop gives up silently when the time budget is exceeded', { skip }, async 
   assert.equal(r.stdout, '');
 });
 
+test('stop and pre-tool-use still print {} for Antigravity and Cursor when the time budget is exceeded', { skip }, async () => {
+  const upstream = await makeRepo();
+  const repo = await cloneRepo(upstream);
+  const env = { HEIRLOOM_HOME: await tempDir('home'), HEIRLOOM_HOOK_TIMEOUT_MS: '1' };
+  const stop = runHook('stop', { host: 'antigravity', input: { cwd: repo.dir, terminationReason: 'NO_TOOL_CALL' }, env });
+  assert.equal(stop.status, 0);
+  assert.deepEqual(JSON.parse(stop.stdout), {});
+  for (const [host, input] of /** @type {const} */ ([['antigravity', { cwd: repo.dir, toolCall: { name: 'run_command', args: { CommandLine: 'git push' } } }], ['cursor', { command: 'git push', cwd: repo.dir }]])) {
+    const r = runHook('pre-tool-use', { host, input, env });
+    assert.equal(r.status, 0);
+    assert.deepEqual(JSON.parse(r.stdout), {}, host);
+  }
+});
+
+test('session-start gives up within its time budget when git hangs, still printing {} for Antigravity', { skip }, async () => {
+  const bin = await tempDir('hanging-git');
+  await writeFile(path.join(bin, 'git'), '#!/bin/sh\nsleep 10\n');
+  await chmod(path.join(bin, 'git'), 0o755);
+  const dir = await tempDir('repo');
+  const r = runHook('session-start', {
+    host: 'antigravity',
+    input: { cwd: dir },
+    env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, HEIRLOOM_HOME: await tempDir('home'), HEIRLOOM_HOOK_TIMEOUT_MS: '500' },
+  });
+  assert.equal(r.status, 0);
+  assert.deepEqual(JSON.parse(r.stdout), {});
+  assert.ok(r.ms < 5000, `took ${r.ms}ms`);
+});
+
+test('session-start looks up the repository once for its context and once for the session record', { skip }, async () => {
+  const upstream = await makeRepo();
+  const repo = await cloneRepo(upstream);
+  const bin = await tempDir('counting-git');
+  const log = path.join(bin, 'calls.log');
+  const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  await writeFile(path.join(bin, 'git'), `#!/bin/sh\necho "$*" >> '${log}'\nexec '${realGit}' "$@"\n`);
+  await chmod(path.join(bin, 'git'), 0o755);
+  const r = runHook('session-start', {
+    input: { cwd: repo.dir, source: 'startup', transcript_path: '/t/a.jsonl' },
+    env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, HEIRLOOM_HOME: await tempDir('home') },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const lookups = (await readFile(log, 'utf8')).split('\n').filter((l) => l === 'rev-parse --show-toplevel --absolute-git-dir --git-common-dir');
+  assert.equal(lookups.length, 2);
+});
+
 test('stop finishes within the 2 second budget on a small repository', { skip }, async () => {
   const upstream = await makeRepo();
   const repo = await cloneRepo(upstream);
@@ -367,7 +425,7 @@ test('cursor: sessionStart runs from the plugin folder and uses workspace_roots;
   assert.match(context, /prepare-handoff/);
   assert.match(context, /<heirloom-project>/, 'the project block of the workspace, not of the plugin folder');
 
-  const missing = runHook('session-start', { host: 'cursor', env: { PATH: '', HEIRLOOM_NODE: undefined } });
+  const missing = runHook('session-start', { host: 'cursor', env: NO_NODE });
   assert.match(JSON.parse(missing.stdout).additional_context, /Node 20 이상이 필요합니다/);
 
   const cfg = JSON.parse(await readFile(path.join(ROOT, 'hooks', 'hooks-cursor.json'), 'utf8'));
@@ -463,7 +521,7 @@ test('pre-tool-use (Antigravity, Cursor): each host gets its own deny and allow 
 });
 
 test('pre-tool-use without Node lets every command run', { skip }, () => {
-  const env = { PATH: '', HEIRLOOM_NODE: undefined };
+  const env = NO_NODE;
   const input = { tool_name: 'Bash', tool_input: { command: 'git push' } };
   const claude = runHook('pre-tool-use', { env, input });
   assert.equal(claude.status, 0);

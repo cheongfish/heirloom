@@ -17,7 +17,7 @@ import path from 'node:path';
 import { loadProjectConfig } from './config.mjs';
 import { deriveState, readEvents } from './events.mjs';
 import { readJson } from './fsx.mjs';
-import { git, readTreeTexts, repoInfo, resolveBase, tryGit } from './git.mjs';
+import { git, readTreeTexts, resolveBase, tryGit } from './git.mjs';
 import { readIds } from './ids.mjs';
 import { REPO_DIR, taskPaths } from './paths.mjs';
 import { planDecisions } from './decisions.mjs';
@@ -245,13 +245,12 @@ async function judgmentChanges(home, taskId, judgment, decisions, checked) {
 /**
  * The records that apply to the current task, with merge status, and the pending changes
  * of other tasks.
- * @param {{ cwd: string, home: string, includeTaskStore?: boolean }} options
+ * @param {{ info: import('./git.mjs').RepoInfo, home: string, includeTaskStore?: boolean }} options
  * `records` are the records from before 0.4 (past records); `decisions` the schema 2
  * decision records that apply.
  * @returns {Promise<{ root: string, merge: MergeCheck, records: ViewRecord[], decisions: ViewDecision[], pending: PendingChange[], errors: string[] }>}
  */
-export async function recordView({ cwd, home, includeTaskStore = true }) {
-  const info = await repoInfo(cwd);
+export async function recordView({ info, home, includeTaskStore = true }) {
   const root = info.root;
   const config = await loadProjectConfig(root);
   const fetchedAt = await lastFetch(info.commonDir);
