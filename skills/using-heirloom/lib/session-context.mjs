@@ -161,7 +161,7 @@ async function projectSection(repo, home) {
         }
         // After the PR, new commits are not covered by the judgment.
         const input = /** @type {any} */ (await readJson(taskPaths(home, taskId).input));
-        if (typeof pr?.statusSha === 'string' && input && !(await codeMatches({ input, judgedFiles: input.source.files })).ok) {
+        if (typeof pr?.statusSha === 'string' && input?.branch === info.branch && !(await codeMatches({ input, judgedFiles: input.source.files })).ok) {
           pending.push(`- ${taskId}: PR ${pr.url}의 판정은 ${pr.statusSha.slice(0, 7)} 기준인데 그 뒤 코드가 바뀜. 새 커밋에는 heirloom/understood 상태가 없다 → 변경을 마쳤으면 prepare-handoff로 재확인한다.`);
         }
       }
