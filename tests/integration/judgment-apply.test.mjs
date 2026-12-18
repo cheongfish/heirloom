@@ -249,6 +249,16 @@ test('after the PR: a later code change shows at session start, the paragraph sa
   assert.equal(prepared.recheck.kind, 'explanation');
 });
 
+test('a PR of another branch of the worktree is not reported as changed at session start', async () => {
+  const t = await setup();
+  assert.equal(t.run('apply', ['--task', t.taskId]).status, 0);
+  assert.equal(t.run('complete', ['--task', t.taskId, '--pr-url', 'https://github.com/acme/widgets/pull/13']).status, 0);
+  t.repo.git('checkout', '-q', '-b', 'other', 'origin/main');
+  await t.repo.write('src/other.mjs', 'export const other = 1;\n');
+  t.repo.commitAll('other work');
+  assert.doesNotMatch(await buildSessionContext({ cwd: t.repo.dir, home: t.home, pluginRoot: ROOT }), /기준인데 그 뒤 코드가 바뀜/);
+});
+
 test('a merged PR is not reported as changed at session start', async () => {
   const t = await setup();
   assert.equal(t.run('apply', ['--task', t.taskId]).status, 0);
