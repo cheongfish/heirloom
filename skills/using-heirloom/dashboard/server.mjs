@@ -20,7 +20,7 @@ import { appliedTaskMerged } from '../lib/record-status.mjs';
 import { PATTERNS } from '../lib/schema.mjs';
 import { withTaskLock } from '../lib/task-lock.mjs';
 import { VERSION } from '../lib/version.mjs';
-import { isJudgedDraft, judgeTask, judgeView, recordPathCheck, visibleDraft } from './judge.mjs';
+import { MAX_TEXT, isJudgedDraft, judgeTask, judgeView, recordPathCheck, visibleDraft } from './judge.mjs';
 import { decideProbePermit, permitPending, probePermitView } from '../lib/probe-permit.mjs';
 
 const MAX_BODY = 1024 * 1024;
@@ -329,12 +329,9 @@ export async function createDashboardServer(options) {
         const judgment = await judgeTask({ home, taskId, request: body, keystore });
         return json(res, 200, { ok: true, judgment });
       }
-      const state = await withTaskLock(home, taskId, () =>
-        appendEvent(taskPaths(home, taskId).events, {
-          type: 'discarded',
-          reason: typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'user',
-        }),
-      );
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      if (reason.length > MAX_TEXT) throw new HeirloomError('E_INPUT', `폐기 사유는 ${MAX_TEXT}자 이하여야 함`);
+      const state = await withTaskLock(home, taskId, () => appendEvent(taskPaths(home, taskId).events, { type: 'discarded', reason: reason || 'user' }));
       return json(res, 200, { ok: true, state });
     }
     return fail(res, 405, 'E_INPUT', '허용되지 않은 메서드');
