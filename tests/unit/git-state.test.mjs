@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { makeRepo, cloneRepo } from '../helpers/git-fixture.mjs';
-import { repoInfo, resolveBase, changedFiles } from '../../skills/using-heirloom/lib/git.mjs';
+import { makeRepo, cloneRepo, tempDir } from '../helpers/git-fixture.mjs';
+import { changedFiles, gitBytes, readTreeTexts, repoInfo, resolveBase } from '../../skills/using-heirloom/lib/git.mjs';
 import { computeCommitState, computeSourceState, hashEntries, hashMaterial } from '../../skills/using-heirloom/lib/state.mjs';
 
 /** @param {import('../helpers/git-fixture.mjs').Repo} repo */
@@ -161,6 +161,50 @@ test('source and commit state change with the commit a submodule points at', asy
 
   repo.git('submodule', '-q', 'deinit', '-f', 'vendor/sub');
   assert.deepEqual(await computeSourceState({ root: repo.dir, mergeBase }), committed, 'a submodule that is not checked out');
+});
+
+/**
+ * Run a shell-script `git` instead of the real one for the rest of the test, with `env` set.
+ * @param {import('node:test').TestContext} t
+ * @param {string} script
+ * @param {Record<string, string | undefined>} env
+ */
+async function fakeGit(t, script, env = {}) {
+  const dir = await tempDir('fake-git');
+  await writeFile(path.join(dir, 'git'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  const saved = Object.fromEntries(['PATH', ...Object.keys(env)].map((k) => [k, process.env[k]]));
+  const set = (/** @type {Record<string, string | undefined>} */ vars) => {
+    for (const [k, v] of Object.entries(vars)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  };
+  set({ ...env, PATH: `${dir}${path.delimiter}${process.env.PATH}` });
+  t.after(() => set(saved));
+}
+
+test('gitBytes runs git like git(): no prompt, C locale, timeout, input errors', { skip: process.platform === 'win32' }, async (t) => {
+  const outside = await tempDir('not-a-repo');
+  await assert.rejects(gitBytes(['cat-file', 'blob', 'HEAD:x'], { cwd: outside }), (err) => /** @type {any} */ (err).code === 'E_INPUT');
+
+  await fakeGit(t, '[ "$1" = sleep ] && exec sleep 5\nprintf "%s %s" "$GIT_TERMINAL_PROMPT" "$LC_ALL"', { GIT_TERMINAL_PROMPT: undefined, LC_ALL: 'en_US.UTF-8' });
+  assert.equal((await gitBytes(['env'], { cwd: outside })).toString(), '0 C');
+  const started = Date.now();
+  await assert.rejects(gitBytes(['sleep'], { cwd: outside, timeoutMs: 200 }));
+  assert.ok(Date.now() - started < 3000, 'stopped at the timeout');
+});
+
+test('readTreeTexts rejects cut-off cat-file output instead of returning part of a file', { skip: process.platform === 'win32' }, async (t) => {
+  const oid = '0123456789abcdef0123456789abcdef01234567';
+  await fakeGit(t, `[ "$1" = ls-tree ] && exec printf '100644 blob ${oid}\\t.heirloom/a.md\\0'\ncat >/dev/null\nprintf "$FAKE_CAT_FILE"`, { FAKE_CAT_FILE: '' });
+  for (const output of [`${oid} blob 12`, `${oid} blob 12\\nshort`]) {
+    process.env.FAKE_CAT_FILE = output;
+    await assert.rejects(
+      readTreeTexts({ cwd: await tempDir('fake-tree'), ref: 'HEAD', dirs: ['.heirloom'] }),
+      (err) => /** @type {any} */ (err).code === 'E_INTERNAL',
+      output,
+    );
+  }
 });
 
 test('hashEntries is order independent and sensitive to status', () => {
