@@ -88,10 +88,12 @@ test('without node on PATH the hooks use Node from a version manager or Homebrew
   assert.ok(existsSync(used), 'the Volta node ran');
 });
 
-test('session-start with Node older than 20 injects the same notice', { skip }, async () => {
+test('session-start with Node older than 20 injects the same notice, naming the version it found', { skip }, async () => {
   const r = runHook('session-start', { env: { HEIRLOOM_NODE: await fakeNode('v18.19.0') } });
   assert.equal(r.status, 0);
-  assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /Node 20 이상/);
+  const notice = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+  assert.match(notice, /Node 20 이상/);
+  assert.match(notice, /Node 18 발견/);
 });
 
 test('stop without Node, or with old Node, prints nothing and exits 0', { skip }, async () => {
