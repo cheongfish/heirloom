@@ -215,3 +215,28 @@ test('probe.mjs runs only commands the person allowed; an unreadable file fails 
   assert.equal(missing.status, 2);
   assert.match(JSON.parse(missing.stdout).error.message, /탐침 파일을 읽지 못함/);
 });
+
+test('a request file changed after it was written is not signed', async () => {
+  const { home, taskId } = await preparedTask();
+  const paths = taskPaths(home, taskId);
+  const asked = /** @type {any} */ (await runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 0, ...screen() }));
+  const sha = asked.permission.requestSha256;
+  const original = /** @type {any} */ (await readJson(paths.probePermitRequest));
+  const decide = () => decideProbePermit({ home, taskId, request: { requestSha256: sha, decision: 'allowed' } }).then(() => 'ok', (/** @type {any} */ e) => e.code);
+  const tampered = [
+    { ...original, commands: [{ ...original.commands[0], run: ['sh', '-c', 'echo other'] }, original.commands[1]] },
+    { ...original, repoId: original.repoId.replace(/.$/, (/** @type {string} */ c) => (c === '0' ? '1' : '0')) },
+    { ...original, commands: 'none' },
+  ];
+  for (const request of tampered) {
+    await writeFile(paths.probePermitRequest, JSON.stringify(request));
+    assert.equal(await decide(), 'E_CONFLICT', JSON.stringify(request));
+    assert.equal(await probePermitView({ home, taskId }), null, 'the screen does not show it');
+  }
+  assert.equal(await exists(paths.probePermits), false, 'nothing was signed');
+
+  const again = /** @type {any} */ (await runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 0, ...screen() }));
+  assert.equal(again.permission.state, 'pending');
+  assert.deepEqual(/** @type {any} */ (await readJson(paths.probePermitRequest)).commands, original.commands, 'the next run writes the request again');
+  assert.equal(await decide(), 'ok');
+});
