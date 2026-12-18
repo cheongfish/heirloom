@@ -52,9 +52,24 @@ export async function readStdinJson({ timeoutMs = 1000 } = {}) {
   }
 }
 
+let emitted = false;
+
 /** @param {unknown} value */
 export function emit(value) {
+  emitted = true;
   process.stdout.write(`${JSON.stringify(value)}\n`);
+}
+
+/**
+ * End the hook after `ms`, printing the host's empty output when nothing was printed yet.
+ * @param {number} ms
+ * @param {import('./hosts/index.mjs').HostAdapter} host
+ */
+export function exitAfter(ms, host) {
+  return setTimeout(() => {
+    if (!emitted && host.emptyOutput !== null) emit(host.emptyOutput);
+    process.exit(0);
+  }, ms);
 }
 
 /**

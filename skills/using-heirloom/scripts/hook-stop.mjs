@@ -4,13 +4,11 @@
 
 import { recordSession } from '../lib/conversation.mjs';
 import { evaluateStop } from '../lib/reminder.mjs';
-import { emit, hookCwd, hookHost, logHook, readStdinJson } from '../lib/hook-io.mjs';
+import { emit, exitAfter, hookCwd, hookHost, logHook, readStdinJson } from '../lib/hook-io.mjs';
 import { heirloomHome } from '../lib/paths.mjs';
 
-const budgetMs = Number(process.env.HEIRLOOM_HOOK_TIMEOUT_MS) || 2000;
-const timer = setTimeout(() => process.exit(0), budgetMs);
-
 const host = hookHost(process.argv[2]);
+const timer = exitAfter(Number(process.env.HEIRLOOM_HOOK_TIMEOUT_MS) || 2000, host);
 const raw = await readStdinJson();
 const input = host.readHookInput(raw);
 const home = heirloomHome();
