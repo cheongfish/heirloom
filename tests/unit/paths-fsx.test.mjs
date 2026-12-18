@@ -103,6 +103,35 @@ test('withLock: reclaims a stale lock and times out on a live one', async () => 
   );
 });
 
+/** Counts how many callers are inside at once. */
+function counting() {
+  let inside = 0;
+  let most = 0;
+  return {
+    get most() {
+      return most;
+    },
+    /** @param {number} ms */
+    run: async (ms) => {
+      inside += 1;
+      most = Math.max(most, inside);
+      await new Promise((r) => setTimeout(r, ms));
+      inside -= 1;
+    },
+  };
+}
+
+test('withLock: a holder running longer than staleMs keeps the lock', async () => {
+  const dir = await tempDir('lock');
+  const file = path.join(dir, 'x.json');
+  const c = counting();
+  const opts = { staleMs: 100, timeoutMs: 2_000, retryMs: 10 };
+  const first = withLock(file, () => c.run(400), opts);
+  await new Promise((r) => setTimeout(r, 20));
+  await Promise.all([first, withLock(file, () => c.run(10), opts)]);
+  assert.equal(c.most, 1);
+});
+
 test('appendJsonl/readJsonl: round trip, torn final line is ignored', async () => {
   const dir = await tempDir('jsonl');
   const file = path.join(dir, 'events.jsonl');
