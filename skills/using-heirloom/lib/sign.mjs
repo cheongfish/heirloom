@@ -113,19 +113,42 @@ async function storePrivate(store, home, fingerprint, pem) {
 }
 
 /**
+ * @param {unknown} err
+ * @param {Keystore} storage
+ */
+function isMissing(err, storage) {
+  const { code, stderr } = /** @type {{ code?: unknown, stderr?: string }} */ (err);
+  if (storage === 'macos-keychain') return code === 44;
+  if (storage === 'secret-tool') return code === 1 && !stderr?.trim();
+  return code === 'ENOENT';
+}
+
+/**
  * @param {string} home
  * @param {{ fingerprint: string, storage: Keystore }} current
+ * @returns {Promise<import('node:crypto').KeyObject | undefined>} undefined when the key is gone or is not the current one
  */
 async function loadPrivate(home, current) {
   let pem;
-  if (current.storage === 'macos-keychain') {
-    pem = (await execFileP('security', ['find-generic-password', '-a', current.fingerprint, '-s', SERVICE, '-w'])).stdout.trim();
-  } else if (current.storage === 'secret-tool') {
-    pem = (await execFileP('secret-tool', ['lookup', 'service', SERVICE, 'account', current.fingerprint])).stdout.trim();
-  } else {
-    pem = await readFile(keyPaths(home).privateFile, 'utf8');
+  try {
+    if (current.storage === 'macos-keychain') {
+      pem = (await execFileP('security', ['find-generic-password', '-a', current.fingerprint, '-s', SERVICE, '-w'])).stdout.trim();
+    } else if (current.storage === 'secret-tool') {
+      pem = (await execFileP('secret-tool', ['lookup', 'service', SERVICE, 'account', current.fingerprint])).stdout.trim();
+    } else {
+      pem = await readFile(keyPaths(home).privateFile, 'utf8');
+    }
+  } catch (err) {
+    if (isMissing(err, current.storage)) return undefined;
+    throw err;
   }
-  return createPrivateKey(pem);
+  let privateKey;
+  try {
+    privateKey = createPrivateKey(pem);
+  } catch {
+    return undefined;
+  }
+  return fingerprintOf(createPublicKey(privateKey)) === current.fingerprint ? privateKey : undefined;
 }
 
 /**
@@ -152,7 +175,8 @@ function currentKey(home, options) {
   return withLock(file, async () => {
     const current = /** @type {{ fingerprint: string, storage: Keystore } | undefined} */ (await readJson(file));
     if (current && FINGERPRINT.test(current.fingerprint)) {
-      return { fingerprint: current.fingerprint, storage: current.storage, privateKey: await loadPrivate(home, current) };
+      const privateKey = await loadPrivate(home, current);
+      if (privateKey) return { fingerprint: current.fingerprint, storage: current.storage, privateKey };
     }
     return createKey(home, options);
   });
