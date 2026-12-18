@@ -12,12 +12,12 @@ heirloom_try_node() {
   major="${major%%.*}"
   case "$major" in
     '' | *[!0-9]*)
-      NODE_PROBLEM="unknown version"
+      NODE_PROBLEM="node 버전 확인 실패"
       return 1
       ;;
   esac
   if [ "$major" -lt 20 ]; then
-    NODE_PROBLEM="too old ($version)"
+    NODE_PROBLEM="Node $major 발견"
     return 1
   fi
   NODE_BIN="$1"
@@ -32,7 +32,7 @@ heirloom_find_node() {
     heirloom_try_node "$candidate"
     return 0
   fi
-  NODE_PROBLEM="missing"
+  NODE_PROBLEM="node 없음"
   for candidate in \
     "${VOLTA_HOME:-$HOME/.volta}/bin/node" \
     "${FNM_DIR:-$HOME/.local/share/fnm}/aliases/default/bin/node" \
