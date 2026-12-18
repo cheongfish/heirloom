@@ -108,7 +108,9 @@ async function storePrivate(store, home, fingerprint, privateKey) {
   } catch {
     // keychain unavailable: fall back to the file store
   }
-  await writeFileAtomic(keyPaths(home).privateFile, pem, { mode: 0o600 });
+  const file = keyPaths(home).privateFile;
+  if (store !== 'file') process.emitWarning(`${store}에 서명 개인키를 저장하지 못해 평문 파일 ${file}(mode 0600)에 저장함`);
+  await writeFileAtomic(file, pem, { mode: 0o600 });
   return 'file';
 }
 

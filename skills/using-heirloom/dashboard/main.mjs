@@ -20,6 +20,7 @@ await ensureDir(serverDir);
 
 /** @param {string} line */
 const log = (line) => void appendFile(logFile, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 }).catch(() => {});
+process.on('warning', (warning) => log(`warning: ${warning.message}`));
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const hash = process.env.HEIRLOOM_TEST_CODE_HASH || (await codeHash(pluginRoot));
