@@ -174,6 +174,18 @@ test('v3: evidence values must appear in the cited probe; probes are needed only
   assert.deepEqual((await run(root, plain, { probes: null })).errors, [], 'no evidence, no probe run needed');
 });
 
+test('v3: evidence must cite a probe of the run even when the run had only tests', async () => {
+  const root = await fixture();
+  const testsOnly = { ...probes(), probes: [] };
+  const d = draft();
+  delete d.compare.evidence;
+  d.steps[0].evidence = { probe: 'fake', text: '999 req/s' };
+  assert.deepEqual((await run(root, d, { probes: testsOnly })).errors, ['$.steps[0].evidence.probe: 실행된 탐침이 아님 (fake)']);
+
+  delete d.steps[0].evidence;
+  assert.deepEqual((await run(root, d, { probes: testsOnly })).errors, [], 'a tests-only run backs a draft without evidence');
+});
+
 test('v3: step text limits, one-line titles and unique ids', async () => {
   const root = await fixture();
   const d = draft();
