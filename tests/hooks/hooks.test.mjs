@@ -326,6 +326,20 @@ test('stop gives up silently when the time budget is exceeded', { skip }, async 
   assert.equal(r.stdout, '');
 });
 
+test('stop and pre-tool-use still print {} for Antigravity and Cursor when the time budget is exceeded', { skip }, async () => {
+  const upstream = await makeRepo();
+  const repo = await cloneRepo(upstream);
+  const env = { HEIRLOOM_HOME: await tempDir('home'), HEIRLOOM_HOOK_TIMEOUT_MS: '1' };
+  const stop = runHook('stop', { host: 'antigravity', input: { cwd: repo.dir, terminationReason: 'NO_TOOL_CALL' }, env });
+  assert.equal(stop.status, 0);
+  assert.deepEqual(JSON.parse(stop.stdout), {});
+  for (const [host, input] of /** @type {const} */ ([['antigravity', { cwd: repo.dir, toolCall: { name: 'run_command', args: { CommandLine: 'git push' } } }], ['cursor', { command: 'git push', cwd: repo.dir }]])) {
+    const r = runHook('pre-tool-use', { host, input, env });
+    assert.equal(r.status, 0);
+    assert.deepEqual(JSON.parse(r.stdout), {}, host);
+  }
+});
+
 test('stop finishes within the 2 second budget on a small repository', { skip }, async () => {
   const upstream = await makeRepo();
   const repo = await cloneRepo(upstream);
