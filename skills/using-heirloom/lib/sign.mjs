@@ -16,7 +16,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { canonicalJson } from './canonical.mjs';
-import { readJson, writeFileAtomic, writeJsonAtomic } from './fsx.mjs';
+import { readJson, withLock, writeFileAtomic, writeJsonAtomic } from './fsx.mjs';
 import { homePaths } from './paths.mjs';
 
 const execFileP = promisify(execFile);
@@ -138,9 +138,24 @@ async function createKey(home, options) {
   const paths = keyPaths(home);
   const storage = await storePrivate(chooseKeystore(options), home, fingerprint, /** @type {string} */ (privateKey.export({ type: 'pkcs8', format: 'pem' })));
   await writeFileAtomic(paths.publicFile(fingerprint), /** @type {string} */ (publicKey.export({ type: 'spki', format: 'pem' })), { mode: 0o644 });
-  const current = { schemaVersion: 1, fingerprint, storage, createdAt: new Date().toISOString() };
-  await writeJsonAtomic(paths.current, current);
-  return current;
+  await writeJsonAtomic(paths.current, { schemaVersion: 1, fingerprint, storage, createdAt: new Date().toISOString() });
+  return { fingerprint, storage, privateKey };
+}
+
+/**
+ * The current key with its private key, created on first use, under the keys lock.
+ * @param {string} home
+ * @param {KeyOptions} options
+ */
+function currentKey(home, options) {
+  const file = keyPaths(home).current;
+  return withLock(file, async () => {
+    const current = /** @type {{ fingerprint: string, storage: Keystore } | undefined} */ (await readJson(file));
+    if (current && FINGERPRINT.test(current.fingerprint)) {
+      return { fingerprint: current.fingerprint, storage: current.storage, privateKey: await loadPrivate(home, current) };
+    }
+    return createKey(home, options);
+  });
 }
 
 /**
@@ -150,10 +165,8 @@ async function createKey(home, options) {
  * @returns {Promise<{ fingerprint: string, storage: Keystore }>}
  */
 export async function ensureSigningKey(home, options = {}) {
-  const current = /** @type {{ fingerprint: string, storage: Keystore } | undefined} */ (await readJson(keyPaths(home).current));
-  if (current && FINGERPRINT.test(current.fingerprint)) return { fingerprint: current.fingerprint, storage: current.storage };
-  const created = await createKey(home, options);
-  return { fingerprint: created.fingerprint, storage: created.storage };
+  const { fingerprint, storage } = await currentKey(home, options);
+  return { fingerprint, storage };
 }
 
 /**
@@ -162,8 +175,8 @@ export async function ensureSigningKey(home, options = {}) {
  * @param {KeyOptions} [options]
  */
 export async function rotateSigningKey(home, options = {}) {
-  const created = await createKey(home, options);
-  return { fingerprint: created.fingerprint, storage: created.storage };
+  const { fingerprint, storage } = await withLock(keyPaths(home).current, () => createKey(home, options));
+  return { fingerprint, storage };
 }
 
 /**
@@ -176,10 +189,9 @@ export async function rotateSigningKey(home, options = {}) {
  * @returns {Promise<R & { signature: string }>}
  */
 export async function sign(home, record, options = {}) {
-  const current = await ensureSigningKey(home, options);
-  const privateKey = await loadPrivate(home, current);
+  const { fingerprint, privateKey } = await currentKey(home, options);
   const { signature: _ignored, ...rest } = /** @type {Record<string, any>} */ (record);
-  const unsigned = { ...rest, approver: { ...record.approver, fingerprint: current.fingerprint } };
+  const unsigned = { ...rest, approver: { ...record.approver, fingerprint } };
   const signature = cryptoSign(null, Buffer.from(canonicalJson(unsigned)), privateKey).toString('base64');
   return /** @type {R & { signature: string }} */ ({ ...unsigned, signature });
 }
