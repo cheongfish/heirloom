@@ -167,9 +167,9 @@ async function prepareRequest({ home, taskId, spec: rawSpec, specLabel, now }) {
     const commands = probeCommands(spec);
     const allowed = await allowedCommands(home, input.repo.id);
     const sha256 = requestDigest(taskId, commands);
-    if (commands.every((c) => allowed.has(commandKey(c.run)))) return { spec, sha256, ready: /** @type {const} */ ('remembered') };
     const answer = await answerTo(home, taskId, sha256);
     if (answer?.decision === 'denied') throw denied(answer);
+    if (commands.every((c) => allowed.has(commandKey(c.run)))) return { spec, sha256, ready: /** @type {const} */ ('remembered') };
     if (answer) return { spec, sha256, ready: /** @type {const} */ ('allowed'), permitId: /** @type {string} */ (answer.id) };
 
     const known = commands.map((c) => ({ ...c, known: allowed.has(commandKey(c.run)) }));
