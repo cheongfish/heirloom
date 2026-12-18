@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { tempDir } from '../helpers/git-fixture.mjs';
-import { sign, verify } from '../../skills/using-heirloom/lib/sign.mjs';
+import { ensureSigningKey, sign, verify } from '../../skills/using-heirloom/lib/sign.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.PATH = [path.join(ROOT, 'tests', 'helpers', 'fake-security'), process.env.PATH].join(path.delimiter);
@@ -44,4 +44,15 @@ test('a deleted keychain entry is replaced by a new key at the next signature', 
   assert.notEqual(fresh.approver.fingerprint, old.approver.fingerprint);
   assert.deepEqual(await verify(home, fresh), { ok: true });
   assert.deepEqual(await verify(home, old), { ok: true });
+});
+
+test('the private key reaches the macOS keychain on stdin, never on the command line', async () => {
+  const { home, store } = await keychain();
+  const signed = await sign(home, record('ap-000000000001'), mac);
+  assert.deepEqual(await ensureSigningKey(home, mac), { fingerprint: signed.approver.fingerprint, storage: 'macos-keychain' });
+  assert.deepEqual(await verify(home, signed), { ok: true });
+  const [secret] = Object.values(JSON.parse(await readFile(store, 'utf8')));
+  const calls = (await readFile(/** @type {string} */ (process.env.FAKE_SECURITY_LOG), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+  for (const call of calls) assert.ok(!call.args.some((/** @type {string} */ arg) => arg.includes(secret)), JSON.stringify(call.args));
+  assert.ok(calls.some((call) => call.stdin.includes(secret)));
 });
