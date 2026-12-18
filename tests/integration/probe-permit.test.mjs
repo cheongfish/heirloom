@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { access, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,7 @@ import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 import { decideProbePermit, permitPending, probePermitView, runPermittedProbes } from '../../skills/using-heirloom/lib/probe-permit.mjs';
 import { verify } from '../../skills/using-heirloom/lib/sign.mjs';
+import { withTaskLock } from '../../skills/using-heirloom/lib/task-lock.mjs';
 
 process.env.HEIRLOOM_KEYSTORE = 'file';
 
@@ -55,6 +56,15 @@ function screen() {
 
 /** @param {string} file */
 const exists = (file) => access(file).then(() => true, () => false);
+
+/**
+ * Take the task lock as another Heirloom process would, and keep it for `ms`.
+ * @param {string} home
+ * @param {string} taskId
+ * @param {number} ms
+ */
+const holdTaskLock = (home, taskId, ms) =>
+  new Promise((entered) => void withTaskLock(home, taskId, () => new Promise((r) => (entered(undefined), setTimeout(r, ms)))));
 
 /**
  * @param {number} port
@@ -156,7 +166,6 @@ test('allowed in the dashboard: the waiting run starts, records the permit, and 
 
 test('the waiting run starts even when it sees the answer while the dashboard still holds the task lock', async () => {
   const { home, taskId } = await preparedTask();
-  const paths = taskPaths(home, taskId);
   const s = screen();
   const waiting = runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 60_000, pollMs: 400, ...s });
   /** @type {any} */
@@ -168,9 +177,7 @@ test('the waiting run starts even when it sees the answer while the dashboard st
   const permit = await decideProbePermit({ home, taskId, keystore: 'file', request: { requestSha256: view.request.sha256, decision: 'allowed' } });
   // The answer is on disk while another holder (the dashboard finishing its write) keeps the
   // task lock for longer than one poll of the waiting run.
-  const lock = path.join(paths.dir, 'task.lock');
-  await mkdir(lock);
-  setTimeout(() => void rm(lock, { recursive: true, force: true }), 1000);
+  await holdTaskLock(home, taskId, 1000);
   const out = /** @type {any} */ (await waiting);
   assert.deepEqual(out.permission, { state: 'allowed', permitId: permit.id });
   assert.equal(out.probes[0].head.stdout, '2\n');
@@ -180,9 +187,7 @@ test('the answer waits for a probe run that briefly holds the task lock instead 
   const { home, taskId } = await preparedTask();
   const asked = /** @type {any} */ (await runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 0, ...screen() }));
   // The agent runs probe.mjs again while the request is on screen: its check holds the task lock.
-  const lock = path.join(taskPaths(home, taskId).dir, 'task.lock');
-  await mkdir(lock);
-  setTimeout(() => void rm(lock, { recursive: true, force: true }), 300);
+  await holdTaskLock(home, taskId, 300);
   const permit = await decideProbePermit({ home, taskId, keystore: 'file', request: { requestSha256: asked.permission.requestSha256, decision: 'allowed' } });
   assert.equal(permit.decision, 'allowed');
 });
