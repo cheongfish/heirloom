@@ -92,19 +92,19 @@ function runWithStdin(command, args, stdin) {
  * @param {Keystore} store
  * @param {string} home
  * @param {string} fingerprint
- * @param {string} pem
+ * @param {import('node:crypto').KeyObject} privateKey
  * @returns {Promise<Keystore>} where the key actually went
  */
-async function storePrivate(store, home, fingerprint, pem) {
+async function storePrivate(store, home, fingerprint, privateKey) {
+  const pem = /** @type {string} */ (privateKey.export({ type: 'pkcs8', format: 'pem' }));
   try {
     if (store === 'macos-keychain') {
-      await execFileP('security', ['add-generic-password', '-U', '-a', fingerprint, '-s', SERVICE, '-w', pem]);
-      return store;
-    }
-    if (store === 'secret-tool') {
+      const der = privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+      await runWithStdin('security', ['-i'], `add-generic-password -U -a ${fingerprint} -s ${SERVICE} -w ${der}\n`);
+    } else if (store === 'secret-tool') {
       await runWithStdin('secret-tool', ['store', '--label=Heirloom signing key', 'service', SERVICE, 'account', fingerprint], pem);
-      return store;
     }
+    if (store !== 'file' && (await loadPrivate(home, { fingerprint, storage: store }))) return store;
   } catch {
     // keychain unavailable: fall back to the file store
   }
@@ -129,14 +129,14 @@ function isMissing(err, storage) {
  * @returns {Promise<import('node:crypto').KeyObject | undefined>} undefined when the key is gone or is not the current one
  */
 async function loadPrivate(home, current) {
-  let pem;
+  let text;
   try {
     if (current.storage === 'macos-keychain') {
-      pem = (await execFileP('security', ['find-generic-password', '-a', current.fingerprint, '-s', SERVICE, '-w'])).stdout.trim();
+      text = (await execFileP('security', ['find-generic-password', '-a', current.fingerprint, '-s', SERVICE, '-w'])).stdout.trim();
     } else if (current.storage === 'secret-tool') {
-      pem = (await execFileP('secret-tool', ['lookup', 'service', SERVICE, 'account', current.fingerprint])).stdout.trim();
+      text = (await execFileP('secret-tool', ['lookup', 'service', SERVICE, 'account', current.fingerprint])).stdout.trim();
     } else {
-      pem = await readFile(keyPaths(home).privateFile, 'utf8');
+      text = await readFile(keyPaths(home).privateFile, 'utf8');
     }
   } catch (err) {
     if (isMissing(err, current.storage)) return undefined;
@@ -144,7 +144,9 @@ async function loadPrivate(home, current) {
   }
   let privateKey;
   try {
-    privateKey = createPrivateKey(pem);
+    privateKey = current.storage === 'macos-keychain'
+      ? createPrivateKey({ key: Buffer.from(text, 'base64'), format: 'der', type: 'pkcs8' })
+      : createPrivateKey(text);
   } catch {
     return undefined;
   }
@@ -159,7 +161,7 @@ async function createKey(home, options) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const fingerprint = fingerprintOf(publicKey);
   const paths = keyPaths(home);
-  const storage = await storePrivate(chooseKeystore(options), home, fingerprint, /** @type {string} */ (privateKey.export({ type: 'pkcs8', format: 'pem' })));
+  const storage = await storePrivate(chooseKeystore(options), home, fingerprint, privateKey);
   await writeFileAtomic(paths.publicFile(fingerprint), /** @type {string} */ (publicKey.export({ type: 'spki', format: 'pem' })), { mode: 0o644 });
   await writeJsonAtomic(paths.current, { schemaVersion: 1, fingerprint, storage, createdAt: new Date().toISOString() });
   return { fingerprint, storage, privateKey };
