@@ -222,3 +222,26 @@ test('decision record: the plain words of a draft anchor do not belong in the re
   record.anchors[0] = { ...record.anchors[0], plain: 'p' };
   assert.deepEqual(validate(decisionSchema, record), ['$.anchors[0].plain: 허용되지 않는 필드']);
 });
+
+test('decision record: an anchor file may be a dynamic route path, never a glob', () => {
+  const record = /** @type {any} */ ({
+    schemaVersion: 2,
+    id: 'd-7k3q9m2x',
+    kind: 'decision',
+    choice: 'c',
+    question: 'q',
+    scope: ['app/users/**'],
+    anchors: [
+      { file: 'app/users/[id]/page.test.tsx', test: 'shows the user' },
+      { file: 'src/routes/{lang}/index.ts', symbol: 'load' },
+    ],
+    source: [{ kind: 'fork-answer', approval: 'ap-000000000000', question: 'q1' }],
+    replaces: null,
+    taskId: 't-20261112-3h7k2p9m',
+    approval: { id: 'ap-000000000000', signer: 'SHA256:x', approvedAt: '2026-11-12T00:00:00Z' },
+  });
+  assert.deepEqual(validate(decisionSchema, record), []);
+  record.anchors[0].file = 'app/users/*/page.test.tsx';
+  record.anchors[1].file = 'src/routes/?/index.ts';
+  assert.deepEqual(validate(decisionSchema, record), ['$.anchors[0]: file은 glob이 아닌 파일 하나여야 함', '$.anchors[1]: file은 glob이 아닌 파일 하나여야 함']);
+});

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { CART_HEAD, SPEC, judge, judgedTask } from '../helpers/judge-fixture.mjs';
+import { CART_HEAD, SHIP_STEP, SPEC, judge, judgedTask } from '../helpers/judge-fixture.mjs';
 import { judgeTask, judgeView } from '../../skills/using-heirloom/dashboard/judge.mjs';
 import { draftDigest } from '../../skills/using-heirloom/lib/canonical.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -16,8 +16,8 @@ import { runProbes } from '../../skills/using-heirloom/lib/probe.mjs';
 import { submitDraft } from '../../skills/using-heirloom/lib/submit.mjs';
 
 /** A judged and accepted task, then a change, prepared again with the same probes and draft. */
-async function recheck(/** @type {(t: Awaited<ReturnType<typeof judgedTask>>) => Promise<void>} */ change, /** @type {(d: any) => void} */ editDraft = () => {}) {
-  const t = await judgedTask();
+async function recheck(/** @type {(t: Awaited<ReturnType<typeof judgedTask>>) => Promise<void>} */ change, /** @type {(d: any) => void} */ editDraft = () => {}, /** @type {Parameters<typeof judgedTask>[0]} */ task = {}) {
+  const t = await judgedTask(task);
   const first = await judge({ home: t.home, taskId: t.taskId, sourceHash: t.sourceHash });
   const paths = taskPaths(t.home, t.taskId);
   const oldDraft = JSON.parse(await readFile(path.join(paths.approvals, `${first.id}.draft.json`), 'utf8'));
@@ -82,4 +82,25 @@ test('a step worded differently is asked again even when its code did not change
     },
   );
   assert.deepEqual(r.view.steps.map((/** @type {any} */ s) => [s.id, Boolean(s.carried)]), [['s1', true], ['s2', false]]);
+});
+
+test('a changed file whose name looks like a glob is linked by the step that points at it', async () => {
+  const file = 'src/{lang}.mjs';
+  const fee = (/** @type {number} */ free) => `export function fee(total) {\n  return total >= ${free} ? 0 : 3000;\n}\n`;
+  const r = await recheck(
+    async (t) => {
+      await t.repo.write(file, fee(20000));
+    },
+    undefined,
+    {
+      baseFiles: { [file]: fee(50000) },
+      headFiles: { [file]: fee(30000) },
+      editDraft: (d) => {
+        d.steps.push({ ...structuredClone(SHIP_STEP), locs: [{ file, lines: [2, 2], symbol: 'total' }] });
+        d.lanes.modules.push({ name: '배송', role: '배송비 계산', files: [file], delta: [{ before: '5만 원 이상 무료', after: '3만 원 이상 무료' }] });
+      },
+    },
+  );
+  assert.deepEqual(r.prepared.recheck.changes, [{ path: file, reason: 'edited' }]);
+  assert.deepEqual(r.prepared.recheck.unlinked, [], 'a step points at the file');
 });
