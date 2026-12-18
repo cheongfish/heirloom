@@ -11,7 +11,6 @@ import { recordSession } from '../lib/conversation.mjs';
 import { emit, hookCwd, hookHost, logHook, readStdinJson } from '../lib/hook-io.mjs';
 import { heirloomHome } from '../lib/paths.mjs';
 import { buildSessionContext } from '../lib/session-context.mjs';
-import { recordSessionHost, sessionHostOf } from '../lib/session-host.mjs';
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const host = hookHost(process.argv[2]);
@@ -32,15 +31,6 @@ if (process.env.HEIRLOOM_DISABLE_CONVENTION !== '1') {
   output = host.sessionStartOutput(context);
 }
 if (output !== null) emit(output);
-// The worktree's index entry keeps the host of its latest session.
-const sessionHost = sessionHostOf(process.argv[2], raw);
-if (sessionHost) {
-  try {
-    await recordSessionHost({ home, cwd, host: sessionHost });
-  } catch (err) {
-    process.stderr.write(`heirloom session-start: ${err instanceof Error ? err.message : String(err)}\n`);
-  }
-}
 // A handoff quotes the messages of the session it runs in; prepare finds the session here.
 await recordSession({ home, cwd, transcriptPath: input.transcriptPath });
 await logHook({ home, hook: 'session-start', host: host.name, input: raw, output });
