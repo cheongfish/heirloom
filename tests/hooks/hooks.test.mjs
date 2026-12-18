@@ -340,6 +340,21 @@ test('stop and pre-tool-use still print {} for Antigravity and Cursor when the t
   }
 });
 
+test('session-start gives up within its time budget when git hangs, still printing {} for Antigravity', { skip }, async () => {
+  const bin = await tempDir('hanging-git');
+  await writeFile(path.join(bin, 'git'), '#!/bin/sh\nsleep 10\n');
+  await chmod(path.join(bin, 'git'), 0o755);
+  const dir = await tempDir('repo');
+  const r = runHook('session-start', {
+    host: 'antigravity',
+    input: { cwd: dir },
+    env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, HEIRLOOM_HOME: await tempDir('home'), HEIRLOOM_HOOK_TIMEOUT_MS: '500' },
+  });
+  assert.equal(r.status, 0);
+  assert.deepEqual(JSON.parse(r.stdout), {});
+  assert.ok(r.ms < 5000, `took ${r.ms}ms`);
+});
+
 test('stop finishes within the 2 second budget on a small repository', { skip }, async () => {
   const upstream = await makeRepo();
   const repo = await cloneRepo(upstream);
