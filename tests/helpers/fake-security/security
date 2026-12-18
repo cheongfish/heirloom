@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+// Fake macOS `security` for tests. Appends { args, stdin } to $FAKE_SECURITY_LOG and keeps
+// generic passwords in $FAKE_SECURITY_STORE ({ "<service>/<account>": password }).
+// `-i` reads commands from stdin, one per line. $FAKE_SECURITY_MODE: `fail` makes adding exit 1,
+// `drop` makes adding exit 0 without storing.
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+
+const args = process.argv.slice(2);
+const stdin = args[0] === '-i' ? readFileSync(0, 'utf8') : '';
+if (process.env.FAKE_SECURITY_LOG) appendFileSync(process.env.FAKE_SECURITY_LOG, `${JSON.stringify({ args, stdin })}\n`);
+const storeFile = String(process.env.FAKE_SECURITY_STORE);
+let store = {};
+try {
+  store = JSON.parse(readFileSync(storeFile, 'utf8'));
+} catch {
+  // empty keychain
+}
+
+/** @param {string[]} command */
+function run(command) {
+  const flag = (name) => {
+    const i = command.indexOf(name);
+    return i === -1 ? undefined : command[i + 1];
+  };
+  const key = `${flag('-s')}/${flag('-a')}`;
+  if (command[0] === 'add-generic-password') {
+    if (process.env.FAKE_SECURITY_MODE === 'fail') {
+      process.stderr.write('security: SecKeychainItemCreateFromContent: User interaction is not allowed.\n');
+      process.exit(1);
+    }
+    if (process.env.FAKE_SECURITY_MODE === 'drop') return;
+    if (key in store && !command.includes('-U')) {
+      process.stderr.write('security: SecKeychainItemCreateFromContent: The specified item already exists in the keychain.\n');
+      process.exit(45);
+    }
+    store[key] = flag('-w');
+    writeFileSync(storeFile, JSON.stringify(store));
+  } else if (command[0] === 'find-generic-password') {
+    if (!(key in store)) {
+      process.stderr.write('security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n');
+      process.exit(44);
+    }
+    process.stdout.write(`${store[key]}\n`);
+  } else {
+    process.stderr.write(`fake security: unsupported ${command.join(' ')}\n`);
+    process.exit(2);
+  }
+}
+
+if (args[0] === '-i') {
+  for (const line of stdin.split('\n')) if (line.trim()) run(line.trim().split(/\s+/));
+} else {
+  run(args);
+}

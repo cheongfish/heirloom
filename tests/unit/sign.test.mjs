@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { generateKeyPairSync } from 'node:crypto';
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { tempDir } from '../helpers/git-fixture.mjs';
@@ -85,6 +86,18 @@ test('after key rotation, old approvals still verify and new ones use the new ke
   assert.deepEqual(await verify(home, old), { ok: true });
   assert.deepEqual(await verify(home, fresh), { ok: true });
   assert.equal((await readdir(path.join(home, 'keys', 'public'))).length, 2);
+});
+
+test('a lost or mismatched private key file is replaced by a new key at the next signature', async () => {
+  const home = await tempDir('keys');
+  const privateFile = path.join(home, 'keys', 'private.key');
+  const old = await sign(home, record(), opts);
+  await rm(privateFile);
+  const afterLoss = await sign(home, { ...record(), id: 'ap-000000000002' }, opts);
+  assert.notEqual(afterLoss.approver.fingerprint, old.approver.fingerprint);
+  await writeFile(privateFile, generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }));
+  const afterMismatch = await sign(home, { ...record(), id: 'ap-000000000003' }, opts);
+  for (const signed of [old, afterLoss, afterMismatch]) assert.deepEqual(await verify(home, signed), { ok: true });
 });
 
 test('concurrent first use creates one key, and signing during rotation still verifies', async () => {
