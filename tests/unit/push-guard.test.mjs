@@ -6,56 +6,61 @@ import { approvedTask } from '../helpers/handoff-fixture.mjs';
 import { applyApproval } from '../../skills/using-heirloom/lib/apply.mjs';
 import { classifyCommand, evaluatePush } from '../../skills/using-heirloom/lib/push-guard.mjs';
 
-const PUSH = { kind: 'push', dir: null };
+/**
+ * @param {string | null} [dir]
+ * @param {string[]} [revs]
+ */
+const pushing = (dir = null, revs = ['HEAD']) => ({ kind: 'push', dir, revs });
+const PUSH = pushing();
 const PR = { kind: 'pr', dir: null };
 
 test('classify: pushes, including chains, assignments, global options and -C', () => {
   /** @type {[string, unknown][]} */
   const cases = [
     ['git push', PUSH],
-    ['git push -u origin feat', PUSH],
+    ['git push -u origin feat', pushing(null, ['feat'])],
     ['git push --force-with-lease origin HEAD', PUSH],
     ['git add . && git push', PUSH],
-    ['git commit -m x; git push origin feat', PUSH],
+    ['git commit -m x; git push origin feat', pushing(null, ['feat'])],
     ['npm test || git push', PUSH],
     ['(cd . && git push)', PUSH],
     ['GIT_TRACE=1 git push', PUSH],
     ['git --no-pager -c core.x=y push', PUSH],
     ['/usr/bin/git push', PUSH],
-    ['git -C ../other push', { kind: 'push', dir: '../other' }],
-    ['git -C /a -C b push', { kind: 'push', dir: '/a/b' }],
+    ['git -C ../other push', pushing('../other')],
+    ['git -C /a -C b push', pushing('/a/b')],
     ['git -o ci.skip push', null],
-    ['git push -o ci.skip origin feat', PUSH],
-    ['git push origin feat:main', PUSH],
+    ['git push -o ci.skip origin feat', pushing(null, ['feat'])],
+    ['git push origin feat:main', pushing(null, ['feat'])],
   ];
-  for (const [command, expected] of cases) assert.deepEqual(classifyCommand(command), expected, command);
+  for (const [command, expected] of cases) assert.deepEqual(classifyCommand(command), expected === null ? [] : [expected], command);
 });
 
 test('classify: cd and pushd before the command move where it runs, composed with -C', () => {
   /** @type {[string, unknown][]} */
   const cases = [
-    ['cd .worktrees/feat && git push -u origin feat', { kind: 'push', dir: '.worktrees/feat' }],
-    ['cd ../other; git push', { kind: 'push', dir: '../other' }],
-    ['cd /a && cd b && git -C c push', { kind: 'push', dir: '/a/b/c' }],
-    ['cd /a/b && cd .. && git push', { kind: 'push', dir: '/a' }],
-    ['cd a && git -C /abs push', { kind: 'push', dir: '/abs' }],
-    ['cd -P -- "my repo" && git add . && git push', { kind: 'push', dir: 'my repo' }],
-    ['pushd wt >/dev/null && git push', { kind: 'push', dir: 'wt' }],
+    ['cd .worktrees/feat && git push -u origin feat', pushing('.worktrees/feat', ['feat'])],
+    ['cd ../other; git push', pushing('../other')],
+    ['cd /a && cd b && git -C c push', pushing('/a/b/c')],
+    ['cd /a/b && cd .. && git push', pushing('/a')],
+    ['cd a && git -C /abs push', pushing('/abs')],
+    ['cd -P -- "my repo" && git add . && git push', pushing('my repo')],
+    ['pushd wt >/dev/null && git push', pushing('wt')],
     ['cd wt && gh pr create --fill', { kind: 'pr', dir: 'wt' }],
-    ['VAR=1 cd wt && git push', { kind: 'push', dir: 'wt' }],
-    ['(cd wt && git push)', { kind: 'push', dir: 'wt' }],
+    ['VAR=1 cd wt && git push', pushing('wt')],
+    ['(cd wt && git push)', pushing('wt')],
     ['cd . && git push', PUSH],
     ['git push && cd wt', PUSH],
     ['cd wt && git status', null],
   ];
-  for (const [command, expected] of cases) assert.deepEqual(classifyCommand(command), expected, command);
+  for (const [command, expected] of cases) assert.deepEqual(classifyCommand(command), expected === null ? [] : [expected], command);
 });
 
 test('classify: a directory the shell decides at run time falls back to where the hook runs', () => {
   for (const command of ['cd && git push', 'cd - && git push', 'cd ~/repo && git push', 'cd $WT && git push', 'cd "$(git rev-parse --show-toplevel)" && git push', 'cd wt* && git push', 'pushd && git push', 'pushd +1 && git push', 'pushd -n wt && git push', 'cd wt && popd && git push', 'git -C $REPO push', 'cd $WT && git -C sub push']) {
-    assert.deepEqual(classifyCommand(command), PUSH, command);
+    assert.deepEqual(classifyCommand(command), [PUSH], command);
   }
-  assert.deepEqual(classifyCommand('cd $WT && git -C /abs push'), { kind: 'push', dir: '/abs' }, 'an absolute -C does not depend on the unknown folder');
+  assert.deepEqual(classifyCommand('cd $WT && git -C /abs push'), [pushing('/abs')], 'an absolute -C does not depend on the unknown folder');
 });
 
 test('classify: quoted text is never a command', () => {
@@ -67,20 +72,20 @@ test('classify: quoted text is never a command', () => {
     'grep -r "gh pr create" .',
     '# git push',
   ]) {
-    assert.equal(classifyCommand(command), null, command);
+    assert.deepEqual(classifyCommand(command), [], command);
   }
 });
 
 test('classify: deleting a remote branch and dry runs send no code', () => {
   for (const command of ['git push --delete origin feat', 'git push -d origin feat', 'git push origin :feat', 'git push origin :a :b', 'git push --dry-run', 'git push -n origin feat', 'git push -fn origin feat']) {
-    assert.equal(classifyCommand(command), null, command);
+    assert.deepEqual(classifyCommand(command), [], command);
   }
-  assert.deepEqual(classifyCommand('git push origin :a b'), PUSH, 'one refspec still sends code');
+  assert.deepEqual(classifyCommand('git push origin :a b'), [pushing(null, ['b'])], 'one refspec still sends code');
 });
 
 test('classify: other git subcommands and programs are not exports', () => {
   for (const command of ['git status', 'git log --oneline', 'git pull', 'ls', 'gh pr view 3', 'gh pr list', 'glab mr view 3', 'npm publish', '']) {
-    assert.equal(classifyCommand(command), null, command);
+    assert.deepEqual(classifyCommand(command), [], command);
   }
 });
 
@@ -106,7 +111,54 @@ test('classify: pull request and merge request creation', () => {
     ['gh api -X POST repos/o/r/statuses/abc -f state=success', null],
     ['glab api projects/12/merge_requests', null],
   ];
-  for (const [command, expected] of cases) assert.deepEqual(classifyCommand(command), expected, command);
+  for (const [command, expected] of cases) assert.deepEqual(classifyCommand(command), expected === null ? [] : [expected], command);
+});
+
+test('classify: every export in a chain, through shell syntax, wrappers and options', () => {
+  /** @type {[string, unknown[]][]} */
+  const cases = [
+    ['git push && gh pr create', [PUSH, PR]],
+    ['cd /tmp && git push; cd /repo && git push', [pushing('/tmp'), pushing('/repo')]],
+    ['git push origin other-branch', [pushing(null, ['other-branch'])]],
+    ['git push --all', [pushing(null, ['--branches'])]],
+    ['git push --tags', [pushing(null, ['--tags'])]],
+    ['git push --mirror', [pushing(null, ['--branches', '--tags'])]],
+    ['git push origin :', [pushing(null, ['--branches'])]],
+    ['git push origin +HEAD:main :old tag v1', [pushing(null, ['HEAD', 'refs/tags/v1'])]],
+    ['git push origin "$BRANCH"', [pushing(null, ['--branches', '--tags'])]],
+    ['git --git-dir=/other/repo/.git push', [pushing('/other/repo')]],
+    ['git --git-dir /other/repo/.git --work-tree /wt push', [pushing('/wt')]],
+    ['(cd /tmp && ls); git push', [PUSH]],
+    ['env FOO=1 git push', [PUSH]],
+    ['env -u HOME git push', [PUSH]],
+    ['command git push', [PUSH]],
+    ['time -p git push', [PUSH]],
+    ['nohup git push', [PUSH]],
+    ['{ git push; }', [PUSH]],
+    ['if git push; then echo ok; fi', [PUSH]],
+    ['! git push', [PUSH]],
+    ['echo "$(git push)"', [PUSH]],
+    ['echo `git push`', [PUSH]],
+    ['echo "$(cd /tmp && git push)"; git push', [pushing('/tmp'), PUSH]],
+    ['git push -n --no-dry-run', [PUSH]],
+    ['glab -R o/r mr create', [PR]],
+    ['gh --repo o/r pr create --fill', [PR]],
+    ['gh api https://api.github.com/repos/o/r/pulls -f title=t', [PR]],
+    ['gh api -X=POST repos/o/r/pulls', [PR]],
+    ['glab api https://gitlab.com/api/v4/projects/12/merge_requests -f title=t', [PR]],
+    ['git commit -F - <<EOF\ngit push origin main\nEOF', []],
+    ['cat <<EOF\ngh pr create\nEOF', []],
+    ["cat <<-'EOF' > notes.txt\n\tgit push\n\tEOF\ngit status", []],
+    ["git commit -m \"$(cat <<'EOF'\nfix: x (see #3\n\ngit push origin main\nEOF\n)\"", []],
+    ['cat <<EOF; git push\ngit push\nEOF\ngh pr create', [PUSH, PR]],
+    ['git push 2>&1 --dry-run', []],
+    ['git push &>/dev/null --dry-run', []],
+    ['git push origin :feat 2>&1', []],
+    ['gh pr create --help', []],
+    ['glab mr create --help', []],
+    ['git push --help', []],
+  ];
+  for (const [command, expected] of cases) assert.deepEqual(classifyCommand(command), expected, JSON.stringify(command));
 });
 
 /** A clone (origin/HEAD set) on branch feat, and a Heirloom home. */
@@ -179,6 +231,44 @@ test('evaluate: creating a PR is checked even when every commit is pushed', asyn
   docs.repo.commitAll('docs');
   docs.repo.git('push', '-q', 'origin', 'feat');
   assert.deepEqual(await evaluatePush({ cwd: docs.repo.dir, home: docs.home, command: 'gh pr create --fill' }), { allow: true, reason: 'markdown_only' });
+});
+
+test('evaluate: every export in a chain is checked, not only the first', async () => {
+  const { repo, home } = await workRepo();
+  await repo.write('src/a.mjs', 'export const a = 2;\n');
+  repo.commitAll('code');
+  repo.git('push', '-q', 'origin', 'feat');
+  assert.equal((await evaluatePush({ cwd: repo.dir, home, command: 'git push && gh pr create --fill' })).reason, 'unjudged');
+});
+
+test('evaluate: a push checks the commits it names, not only HEAD', async () => {
+  const { repo, home } = await workRepo();
+  repo.git('checkout', '-q', '-b', 'other');
+  await repo.write('src/a.mjs', 'export const a = 2;\n');
+  repo.commitAll('code');
+  repo.git('checkout', '-q', 'feat');
+  for (const command of ['git push origin other', 'git push origin other:main', 'git push --all', 'git push origin :']) {
+    assert.equal((await evaluatePush({ cwd: repo.dir, home, command })).reason, 'unjudged', command);
+  }
+  assert.deepEqual(await evaluatePush({ cwd: repo.dir, home, command: 'git push origin feat' }), { allow: true, reason: 'nothing_to_send' });
+});
+
+test('evaluate: code a merge commit brings in itself is not Markdown', async () => {
+  const { repo, home } = await workRepo();
+  repo.git('checkout', '-q', '-b', 'side');
+  await repo.write('docs/side.md', '# side\n');
+  repo.commitAll('side docs');
+  repo.git('checkout', '-q', 'feat');
+  repo.git('merge', '-q', '--no-ff', '--no-commit', 'side');
+  await repo.write('src/a.mjs', 'export const a = 2;\n');
+  repo.commitAll('merge side');
+  assert.equal((await evaluatePush({ cwd: repo.dir, home, command: 'git push' })).reason, 'unjudged');
+});
+
+test('evaluate: without a remote, history is not scanned for Markdown', async () => {
+  const repo = await makeRepo({ 'README.md': 'hello\n' });
+  const home = await tempDir('home');
+  assert.equal((await evaluatePush({ cwd: repo.dir, home, command: 'git push ../elsewhere main' })).reason, 'unjudged');
 });
 
 test('evaluate: without a target branch the message asks for one instead of guessing', async () => {

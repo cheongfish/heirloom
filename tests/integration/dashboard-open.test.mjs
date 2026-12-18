@@ -88,6 +88,23 @@ test('without a task the overview opens; an unknown task is an input error', asy
   );
 });
 
+test('an input.json with a repository or worktree ID outside its pattern opens nothing', async () => {
+  for (const tamper of [{ repo: 'r-x&calc' }, { worktree: 'w-y/../../x' }]) {
+    const { home, taskId } = await submittedTask();
+    const file = taskPaths(home, taskId).input;
+    const input = /** @type {any} */ (await readJson(file));
+    if (tamper.repo) input.repo.id = tamper.repo;
+    if (tamper.worktree) input.worktree.id = tamper.worktree;
+    await writeFile(file, JSON.stringify(input));
+    const b = recorder();
+    await assert.rejects(
+      openDashboard({ home, taskId, ensure: fakeServer, open: b.open }),
+      (/** @type {any} */ e) => e instanceof HeirloomError && e.code === 'E_INPUT',
+    );
+    assert.deepEqual(b.urls, []);
+  }
+});
+
 test('server errors propagate (callers decide how to report them)', async () => {
   const { home, taskId } = await submittedTask();
   const failing = async () => {

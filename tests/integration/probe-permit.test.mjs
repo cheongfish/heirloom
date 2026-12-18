@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { access, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,7 @@ import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 import { decideProbePermit, permitPending, probePermitView, runPermittedProbes } from '../../skills/using-heirloom/lib/probe-permit.mjs';
 import { verify } from '../../skills/using-heirloom/lib/sign.mjs';
+import { withTaskLock } from '../../skills/using-heirloom/lib/task-lock.mjs';
 
 process.env.HEIRLOOM_KEYSTORE = 'file';
 
@@ -55,6 +56,15 @@ function screen() {
 
 /** @param {string} file */
 const exists = (file) => access(file).then(() => true, () => false);
+
+/**
+ * Take the task lock as another Heirloom process would, and keep it for `ms`.
+ * @param {string} home
+ * @param {string} taskId
+ * @param {number} ms
+ */
+const holdTaskLock = (home, taskId, ms) =>
+  new Promise((entered) => void withTaskLock(home, taskId, () => new Promise((r) => (entered(undefined), setTimeout(r, ms)))));
 
 /**
  * @param {number} port
@@ -156,7 +166,6 @@ test('allowed in the dashboard: the waiting run starts, records the permit, and 
 
 test('the waiting run starts even when it sees the answer while the dashboard still holds the task lock', async () => {
   const { home, taskId } = await preparedTask();
-  const paths = taskPaths(home, taskId);
   const s = screen();
   const waiting = runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 60_000, pollMs: 400, ...s });
   /** @type {any} */
@@ -168,9 +177,7 @@ test('the waiting run starts even when it sees the answer while the dashboard st
   const permit = await decideProbePermit({ home, taskId, keystore: 'file', request: { requestSha256: view.request.sha256, decision: 'allowed' } });
   // The answer is on disk while another holder (the dashboard finishing its write) keeps the
   // task lock for longer than one poll of the waiting run.
-  const lock = path.join(paths.dir, 'task.lock');
-  await mkdir(lock);
-  setTimeout(() => void rm(lock, { recursive: true, force: true }), 1000);
+  await holdTaskLock(home, taskId, 1000);
   const out = /** @type {any} */ (await waiting);
   assert.deepEqual(out.permission, { state: 'allowed', permitId: permit.id });
   assert.equal(out.probes[0].head.stdout, '2\n');
@@ -180,9 +187,7 @@ test('the answer waits for a probe run that briefly holds the task lock instead 
   const { home, taskId } = await preparedTask();
   const asked = /** @type {any} */ (await runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 0, ...screen() }));
   // The agent runs probe.mjs again while the request is on screen: its check holds the task lock.
-  const lock = path.join(taskPaths(home, taskId).dir, 'task.lock');
-  await mkdir(lock);
-  setTimeout(() => void rm(lock, { recursive: true, force: true }), 300);
+  await holdTaskLock(home, taskId, 300);
   const permit = await decideProbePermit({ home, taskId, keystore: 'file', request: { requestSha256: asked.permission.requestSha256, decision: 'allowed' } });
   assert.equal(permit.decision, 'allowed');
 });
@@ -214,4 +219,62 @@ test('probe.mjs runs only commands the person allowed; an unreadable file fails 
   const missing = run(['--task', taskId, '--file', 'nope.json'], repo.dir);
   assert.equal(missing.status, 2);
   assert.match(JSON.parse(missing.stdout).error.message, /탐침 파일을 읽지 못함/);
+});
+
+test('a request file changed after it was written is not signed', async () => {
+  const { home, taskId } = await preparedTask();
+  const paths = taskPaths(home, taskId);
+  const asked = /** @type {any} */ (await runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 0, ...screen() }));
+  const sha = asked.permission.requestSha256;
+  const original = /** @type {any} */ (await readJson(paths.probePermitRequest));
+  const decide = () => decideProbePermit({ home, taskId, request: { requestSha256: sha, decision: 'allowed' } }).then(() => 'ok', (/** @type {any} */ e) => e.code);
+  const tampered = [
+    { ...original, commands: [{ ...original.commands[0], run: ['sh', '-c', 'echo other'] }, original.commands[1]] },
+    { ...original, repoId: original.repoId.replace(/.$/, (/** @type {string} */ c) => (c === '0' ? '1' : '0')) },
+    { ...original, commands: 'none' },
+  ];
+  for (const request of tampered) {
+    await writeFile(paths.probePermitRequest, JSON.stringify(request));
+    assert.equal(await decide(), 'E_CONFLICT', JSON.stringify(request));
+    assert.equal(await probePermitView({ home, taskId }), null, 'the screen does not show it');
+  }
+  assert.equal(await exists(paths.probePermits), false, 'nothing was signed');
+
+  const again = /** @type {any} */ (await runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 0, ...screen() }));
+  assert.equal(again.permission.state, 'pending');
+  assert.deepEqual(/** @type {any} */ (await readJson(paths.probePermitRequest)).commands, original.commands, 'the next run writes the request again');
+  assert.equal(await decide(), 'ok');
+});
+
+test('a denial in this task holds even when another task of the repository allowed the same commands', async () => {
+  const { repo, home, taskId } = await preparedTask();
+  const wt = path.join(await tempDir('wt'), 'other');
+  repo.git('worktree', 'add', '-q', '-b', 'other', wt);
+  await writeFile(path.join(wt, 'src/a.mjs'), 'export const a = 3;\n');
+  spawnSync('git', ['commit', '-qam', 'b'], { cwd: wt });
+  const other = (await prepareHandoff({ cwd: wt, home, manual: true })).taskId;
+  const ask = async (/** @type {string} */ id) => /** @type {any} */ (await runPermittedProbes({ home, taskId: id, spec: SPEC, timeoutMs: 0, ...screen() })).permission.requestSha256;
+
+  await decideProbePermit({ home, taskId, request: { requestSha256: await ask(taskId), decision: 'denied', reason: '이 작업에서는 안 됨' } });
+  await decideProbePermit({ home, taskId: other, request: { requestSha256: await ask(other), decision: 'allowed' } });
+  await assert.rejects(runPermittedProbes({ home, taskId, spec: SPEC, timeoutMs: 0, ...screen() }), (/** @type {any} */ e) => e.code === 'E_INPUT' && /이 작업에서는 안 됨/.test(e.message));
+  assert.equal(await exists(path.join(taskPaths(home, taskId).probes, 'result.json')), false);
+});
+
+test('an allowance covers a command only in its role, and a denial holds when probes are renamed or reordered', async () => {
+  const { home, taskId } = await preparedTask();
+  const P2 = { id: 'p2', title: '버전', run: ['node', '--version'] };
+  const run = (/** @type {any} */ spec) => runPermittedProbes({ home, taskId, spec, timeoutMs: 0, ...screen() });
+  const asked = /** @type {any} */ (await run(SPEC));
+  await decideProbePermit({ home, taskId, request: { requestSha256: asked.permission.requestSha256, decision: 'allowed' } });
+  const asProbe = /** @type {any} */ (await run({ probes: [P1, { id: 't', title: '테스트', run: SPEC.tests.command }] }));
+  assert.equal(asProbe.permission.state, 'pending', 'the tests command was allowed as tests, not as a probe');
+  assert.deepEqual(asProbe.permission.commands, [{ role: 'probe', id: 't', run: SPEC.tests.command }]);
+
+  const deniedSpec = { probes: [P1, P2] };
+  const second = /** @type {any} */ (await run(deniedSpec));
+  await decideProbePermit({ home, taskId, request: { requestSha256: second.permission.requestSha256, decision: 'denied', reason: '버전은 필요 없음' } });
+  const isDenied = (/** @type {any} */ e) => e.code === 'E_INPUT' && /버전은 필요 없음/.test(e.message);
+  await assert.rejects(run({ probes: [P1, { ...P2, id: 'p3', title: '다른 이름' }] }), isDenied);
+  await assert.rejects(run({ probes: [P2, P1] }), isDenied);
 });

@@ -19,7 +19,7 @@ let output = host.emptyOutput;
 try {
   const { command, cwd } = host.readToolCommand(raw);
   // Most commands send nothing out; they pass without touching git.
-  if (command && classifyCommand(command)) {
+  if (command && classifyCommand(command).length) {
     // The call's own folder when the host names one; evaluatePush follows the command's cd and -C from there.
     const hookDir = await hookCwd(host.readHookInput(raw));
     const decision = await evaluatePush({ cwd: cwd ? path.resolve(hookDir, cwd) : hookDir, home, command });

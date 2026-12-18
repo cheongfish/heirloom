@@ -14,6 +14,7 @@ import { tempDir } from '../helpers/git-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
 import { readEvents, deriveState, appendEvent } from '../../skills/using-heirloom/lib/events.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
+import { withTaskLock } from '../../skills/using-heirloom/lib/task-lock.mjs';
 
 /**
  * @param {number} port
@@ -167,6 +168,30 @@ test('discard moves the task to discarded', async (t) => {
   t.after(() => s.close());
   assert.equal((await post(s, `/api/tasks/${taskId}/discard`, { reason: '필요 없음' })).status, 200);
   assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'discarded');
+});
+
+test('discard rejects a reason longer than 2000 characters', async (t) => {
+  const { home, taskId } = await submittedTask();
+  const s = await start(home);
+  t.after(() => s.close());
+  const r = await post(s, `/api/tasks/${taskId}/discard`, { reason: 'x'.repeat(2001) });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error.code, 'E_INPUT');
+  assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'awaiting_approval');
+  assert.equal((await post(s, `/api/tasks/${taskId}/discard`, { reason: 'x'.repeat(2000) })).status, 200);
+});
+
+test('discard is refused (409) while another request holds the task lock', async (t) => {
+  const { home, taskId } = await submittedTask();
+  const s = await start(home);
+  t.after(() => s.close());
+  /** @type {(value?: unknown) => void} */
+  let release = () => {};
+  await new Promise((entered) => void withTaskLock(home, taskId, () => new Promise((r) => (entered(undefined), (release = r)))));
+  const r = await post(s, `/api/tasks/${taskId}/discard`, { reason: '필요 없음' });
+  release();
+  assert.equal(r.status, 409);
+  assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'awaiting_approval');
 });
 
 test('SSE announces task updates', async (t) => {

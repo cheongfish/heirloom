@@ -24,7 +24,7 @@ import { AFTER_MERGE, SPEC_CHOICES, citedSpecParts, specRefs, specSourcesOf } fr
 import { currentSourceState, hashMaterial } from '../lib/state.mjs';
 import { withTaskLock } from '../lib/task-lock.mjs';
 
-const MAX_TEXT = 2000;
+export const MAX_TEXT = 2000;
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);

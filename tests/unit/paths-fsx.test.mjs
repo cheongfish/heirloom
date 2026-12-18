@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdir, readFile, stat, mkdir, utimes, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import { tempDir } from '../helpers/git-fixture.mjs';
 import { heirloomHome, homePaths, taskPaths, repoPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -88,19 +90,82 @@ test('withLock: serializes concurrent read-modify-write', async () => {
   assert.deepEqual(await readJson(file), { n: 20 });
 });
 
-test('withLock: reclaims a stale lock and times out on a live one', async () => {
+test('withLock: times out while another caller holds the lock', async () => {
   const dir = await tempDir('lock');
   const file = path.join(dir, 'x.json');
-  await mkdir(`${file}.lock`);
-  const old = new Date(Date.now() - 60_000);
-  await utimes(`${file}.lock`, old, old);
-  assert.equal(await withLock(file, async () => 'got it', { staleMs: 30_000 }), 'got it');
-
-  await mkdir(`${file}.lock`);
+  /** @type {() => void} */
+  let entered = () => {};
+  /** @type {Promise<void>} */
+  const holding = new Promise((r) => (entered = r));
+  /** @type {(value?: unknown) => void} */
+  let release = () => {};
+  const held = withLock(file, () => {
+    entered();
+    return new Promise((r) => (release = r));
+  });
+  await holding;
   await assert.rejects(
     withLock(file, async () => 'never', { timeoutMs: 100, retryMs: 10 }),
     (err) => /** @type {any} */ (err).code === 'E_TRANSIENT',
   );
+  release();
+  await held;
+});
+
+/** Counts how many callers are inside at once. */
+function counting() {
+  let inside = 0;
+  let most = 0;
+  return {
+    get most() {
+      return most;
+    },
+    /** @param {number} ms */
+    run: async (ms) => {
+      inside += 1;
+      most = Math.max(most, inside);
+      await new Promise((r) => setTimeout(r, ms));
+      inside -= 1;
+    },
+  };
+}
+
+test('withLock: a holder running longer than staleMs keeps the lock', async () => {
+  const dir = await tempDir('lock');
+  const file = path.join(dir, 'x.json');
+  const c = counting();
+  const opts = { staleMs: 100, timeoutMs: 2_000, retryMs: 10 };
+  const first = withLock(file, () => c.run(400), opts);
+  await new Promise((r) => setTimeout(r, 20));
+  await Promise.all([first, withLock(file, () => c.run(10), opts)]);
+  assert.equal(c.most, 1);
+});
+
+test('withLock: contenders reclaiming an abandoned lock still enter one at a time', async () => {
+  const dir = await tempDir('lock');
+  const files = Array.from({ length: 30 }, (_, i) => path.join(dir, `x${i}.json`));
+  const fsx = new URL('../../skills/using-heirloom/lib/fsx.mjs', import.meta.url).href;
+  // A process that dies while holding every lock.
+  await promisify(execFile)(process.execPath, [
+    '--input-type=module',
+    '-e',
+    `import { withLock } from ${JSON.stringify(fsx)};
+     const files = ${JSON.stringify(files)};
+     let held = 0;
+     for (const f of files) withLock(f, () => new Promise(() => { if (++held === files.length) process.exit(0); }));`,
+  ]);
+  await new Promise((r) => setTimeout(r, 150));
+  const most = [];
+  for (const file of files) {
+    const c = counting();
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        new Promise((r) => setTimeout(r, i % 4)).then(() => withLock(file, () => c.run(1), { staleMs: 100, timeoutMs: 5_000, retryMs: 2 })),
+      ),
+    );
+    most.push(c.most);
+  }
+  assert.deepEqual(most, files.map(() => 1));
 });
 
 test('appendJsonl/readJsonl: round trip, torn final line is ignored', async () => {

@@ -12,6 +12,7 @@ import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 import { runProbes } from '../../skills/using-heirloom/lib/probe.mjs';
 import { serializeRecord } from '../../skills/using-heirloom/lib/records.mjs';
 import { submitDraft } from '../../skills/using-heirloom/lib/submit.mjs';
+import { withTaskLock } from '../../skills/using-heirloom/lib/task-lock.mjs';
 import { readEvents, deriveState, appendEvent } from '../../skills/using-heirloom/lib/events.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { readJson } from '../../skills/using-heirloom/lib/fsx.mjs';
@@ -123,9 +124,12 @@ test('a handoff without a spec needs no flag; --manual records that the user ask
 test('a held task lock means the same work is in progress (E_CONFLICT)', async () => {
   const { repo, home } = await setup();
   const { taskId } = await prepareHandoff({ cwd: repo.dir, home, specs: [SPEC] });
-  await mkdir(path.join(taskPaths(home, taskId).dir, 'task.lock'));
+  /** @type {(value?: unknown) => void} */
+  let release = () => {};
+  await new Promise((entered) => void withTaskLock(home, taskId, () => new Promise((r) => (entered(undefined), (release = r)))));
   await repo.write('src/a.mjs', 'export const a = 3;\n');
   await assert.rejects(prepareHandoff({ cwd: repo.dir, home, specs: [SPEC] }), (err) => /** @type {any} */ (err).code === 'E_CONFLICT');
+  release();
 });
 
 test('submit: valid draft → awaiting approval, the computed explanation and a readable handoff.md', async () => {

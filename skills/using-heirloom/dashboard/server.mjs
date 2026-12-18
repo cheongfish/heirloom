@@ -18,8 +18,9 @@ import { ensureDir, homePaths, taskPaths } from '../lib/paths.mjs';
 import { refreshPrExpiry } from '../lib/pr-expiry.mjs';
 import { appliedTaskMerged } from '../lib/record-status.mjs';
 import { PATTERNS } from '../lib/schema.mjs';
+import { withTaskLock } from '../lib/task-lock.mjs';
 import { VERSION } from '../lib/version.mjs';
-import { isJudgedDraft, judgeTask, judgeView, recordPathCheck, visibleDraft } from './judge.mjs';
+import { MAX_TEXT, isJudgedDraft, judgeTask, judgeView, recordPathCheck, visibleDraft } from './judge.mjs';
 import { decideProbePermit, permitPending, probePermitView } from '../lib/probe-permit.mjs';
 
 const MAX_BODY = 1024 * 1024;
@@ -29,14 +30,14 @@ const SEED_DIR = path.join(HERE, 'vendor', 'seed-design');
 const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 
 /**
- * Files served under /assets/: the dashboard's own app.js, time.js and app.css, and the vendored
+ * Files served under /assets/: the dashboard's own app.js, links.js, time.js and app.css, and the vendored
  * SEED CSS listed in VENDOR.json. Nothing else is reachable, so paths cannot escape.
  * @returns {Promise<Map<string, { file: string, type: string }>>}
  */
 async function assetMap() {
   /** @type {Map<string, { file: string, type: string }>} */
   const map = new Map();
-  for (const name of ['app.js', 'time.js', 'app.css']) map.set(name, { file: path.join(STATIC_DIR, name), type: TYPES[name.endsWith('.js') ? '.js' : '.css'] });
+  for (const name of ['app.js', 'links.js', 'time.js', 'app.css']) map.set(name, { file: path.join(STATIC_DIR, name), type: TYPES[name.endsWith('.js') ? '.js' : '.css'] });
   const manifest = /** @type {{ files: Record<string, string> } | undefined} */ (await readJson(path.join(SEED_DIR, 'VENDOR.json')));
   for (const name of Object.keys(manifest?.files ?? {})) {
     if (name.endsWith('.css')) map.set(`seed/${name}`, { file: path.join(SEED_DIR, ...name.split('/')), type: TYPES['.css'] });
@@ -328,10 +329,9 @@ export async function createDashboardServer(options) {
         const judgment = await judgeTask({ home, taskId, request: body, keystore });
         return json(res, 200, { ok: true, judgment });
       }
-      const state = await appendEvent(taskPaths(home, taskId).events, {
-        type: 'discarded',
-        reason: typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'user',
-      });
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      if (reason.length > MAX_TEXT) throw new HeirloomError('E_INPUT', `폐기 사유는 ${MAX_TEXT}자 이하여야 함`);
+      const state = await withTaskLock(home, taskId, () => appendEvent(taskPaths(home, taskId).events, { type: 'discarded', reason: reason || 'user' }));
       return json(res, 200, { ok: true, state });
     }
     return fail(res, 405, 'E_INPUT', '허용되지 않은 메서드');

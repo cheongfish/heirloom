@@ -188,6 +188,25 @@ test('a status that cannot be posted is reported; the PR is still recorded', asy
   assert.equal(done.out.data.state, 'pr_created');
 });
 
+test('a status that failed is posted again when complete.mjs runs again; no second PR', async () => {
+  const t = await setup();
+  const url = 'https://github.com/acme/widgets/pull/9';
+  await writeFile(path.join(t.dir, 'state.json'), JSON.stringify({ fail: 'status' }));
+  assert.equal(t.run('apply', ['--task', t.taskId]).status, 0);
+  assert.equal(t.run('complete', ['--task', t.taskId, '--pr-url', url]).out.data.status.posted, false);
+  await writeFile(path.join(t.dir, 'state.json'), JSON.stringify({}));
+  const head = t.repo.git('rev-parse', 'HEAD');
+  const retried = t.run('complete', ['--task', t.taskId, '--pr-url', url]);
+  assert.equal(retried.status, 0, retried.stderr);
+  assert.equal(retried.out.data.state, 'pr_created');
+  assert.deepEqual(retried.out.data.status, { sha: head, context: 'heirloom/understood', posted: true, error: null });
+  const again = t.run('complete', ['--task', t.taskId, '--pr-url', url]);
+  assert.equal(again.status, 0, again.stderr);
+  const fake = await t.fake();
+  assert.equal(fake.statuses.length, 1, 'posted once after the failure, not on every run');
+  assert.deepEqual(fake.prs ?? [], [], 'no PR is created');
+});
+
 test('a returned judgment has nothing to apply and no paragraph', async () => {
   const t = await setup({ verdicts: { s2: { verdict: 'revert', reason: '할인이 붙어야 한다' } } });
   const r = t.run('apply', ['--task', t.taskId]);

@@ -69,7 +69,7 @@ export function nextState(state, event) {
       require(state, event, ['approved']);
       return 'applied';
     case 'pr_created':
-      require(state, event, ['applied']);
+      require(state, event, ['applied', 'pr_created']);
       return 'pr_created';
     case 'merged':
       // The change reached the target branch: the PR was merged, or the branch itself when no PR could be opened.

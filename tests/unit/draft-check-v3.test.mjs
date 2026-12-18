@@ -174,6 +174,33 @@ test('v3: evidence values must appear in the cited probe; probes are needed only
   assert.deepEqual((await run(root, plain, { probes: null })).errors, [], 'no evidence, no probe run needed');
 });
 
+test('v3: evidence must cite a probe of the run even when the run had only tests', async () => {
+  const root = await fixture();
+  const testsOnly = { ...probes(), probes: [] };
+  const d = draft();
+  delete d.compare.evidence;
+  d.steps[0].evidence = { probe: 'fake', text: '999 req/s' };
+  assert.deepEqual((await run(root, d, { probes: testsOnly })).errors, ['$.steps[0].evidence.probe: 실행된 탐침이 아님 (fake)']);
+
+  delete d.steps[0].evidence;
+  assert.deepEqual((await run(root, d, { probes: testsOnly })).errors, [], 'a tests-only run backs a draft without evidence');
+});
+
+test('v3: a decision test anchor rests only on test results of the current source state', async () => {
+  const root = await fixture();
+  const d = draft();
+  delete d.probeSetHash;
+  delete d.compare.evidence;
+  delete d.steps[0].evidence;
+  d.decisions = [{ id: 'k1', choice: '100개부터 할인', question: '할인 경계', scope: ['src/cart.mjs'], anchors: [{ file: 'src/order.mjs', test: '100개부터 할인' }] }];
+  const withTests = { ...probes(), tests: { head: { parsed: true, results: { '100개부터 할인': { status: 'pass', location: 'src/order.mjs:1' } } } } };
+  assert.deepEqual((await run(root, d, { probes: withTests })).errors, []);
+
+  const stale = { ...withTests, inputSourceHash: `sha256:${'d'.repeat(64)}` };
+  const errors = (await run(root, d, { probes: stale })).errors;
+  assert.ok(errors.some((e) => e.startsWith('$.decisions[0].anchors[0].test: ')), errors.join('\n'));
+});
+
 test('v3: step text limits, one-line titles and unique ids', async () => {
   const root = await fixture();
   const d = draft();

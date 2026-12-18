@@ -7,7 +7,7 @@ The dashboard is a local web page where a human reads the agent's explanation of
 - **Automatically.** After a handoff is submitted, the browser opens once per task. Turn this off with the user setting `dashboard.openBrowser`.
 - **On request.** Ask the agent to "open the Heirloom dashboard". Add the task ID to open a specific task.
 - **Address.** The default is `http://127.0.0.1:17380/`. You can change the port in [Configuration](configuration.md).
-- **If no browser opens.** On WSL, Heirloom uses `wslview`, or `cmd.exe /c start` when `wslview` is missing. If nothing works, the agent tells you the address so you can paste it.
+- **If no browser opens.** On WSL, Heirloom uses `rundll32.exe url.dll,FileProtocolHandler`, or `wslview` when that fails. It opens only plain `http(s)` addresses. If nothing works, the agent tells you the address so you can paste it.
 
 ## Overview
 
