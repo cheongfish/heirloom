@@ -62,7 +62,7 @@ export async function specsReadInTranscript({ transcriptPath, root, globs, maxBy
     }
     for (const call of transcriptCalls(entry)) {
       if (call.read !== undefined) {
-        const rel = relativeTo(roots, call.read);
+        const rel = relativeTo(roots, path.resolve(root, call.read));
         if (rel && matchesAny(rel, globs)) found.add(rel);
         continue;
       }
