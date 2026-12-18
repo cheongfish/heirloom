@@ -364,8 +364,13 @@ export async function completePr({ home, taskId, prUrl }) {
     const state = deriveState(events);
     const done = lastOf(events, 'pr_created');
     if (state === 'pr_created') {
-      if (done?.url === prUrl) return { taskId, state, prUrl, provider };
-      throw new HeirloomError('E_CONFLICT', `이미 다른 PR이 기록됨: ${String(done?.url)}`);
+      if (done?.url !== prUrl) throw new HeirloomError('E_CONFLICT', `이미 다른 PR이 기록됨: ${String(done?.url)}`);
+      if (done.statusPosted !== false) return { taskId, state, prUrl, provider };
+      const sha = /** @type {string} */ (done.statusSha);
+      const status = await postStatus({ input, prUrl, provider, sha, description: `Heirloom 판정 ${done.approvalId}` });
+      if (status.posted) await appendEvent(paths.events, { type: 'pr_created', approvalId: done.approvalId, url: prUrl, provider, statusSha: sha, statusPosted: true });
+      const mergeGate = await mergeGateNotice({ home, input, provider, posted: status.posted });
+      return { taskId, state, prUrl, provider, status: { sha, context: STATUS_CONTEXT, ...status }, ...(mergeGate ? { mergeGate } : {}) };
     }
     if (state !== 'applied') throw new HeirloomError('E_CONFLICT', `기록 반영 전에는 PR 완료를 기록할 수 없음 (현재 상태: ${state ?? '없음'})`, { hint: 'apply.mjs를 먼저 실행한다.' });
     const approvalId = lastOf(events, 'records_written')?.approvalId;
@@ -383,7 +388,7 @@ export async function completePr({ home, taskId, prUrl }) {
       });
     }
     const status = await postStatus({ input, prUrl, provider, sha: target.sha, description: `Heirloom 판정 ${approval.id}` });
-    const next = await appendEvent(paths.events, { type: 'pr_created', approvalId, url: prUrl, provider, statusSha: target.sha });
+    const next = await appendEvent(paths.events, { type: 'pr_created', approvalId, url: prUrl, provider, statusSha: target.sha, statusPosted: status.posted });
     const mergeGate = await mergeGateNotice({ home, input, provider, posted: status.posted });
     return { taskId, state: next, prUrl, provider, status: { sha: target.sha, context: STATUS_CONTEXT, ...status }, ...(mergeGate ? { mergeGate } : {}) };
   });
