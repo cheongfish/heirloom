@@ -87,6 +87,19 @@ test('after key rotation, old approvals still verify and new ones use the new ke
   assert.equal((await readdir(path.join(home, 'keys', 'public'))).length, 2);
 });
 
+test('concurrent first use creates one key, and signing during rotation still verifies', async () => {
+  const home = await tempDir('keys');
+  /** @param {number} i */
+  const signOne = (i) => sign(home, { ...record(), id: `ap-${String(i).padStart(12, '0')}` }, opts);
+  const first = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8].map(signOne));
+  assert.equal((await readdir(path.join(home, 'keys', 'public'))).length, 1);
+  const during = await Promise.all([rotateSigningKey(home, opts), signOne(9), rotateSigningKey(home, opts), signOne(10), signOne(11)]);
+  const after = await signOne(12);
+  for (const signed of [...first, during[1], during[3], during[4], after]) {
+    assert.deepEqual(await verify(home, signed), { ok: true });
+  }
+});
+
 test('chooseKeystore: explicit/env file wins; keychains only where available', () => {
   assert.equal(chooseKeystore({ keystore: 'file' }, { platform: 'darwin', env: {}, has: () => true }), 'file');
   assert.equal(chooseKeystore({}, { platform: 'darwin', env: { HEIRLOOM_KEYSTORE: 'file' }, has: () => true }), 'file');
