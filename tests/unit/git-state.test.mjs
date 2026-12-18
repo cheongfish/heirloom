@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { symlink } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { makeRepo, cloneRepo } from '../helpers/git-fixture.mjs';
 import { repoInfo, resolveBase, changedFiles } from '../../skills/using-heirloom/lib/git.mjs';
-import { computeSourceState, hashEntries, hashMaterial } from '../../skills/using-heirloom/lib/state.mjs';
+import { computeCommitState, computeSourceState, hashEntries, hashMaterial } from '../../skills/using-heirloom/lib/state.mjs';
 
 /** @param {import('../helpers/git-fixture.mjs').Repo} repo */
 async function branchWithChanges(repo) {
@@ -135,6 +136,31 @@ test('computeSourceState: deleted files and symlinks are hashed deterministicall
     assert.equal(link?.status, 'A');
     assert.match(/** @type {string} */ (link?.sha256), /^[0-9a-f]{64}$/);
   }
+});
+
+test('source and commit state change with the commit a submodule points at', async (t) => {
+  const sub = await makeRepo({ 'lib.txt': 'v1\n' });
+  const repo = await makeRepo();
+  t.after(() => Promise.all([sub.cleanup(), repo.cleanup()]));
+  const mergeBase = repo.git('rev-parse', 'HEAD');
+  repo.git('-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', sub.dir, 'vendor/sub');
+  repo.commitAll('add submodule');
+  const first = await computeSourceState({ root: repo.dir, mergeBase });
+  assert.deepEqual(await computeCommitState({ root: repo.dir, mergeBase, commit: 'HEAD' }), first);
+
+  const inner = path.join(repo.dir, 'vendor/sub');
+  await writeFile(path.join(inner, 'lib.txt'), 'v2\n');
+  execFileSync('git', ['commit', '-q', '-am', 'v2'], { cwd: inner });
+  const moved = await computeSourceState({ root: repo.dir, mergeBase });
+  assert.notEqual(moved.hash, first.hash, 'a new submodule commit in the working tree');
+
+  repo.commitAll('bump submodule');
+  const committed = await computeCommitState({ root: repo.dir, mergeBase, commit: 'HEAD' });
+  assert.notEqual(committed.hash, first.hash, 'a new submodule commit in a commit');
+  assert.deepEqual(committed, moved);
+
+  repo.git('submodule', '-q', 'deinit', '-f', 'vendor/sub');
+  assert.deepEqual(await computeSourceState({ root: repo.dir, mergeBase }), committed, 'a submodule that is not checked out');
 });
 
 test('hashEntries is order independent and sensitive to status', () => {
