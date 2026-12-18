@@ -72,11 +72,12 @@ const errCode = (err) => /** @type {NodeJS.ErrnoException} */ (err).code;
  * @template T
  * @param {string} target
  * @param {() => Promise<T>} fn
- * @param {{ staleMs?: number, timeoutMs?: number, retryMs?: number }} [options]
+ * @param {{ staleMs?: number, timeoutMs?: number, retryMs?: number, busy?: () => Error }} [options]
+ *   `busy` makes the error thrown when the lock stays held past `timeoutMs`
  * @returns {Promise<T>}
  */
 export async function withLock(target, fn, options = {}) {
-  const { staleMs = 30_000, timeoutMs = 10_000, retryMs = 25 } = options;
+  const { staleMs = 30_000, timeoutMs = 10_000, retryMs = 25, busy } = options;
   const lockDir = `${target}.lock`;
   const owner = path.join(lockDir, 'owner');
   const token = randomBytes(8).toString('hex');
@@ -94,9 +95,12 @@ export async function withLock(target, fn, options = {}) {
     }
     if (await reclaimAbandoned(owner, staleMs)) continue;
     if (Date.now() - started > timeoutMs) {
-      throw new HeirloomError('E_TRANSIENT', `잠금을 얻지 못함: ${lockDir}`, {
-        hint: '다른 Heirloom 프로세스가 끝난 뒤 다시 시도한다. 프로세스가 없는데 남아 있다면 잠금 디렉터리를 지운다.',
-      });
+      throw (
+        busy?.() ??
+        new HeirloomError('E_TRANSIENT', `잠금을 얻지 못함: ${lockDir}`, {
+          hint: '다른 Heirloom 프로세스가 끝난 뒤 다시 시도한다. 프로세스가 없는데 남아 있다면 잠금 디렉터리를 지운다.',
+        })
+      );
     }
     await sleep(retryMs);
   }
