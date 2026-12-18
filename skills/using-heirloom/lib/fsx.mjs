@@ -1,7 +1,7 @@
 // Atomic writes, mkdir-based locks and JSON/JSONL helpers.
 
 import { randomBytes } from 'node:crypto';
-import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { HeirloomError } from './errors.mjs';
@@ -64,7 +64,8 @@ export async function readJson(file) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Run `fn` while holding `<target>.lock/`. A lock older than `staleMs` is treated as abandoned.
+ * Run `fn` while holding `<target>.lock/`. The holder touches the lock every `staleMs / 3`, so a
+ * lock untouched for `staleMs` was abandoned.
  * @template T
  * @param {string} target
  * @param {() => Promise<T>} fn
@@ -99,9 +100,15 @@ export async function withLock(target, fn, options = {}) {
     }
     await sleep(retryMs);
   }
+  const heartbeat = setInterval(() => {
+    const now = new Date();
+    utimes(lockDir, now, now).catch(() => {});
+  }, staleMs / 3);
+  heartbeat.unref();
   try {
     return await fn();
   } finally {
+    clearInterval(heartbeat);
     await rm(lockDir, { recursive: true, force: true });
   }
 }
