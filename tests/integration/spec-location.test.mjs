@@ -1,9 +1,10 @@
 // The Stop hook counts specs the session read (from the host's transcript), not only specs
 // changed on this branch.
 
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import fsp, { writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 
 import { makeRepo, cloneRepo, tempDir } from '../helpers/git-fixture.mjs';
@@ -58,6 +59,26 @@ test('transcript: a read with a path relative to the workspace counts from the r
   const line = { role: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { path: 'docs/superpowers/specs/units.md' } }] } };
   await writeFile(file, `${JSON.stringify(line)}\n`);
   assert.deepEqual(await specsReadInTranscript({ transcriptPath: file, root: repo.dir, globs: DEFAULTS }), ['docs/superpowers/specs/units.md']);
+});
+
+test('transcript: a file that shrinks after its size was read still gives its last line', async () => {
+  const { repo } = await workRepo();
+  const file = path.join(await tempDir('transcript'), 'shrunk.jsonl');
+  const line = { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: path.join(repo.dir, 'docs/superpowers/specs/units.md') } }] } };
+  await writeFile(file, JSON.stringify(line));
+  const stat = fsp.stat;
+  mock.method(fsp, 'stat', async (/** @type {string} */ p) => {
+    const s = await stat(p);
+    if (p === file) s.size += 16;
+    return s;
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(await specsReadInTranscript({ transcriptPath: file, root: repo.dir, globs: DEFAULTS }), ['docs/superpowers/specs/units.md']);
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });
 
 /** A Codex rollout (JSON lines) with the given response items. */
