@@ -98,18 +98,18 @@ function withTimeout(promise, ms) {
 }
 
 /**
- * @param {string} cwd
+ * @param {Promise<import('./git.mjs').RepoInfo>} repo
  * @param {string} home
  * @returns {Promise<string | null>}
  */
-async function projectSection(cwd, home) {
+async function projectSection(repo, home) {
   let info;
   try {
-    info = await repoInfo(cwd);
+    info = await repo;
   } catch {
     return null;
   }
-  const view = await recordView({ cwd: info.root, home });
+  const view = await recordView({ info, home });
   const errors = view.errors;
   // Only the scope of decisions is given, never their titles or text: the agent reads a record
   // with recall-context once it knows which files it will change.
@@ -193,14 +193,16 @@ export async function buildSessionContext({ cwd, home, pluginRoot, budgetMs = 25
     convention = 'Heirloom 규약 파일(skills/using-heirloom/SKILL.md)을 읽지 못했다.';
   }
   const parts = [`<heirloom-convention>\n${convention}\n</heirloom-convention>`];
+  const repo = repoInfo(cwd);
+  repo.catch(() => {});
   try {
-    const project = await withTimeout(projectSection(cwd, home), budgetMs);
+    const project = await withTimeout(projectSection(repo, home), budgetMs);
     if (project) parts.push(`<heirloom-project>\n${project}\n</heirloom-project>`);
   } catch (err) {
     parts.push(`<heirloom-project>\n프로젝트 맥락을 읽지 못했다: ${err instanceof Error ? err.message : String(err)}\n</heirloom-project>`);
   }
   try {
-    const cadence = testCadenceBlock((await loadProjectConfig((await repoInfo(cwd)).root)).testCadence);
+    const cadence = testCadenceBlock((await loadProjectConfig((await repo).root)).testCadence);
     if (cadence) parts.push(cadence);
   } catch {
     // not a repository, or an unreadable setting: no cadence rules (the default)
