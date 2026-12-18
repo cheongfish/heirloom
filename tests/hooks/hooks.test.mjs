@@ -355,6 +355,23 @@ test('session-start gives up within its time budget when git hangs, still printi
   assert.ok(r.ms < 5000, `took ${r.ms}ms`);
 });
 
+test('session-start looks up the repository once for its context and once for the session record', { skip }, async () => {
+  const upstream = await makeRepo();
+  const repo = await cloneRepo(upstream);
+  const bin = await tempDir('counting-git');
+  const log = path.join(bin, 'calls.log');
+  const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  await writeFile(path.join(bin, 'git'), `#!/bin/sh\necho "$*" >> '${log}'\nexec '${realGit}' "$@"\n`);
+  await chmod(path.join(bin, 'git'), 0o755);
+  const r = runHook('session-start', {
+    input: { cwd: repo.dir, source: 'startup', transcript_path: '/t/a.jsonl' },
+    env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, HEIRLOOM_HOME: await tempDir('home') },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const lookups = (await readFile(log, 'utf8')).split('\n').filter((l) => l === 'rev-parse --show-toplevel --absolute-git-dir --git-common-dir');
+  assert.equal(lookups.length, 2);
+});
+
 test('stop finishes within the 2 second budget on a small repository', { skip }, async () => {
   const upstream = await makeRepo();
   const repo = await cloneRepo(upstream);
