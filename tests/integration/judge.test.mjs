@@ -134,7 +134,7 @@ test('a revert returns the work: the waiting agent and the next session get the 
     outcome: 'returned',
     returned: [{ id: 's1', kind: 'step', title: STEPS[0].title, verdict: 'revert', reason: '12개 구매에도 할인이 붙어야 한다', spec: 'spec-wrong', timesReturned: 1 }],
   });
-  assert.match(await buildSessionContext({ cwd: repo.dir, home, pluginRoot: ROOT }), new RegExp(`${taskId}: 사람이 판정에서 되돌림\\(${STEPS[0].title} 되돌림\\(spec: spec이 틀림\\): 12개 구매에도 할인이 붙어야 한다\\)`));
+  assert.match(await buildSessionContext({ cwd: repo.dir, home, pluginRoot: ROOT }), new RegExp(`${taskId}: 사람이 판정에서 되돌림\\(${STEPS[0].title} 되돌림\\(spec: spec이 틀림\\): 12개 구매에도 할인이 붙어야 한다\\) → 사용자에게 알리고, 요청하면`));
   assert.equal((await get(taskId)).body.latestApproval.outcome, 'returned');
 
   const same = /** @type {any} */ (await prepareHandoff({ cwd: repo.dir, home, specs: [SPEC] }));
@@ -157,7 +157,7 @@ test('a question sends the explanation back: a new round of the same code asks o
   assert.equal(res.status, 200, res.text);
   assert.equal(res.body.judgment.outcome, 'asked');
   assert.equal((await waitForApproval({ home, taskId, timeoutMs: 1000 })).outcome, 'asked');
-  assert.match(await buildSessionContext({ cwd: repo.dir, home, pluginRoot: ROOT }), new RegExp(`${taskId}: 사람이 설명에 질문을 남김`));
+  assert.match(await buildSessionContext({ cwd: repo.dir, home, pluginRoot: ROOT }), new RegExp(`${taskId}: 사람이 설명에 질문을 남김[^\\n]*→ 사용자에게 알리고, 요청하면`));
 
   const again = /** @type {any} */ (await prepareHandoff({ cwd: repo.dir, home, specs: [SPEC] }));
   assert.equal(again.alreadyPrepared, false, 'the same code gets a new round to answer in');
