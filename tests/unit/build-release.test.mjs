@@ -12,6 +12,7 @@ const FILES = {
   '.claude-plugin/plugin.json': '{}\n',
   '.claude-plugin/marketplace.json': '{}\n',
   '.gitattributes': 'hooks/** text eol=lf\n',
+  LICENSE: 'Apache License\nVersion 2.0, January 2004\n',
   '.codex-plugin/plugin.json': '{}\n',
   '.antigravity-plugin/plugin.json': '{}\n',
   '.cursor-plugin/plugin.json': '{}\n',
@@ -53,6 +54,12 @@ test('the build branch holds only the plugin directories; the working tree, HEAD
   assert.equal(repo.git('status', '--porcelain'), '');
   assert.equal(repo.git('branch', '--list', 'release'), '', 'no release branch is created');
   assert.match(repo.git('log', '-1', '--format=%B', 'release-build/20261113'), new RegExp(`Source: ${head}`));
+});
+
+test('the release carries LICENSE, which every manifest names as Apache-2.0', async () => {
+  const repo = await makeRepo(FILES);
+  await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/1' });
+  assert.equal(repo.git('show', 'release-build/1:LICENSE'), FILES.LICENSE.trim());
 });
 
 test('the build starts at the release tip; nothing to release creates no branch', async () => {
