@@ -5,13 +5,12 @@
 // The approval record is the source of truth; events only tell what was already done, so
 // running apply again never writes twice and never needs a second approval.
 
-import { access } from 'node:fs/promises';
 import path from 'node:path';
 
 import { draftDigest } from './canonical.mjs';
 import { HeirloomError, classifyError } from './errors.mjs';
 import { appendEvent, deriveState, readEvents } from './events.mjs';
-import { readJson } from './fsx.mjs';
+import { exists, readJson } from './fsx.mjs';
 import { verifiedApprovalRecord } from './baseline.mjs';
 import { git, repoInfo } from './git.mjs';
 import { findOpenPr, ghReady } from './github.mjs';
@@ -31,16 +30,6 @@ import { postCommitStatus as postGithubStatus } from './github.mjs';
 import { postCommitStatus as postGitlabStatus } from './gitlab.mjs';
 
 /** @typedef {import('./events.mjs').TaskEvent} TaskEvent */
-
-/** @param {string} p */
-async function exists(p) {
-  try {
-    await access(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** @param {TaskEvent[]} events @param {string} type */
 const lastOf = (events, type) => events.filter((e) => e.type === type).at(-1);

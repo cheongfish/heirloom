@@ -2,10 +2,10 @@
 // Note: ids.mjs and store.mjs import each other; both only use the other's exports at call time.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { access, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { writeFileAtomic } from './fsx.mjs';
+import { exists, writeFileAtomic } from './fsx.mjs';
 import { PATTERNS } from './schema.mjs';
 import { updateIndex } from './store.mjs';
 
@@ -64,16 +64,6 @@ async function readOrCreateId(file, make, pattern) {
     }
   }
   return (await readFile(file, 'utf8')).trim();
-}
-
-/** @param {string} p */
-async function exists(p) {
-  try {
-    await access(p);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Errors that mean the git directory cannot be written (read-only mount, sandbox, permissions). */

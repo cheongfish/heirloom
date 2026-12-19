@@ -1,4 +1,6 @@
-// Error classification, exit codes and the single-retry policy.
+// Error classification, exit codes, the single-retry policy and the timeout race.
+
+import { setTimeout as delay } from 'node:timers/promises';
 
 export const EXIT = Object.freeze({ OK: 0, INTERNAL: 1, INPUT: 2, CONFLICT: 3, VERIFY: 4, TRANSIENT: 75 });
 
@@ -71,9 +73,6 @@ export function classifyError(err) {
   return new HeirloomError('E_INTERNAL', String(err));
 }
 
-/** @param {number} ms */
-const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /**
  * Run `fn`, retrying once after `delayMs` only when the failure is transient.
  * At most two attempts in total; nothing is retried unconditionally.
@@ -83,7 +82,7 @@ const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * @returns {Promise<T>}
  */
 export async function withRetry(fn, options = {}) {
-  const { delayMs = 2000, sleep = defaultSleep } = options;
+  const { delayMs = 2000, sleep = delay } = options;
   try {
     return await fn();
   } catch (first) {
@@ -126,4 +125,21 @@ export async function runScript(main) {
     process.stdout.write(`${JSON.stringify(payload)}\n`);
     process.exitCode = exitCode;
   }
+}
+
+/**
+ * Settle with `promise`, or reject with `message` once `ms` pass first.
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {number} ms
+ * @param {string} message
+ * @returns {Promise<T>}
+ */
+export function withTimeout(promise, ms, message) {
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return /** @type {Promise<T>} */ (Promise.race([promise, timeout])).finally(() => clearTimeout(timer));
 }

@@ -3,7 +3,7 @@
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { watch } from 'node:fs';
-import { access, readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,7 @@ import { draftDigest } from '../lib/canonical.mjs';
 import { loadUserConfig } from '../lib/config.mjs';
 import { HeirloomError, classifyError } from '../lib/errors.mjs';
 import { appendEvent, deriveState, readEvents, repeatedReturns } from '../lib/events.mjs';
-import { readJson } from '../lib/fsx.mjs';
+import { exists, readJson } from '../lib/fsx.mjs';
 import { findUnhandedChanges, isStaleTask } from '../lib/overview.mjs';
 import { ensureDir, homePaths, taskPaths } from '../lib/paths.mjs';
 import { refreshPrExpiry } from '../lib/pr-expiry.mjs';
@@ -43,16 +43,6 @@ async function assetMap() {
     if (name.endsWith('.css')) map.set(`seed/${name}`, { file: path.join(SEED_DIR, ...name.split('/')), type: TYPES['.css'] });
   }
   return map;
-}
-
-/** @param {string} p */
-async function exists(p) {
-  try {
-    await access(p);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

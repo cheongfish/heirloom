@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { loadProjectConfig } from './config.mjs';
+import { withTimeout } from './errors.mjs';
 import { deriveState, readEvents } from './events.mjs';
 import { repoInfo } from './git.mjs';
 import { readJson } from './fsx.mjs';
@@ -66,7 +67,7 @@ async function prOutcome(home, taskId) {
     if (late) throw new Error('late');
     return state;
   };
-  const check = await withTimeout(checkPrExpiry({ home, taskId, lookup }), PR_WAIT_MS).catch(() => {
+  const check = await withTimeout(checkPrExpiry({ home, taskId, lookup }), PR_WAIT_MS, `timeout after ${PR_WAIT_MS}ms`).catch(() => {
     late = true;
     return null;
   });
@@ -80,21 +81,6 @@ function stripFrontmatter(text) {
   if (!normalized.startsWith('---\n')) return normalized.trim();
   const end = normalized.indexOf('\n---\n', 4);
   return end === -1 ? normalized.trim() : normalized.slice(end + 5).trim();
-}
-
-/**
- * @template T
- * @param {Promise<T>} promise
- * @param {number} ms
- * @returns {Promise<T>}
- */
-function withTimeout(promise, ms) {
-  /** @type {NodeJS.Timeout | undefined} */
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timeout after ${ms}ms`)), ms);
-  });
-  return /** @type {Promise<T>} */ (Promise.race([promise, timeout])).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -197,7 +183,7 @@ export async function buildSessionContext({ cwd, home, pluginRoot, budgetMs = 25
   const repo = repoInfo(cwd);
   repo.catch(() => {});
   try {
-    const project = await withTimeout(projectSection(repo, home), budgetMs);
+    const project = await withTimeout(projectSection(repo, home), budgetMs, `timeout after ${budgetMs}ms`);
     if (project) parts.push(`<heirloom-project>\n${project}\n</heirloom-project>`);
   } catch (err) {
     parts.push(`<heirloom-project>\n프로젝트 맥락을 읽지 못했다: ${err instanceof Error ? err.message : String(err)}\n</heirloom-project>`);

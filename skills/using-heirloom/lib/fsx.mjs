@@ -1,8 +1,9 @@
-// Atomic writes, owner-file locks and JSON/JSONL helpers.
+// Atomic writes, owner-file locks, JSON/JSONL helpers and a path existence check.
 
 import { randomBytes } from 'node:crypto';
-import { appendFile, mkdir, readFile, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
+import { access, appendFile, mkdir, readFile, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { HeirloomError } from './errors.mjs';
 import { ensureDir } from './paths.mjs';
@@ -60,8 +61,18 @@ export async function readJson(file) {
   }
 }
 
-/** @param {number} ms */
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * @param {string} p
+ * @returns {Promise<boolean>} whether the path exists (following symlinks)
+ */
+export async function exists(p) {
+  try {
+    await access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** @param {unknown} err */
 const errCode = (err) => /** @type {NodeJS.ErrnoException} */ (err).code;
