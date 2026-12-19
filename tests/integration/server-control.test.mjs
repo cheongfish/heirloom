@@ -1,5 +1,7 @@
 // ensureServer() against real detached server processes on a free port.
 
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -11,6 +13,7 @@ import { tempDir } from '../helpers/git-fixture.mjs';
 import { ensureServer, probeHealth, codeHash } from '../../skills/using-heirloom/lib/server-control.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MAIN = path.join(ROOT, 'skills', 'using-heirloom', 'dashboard', 'main.mjs');
 
 async function freePort() {
   const srv = net.createServer();
@@ -76,4 +79,16 @@ test('ensureServer refuses to touch a port used by another program', async (t) =
     const e = /** @type {any} */ (err);
     return e.code === 'E_CONFLICT' && new RegExp(String(port)).test(e.message) && /lsof|ss /.test(e.hint);
   });
+});
+
+test('a dashboard server that cannot start leaves the reason in server.log before it exits', async (t) => {
+  const home = await tempDir('home');
+  const port = await freePort();
+  const holder = net.createServer();
+  await new Promise((r) => holder.listen(port, '127.0.0.1', () => r(undefined)));
+  t.after(() => new Promise((r) => holder.close(() => r(undefined))));
+  const child = spawn(process.execPath, [MAIN], { stdio: 'ignore', env: { ...process.env, HEIRLOOM_HOME: home, HEIRLOOM_PORT: String(port) } });
+  const code = await new Promise((r) => child.on('exit', r));
+  assert.equal(code, 1);
+  assert.match(await readFile(path.join(home, 'server', 'server.log'), 'utf8'), /start failed: .*EADDRINUSE/);
 });
