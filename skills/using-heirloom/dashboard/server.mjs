@@ -181,6 +181,32 @@ export async function createDashboardServer(options) {
       });
   }
 
+  /** @param {string} taskId */
+  async function taskRow(taskId) {
+    const paths = taskPaths(home, taskId);
+    const events = await readEvents(paths.events);
+    if (!events.length) return null;
+    const input = /** @type {any} */ (await readJson(paths.input));
+    const draft = /** @type {any} */ (await readJson(paths.draft));
+    const state = deriveState(events);
+    return {
+      taskId,
+      state,
+      // An applied task without a PR is finished once it reaches its target branch.
+      merged: state === 'applied' ? await appliedTaskMerged({ home, taskId }) : null,
+      // Probe commands wait for the person's allowance before they run.
+      permitPending: permitPending(events),
+      branch: input?.branch ?? null,
+      // What the work did, in the agent's words: the row's title when the draft has one.
+      summary: typeof draft?.summary === 'string' ? draft.summary : null,
+      repoRoot: input?.repo.root ?? null,
+      repoId: input?.repo.id ?? null,
+      worktreeId: input?.worktree.id ?? null,
+      createdAt: input?.createdAt ?? events[0].at,
+      updatedAt: events[events.length - 1].at,
+    };
+  }
+
   async function listTasks() {
     let ids = [];
     try {
@@ -190,28 +216,13 @@ export async function createDashboardServer(options) {
     }
     const tasks = [];
     for (const taskId of ids) {
-      const paths = taskPaths(home, taskId);
-      const events = await readEvents(paths.events);
-      if (!events.length) continue;
-      const input = /** @type {any} */ (await readJson(paths.input));
-      const draft = /** @type {any} */ (await readJson(paths.draft));
-      const state = deriveState(events);
-      tasks.push({
-        taskId,
-        state,
-        // An applied task without a PR is finished once it reaches its target branch.
-        merged: state === 'applied' ? await appliedTaskMerged({ home, taskId }) : null,
-        // Probe commands wait for the person's allowance before they run.
-        permitPending: permitPending(events),
-        branch: input?.branch ?? null,
-        // What the work did, in the agent's words: the row's title when the draft has one.
-        summary: typeof draft?.summary === 'string' ? draft.summary : null,
-        repoRoot: input?.repo.root ?? null,
-        repoId: input?.repo.id ?? null,
-        worktreeId: input?.worktree.id ?? null,
-        createdAt: input?.createdAt ?? events[0].at,
-        updatedAt: events[events.length - 1].at,
-      });
+      // A task whose files cannot be read is left out, so the rest of the list still shows.
+      try {
+        const row = await taskRow(taskId);
+        if (row) tasks.push(row);
+      } catch (err) {
+        log(`작업 목록에서 뺌 ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
     tasks.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     return tasks;
