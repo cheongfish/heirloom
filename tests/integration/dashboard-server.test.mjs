@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -271,6 +271,18 @@ test('task list: stale flag and the overview sections', async (t) => {
   assert.equal(list.body.tasks[0].stale, true);
   assert.deepEqual(list.body.unhanded, []);
   assert.deepEqual(list.body.unchecked, []);
+});
+
+test('one task with a corrupt file does not break the task list', async (t) => {
+  const { home, taskId } = await submittedTask();
+  const broken = 't-20261112-badbad99';
+  await cp(taskPaths(home, taskId).dir, taskPaths(home, broken).dir, { recursive: true });
+  await writeFile(taskPaths(home, broken).input, '{ not json');
+  const s = await start(home);
+  t.after(() => s.close());
+  const list = await request(s.port, { path: '/api/tasks' });
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body.tasks.map((/** @type {any} */ x) => x.taskId), [taskId]);
 });
 
 test('task detail: the latest judgment', async (t) => {
