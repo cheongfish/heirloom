@@ -37,7 +37,7 @@ const FILES = {
 test('the build branch holds only the plugin directories; the working tree, HEAD and release are untouched', async () => {
   const repo = await makeRepo(FILES);
   const head = repo.git('rev-parse', 'HEAD');
-  const out = await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/20261113' });
+  const out = await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/20261113', firstRelease: true });
   assert.equal(out.updated, true);
   assert.equal(out.source, head);
   assert.equal(out.branch, 'release-build/20261113');
@@ -58,13 +58,13 @@ test('the build branch holds only the plugin directories; the working tree, HEAD
 
 test('the release carries LICENSE, which every manifest names as Apache-2.0', async () => {
   const repo = await makeRepo(FILES);
-  await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/1' });
+  await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/1', firstRelease: true });
   assert.equal(repo.git('show', 'release-build/1:LICENSE'), FILES.LICENSE.trim());
 });
 
 test('the build starts at the release tip; nothing to release creates no branch', async () => {
   const repo = await makeRepo(FILES);
-  const first = await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/1' });
+  const first = await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/1', firstRelease: true });
   // The PR is merged with a merge commit: release now points at a commit with that tree.
   repo.git('branch', 'release', String(first.commit));
   repo.git('branch', '-D', 'release-build/1');
@@ -98,7 +98,7 @@ test('a base that does not resolve stops the build; only an explicit first relea
 
 test('errors: missing plugin directory, unknown source, existing build branch, no branch name', async () => {
   const bare = await makeRepo({ 'skills/a/SKILL.md': '# a\n' });
-  await assert.rejects(buildRelease({ cwd: bare.dir, from: 'main', base: 'release', branch: 'b' }), /\.claude-plugin/);
+  await assert.rejects(buildRelease({ cwd: bare.dir, from: 'main', base: 'release', branch: 'b', firstRelease: true }), /\.claude-plugin/);
   await assert.rejects(buildRelease({ cwd: bare.dir, from: 'nope', base: 'release', branch: 'b' }), /nope/);
 
   const repo = await makeRepo(FILES);
