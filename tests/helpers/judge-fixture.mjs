@@ -84,6 +84,9 @@ export const twoHunkTask = (options = {}) =>
     },
   });
 
+/** A new file of 250 lines: one unexplained group longer than the screen shows, one hunk too long to offer for 줄 짚기. */
+export const LONG_FILE = { 'src/gen.mjs': Array.from({ length: 250 }, (_, i) => `export const v${i + 1} = ${i + 1};\n`).join('') };
+
 /** Probes file of the fixture. */
 export const PROBE_SPEC = {
   probes: [{ id: 'p1', title: '12개 구매 결제액', run: ['node', '-e', "import('./src/cart.mjs').then((m) => console.log(m.total({ qty: 12, unit: 10 })))"] }],

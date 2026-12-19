@@ -102,9 +102,25 @@ test('pickTargets: fewer than two hunks to choose from asks nothing', () => {
   assert.deepEqual(pickTargets({ pool: POOL.slice(0, 1), steps: [step('s1', true, 1)], draftSha256: SHA }), []);
 });
 
-test('changePool: a new file of 300,000 lines is offered as one hunk', () => {
-  const head = Array.from({ length: 300_000 }, (_, i) => `export const v${i} = ${i};`);
-  const huge = new Map([['src/huge.mjs', { path: 'src/huge.mjs', status: /** @type {const} */ ('A'), binary: false, head, hunks: [{ newStart: 1, newCount: head.length, lines: head.map((text, i) => ({ kind: /** @type {const} */ ('add'), text, n: i + 1 })) }] }]]);
-  const pool = changePool(huge);
-  assert.deepEqual(pool.map((p) => [p.file, p.lines[0].n, p.lines.length]), [['src/huge.mjs', 1, 300_000]]);
+/** A new file of `length` lines, as one added hunk. @param {string} file @param {number} length */
+const newFile = (file, length) => {
+  const head = Array.from({ length }, (_, i) => `export const v${i} = ${i};`);
+  return { path: file, status: /** @type {const} */ ('A'), binary: false, head, hunks: [{ newStart: 1, newCount: length, lines: head.map((text, i) => ({ kind: /** @type {const} */ ('add'), text, n: i + 1 })) }] };
+};
+
+test('changePool: a hunk of more than 200 changed lines is not offered; one of 200 is', () => {
+  const diffs = new Map([...ship(), ['src/fit.mjs', newFile('src/fit.mjs', 200)], ['src/long.mjs', newFile('src/long.mjs', 201)]]);
+  assert.deepEqual(changePool(diffs).map((p) => [p.file, p.lines.length]), [['src/ship.mjs', 5], ['src/ship.mjs', 5], ['src/ship.mjs', 6], ['src/fit.mjs', 200]]);
+  assert.deepEqual(changePool(new Map([['src/huge.mjs', newFile('src/huge.mjs', 300_000)]])), [], 'a new file of 300,000 lines offers nothing');
+});
+
+test('stepAnchors: changed lines of a hunk too long to offer are no answer, so a step only there is not asked', () => {
+  const diffs = new Map([...ship(), ['src/long.mjs', newFile('src/long.mjs', 201)]]);
+  assert.deepEqual(stepAnchors(diffs, [{ file: 'src/long.mjs', lines: [1, 201] }]), []);
+  assert.deepEqual(stepAnchors(diffs, [{ file: 'src/long.mjs', lines: [1, 201] }, { file: 'src/ship.mjs', lines: [10, 14] }]), [{ file: 'src/ship.mjs', lines: [10, 14], changed: [12] }]);
+  const steps = [
+    { id: 'long', evidence: true, anchors: stepAnchors(diffs, [{ file: 'src/long.mjs', lines: [1, 201] }]) },
+    { id: 'ship', evidence: false, anchors: stepAnchors(diffs, [{ file: 'src/ship.mjs', lines: [10, 14] }]) },
+  ];
+  assert.deepEqual(pickTargets({ pool: changePool(diffs), steps, draftSha256: SHA }), ['ship']);
 });

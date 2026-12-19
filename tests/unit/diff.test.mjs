@@ -3,8 +3,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { constants } from 'node:buffer';
+import { truncate, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
-import { excerpt, parseUnifiedDiff, unexplainedChanges } from '../../skills/using-heirloom/lib/diff.mjs';
+import { makeRepo } from '../helpers/git-fixture.mjs';
+import { excerpt, parseUnifiedDiff, readFileDiffs, unexplainedChanges } from '../../skills/using-heirloom/lib/diff.mjs';
 
 const DIFF = `diff --git a/src/ship.mjs b/src/ship.mjs
 index 1111111..2222222 100644
@@ -138,4 +142,17 @@ test('unexplainedChanges: two runs with the same lines in one file get different
   assert.deepEqual(items.map((u) => u.lines), [[2, 2], [5, 5]]);
   assert.notEqual(items[0].id, items[1].id);
   assert.match(items[1].id, /^u-[0-9a-f]{10}$/);
+});
+
+test('readFileDiffs: a file longer than a string can hold is binary, not read', async (t) => {
+  const repo = await makeRepo();
+  t.after(() => repo.cleanup());
+  const file = path.join(repo.dir, 'dump.log');
+  // Text first, so a read would not stop at a NUL byte; the rest is a hole that takes no disk.
+  await writeFile(file, 'x'.repeat(10_000));
+  await truncate(file, constants.MAX_STRING_LENGTH + 1);
+  const mergeBase = repo.git('rev-parse', 'HEAD').trim();
+  const diffs = await readFileDiffs({ root: repo.dir, mergeBase, files: [{ path: 'dump.log', status: 'A' }] });
+  assert.deepEqual(diffs.get('dump.log'), { path: 'dump.log', status: 'A', binary: true, hunks: [], head: null });
+  assert.deepEqual(unexplainedChanges(diffs, []).map((u) => [u.file, u.lines, u.code.length]), [['dump.log', null, 0]]);
 });

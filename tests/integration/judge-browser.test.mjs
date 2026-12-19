@@ -9,7 +9,7 @@ import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
+import { LONG_FILE, judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
 import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -439,6 +439,16 @@ test('browser: an unexplained change can be asked about; questions go back witho
   assert.equal(record.specAfterMerge, undefined);
   const asked = record.items.find((/** @type {any} */ i) => i.kind === 'unexplained');
   assert.deepEqual([asked.verdict, asked.reason], ['ask', '이 줄은 왜 바뀌었나?']);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: an unexplained change longer than 200 lines shows the first 200 and says how many are left out', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { headFiles: LONG_FILE });
+  await tab(page, '이해 점검').click();
+  await page.getByRole('button', { name: '설명 안 된 줄 1', exact: true }).click();
+  const code = await page.locator('.hl-x-extra .hl-x-code-body').innerText();
+  assert.match(code, /export const v200 = 200;\s*\(이하 50줄 생략\)$/);
+  assert.doesNotMatch(code, /v201/);
   assert.deepEqual(errors, []);
 });
 
