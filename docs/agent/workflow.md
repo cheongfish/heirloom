@@ -128,4 +128,4 @@ The agent does this.
 | Unknown | The target branch cannot be resolved | The worktree's records are used and marked unconfirmed |
 
 - **No fetch.** Recall compares with the local remote-tracking branch (for example `origin/main`) and never fetches. It reports when the repository was last fetched.
-- **Records from before 0.4.** Decisions and axioms of the old format are not rules. Recall names them under `legacy` with their file, for background only. See the README for how to carry one forward.
+- **Records from before 0.4.** Decisions and axioms of the old format are not rules. Recall names them under `legacy` with their file, for background only. How to carry one forward is in [Data locations](data.md#records-from-before-04).

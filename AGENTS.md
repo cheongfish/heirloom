@@ -14,7 +14,7 @@ Rules for agents that change Heirloom itself in this repository. Installation, c
 - Code shared by several skills lives in `skills/using-heirloom/lib/`. Other skills import it by relative path, such as `../../using-heirloom/lib/...`. Installing a single skill on its own is not supported.
 - Dashboard code lives in `skills/using-heirloom/dashboard/`.
   - The dashboard UI is built from SEED (`@seed-design/css`) recipes first. Add a recipe only through `RECIPES` in `tools/vendor-seed-design.mjs` and a rerun; never edit the vendored files by hand.
-  - What SEED has no recipe for is drawn only through the Heirloom components in `static/app.js`: `beforeAfterValue`, `codeHunk`, `flowLane`, `compareView`, `judgmentBar` and `evidenceChip`. Do not build a second copy of one of them.
+  - What SEED has no recipe for is drawn only through the Heirloom components: `beforeAfterValue`, `codeHunk`, `flowLane`, `judgmentBar` and `evidenceChip` in `static/components.js`, and `compareView` in `static/compare.js`. Do not build a second copy of one of them.
   - The step buttons and verdict buttons stay Heirloom's own: SEED's chip-tabs and toggle-button have no positive, informative or critical tone.
   - The dashboard is mouse-only. Do not add keyboard shortcuts.
 - There is no unified CLI with subcommands. Each skill keeps single-purpose scripts in its `scripts/`, and its SKILL.md runs a script and reads the resulting JSON. Hooks also run scripts that import `lib/` directly.

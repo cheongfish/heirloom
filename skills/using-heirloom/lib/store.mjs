@@ -1,8 +1,9 @@
-// ~/.heirloom/index.json: worktree registry, task-key mapping, reminders, fetch times, and the
-// repositories told once how to require the judgment status for merge.
+// ~/.heirloom/index.json: worktree registry, task-key mapping, reminders, and the repositories
+// told once how to require the judgment status for merge. `lastFetch` is never filled; it stays
+// because every released version requires it, and one ~/.heirloom can be shared by host plugins
+// of different versions.
 
 import { readJson, withLock, writeJsonAtomic } from './fsx.mjs';
-import { newTaskId } from './ids.mjs';
 import { homePaths } from './paths.mjs';
 import { assertValid, indexSchema } from './schema.mjs';
 
@@ -59,22 +60,6 @@ export function taskKey({ worktreeId, branch, specRef }) {
 }
 
 /**
- * Task id for (worktree, branch, spec). Issued on first use unless `create` is false.
- * @param {string} home
- * @param {TaskKey} key
- * @param {{ create?: boolean }} [options]
- * @returns {Promise<string | null>}
- */
-export async function taskIdFor(home, key, { create = true } = {}) {
-  const k = taskKey(key);
-  if (!create) return (await readIndex(home)).tasks[k] ?? null;
-  return updateIndex(home, (index) => {
-    index.tasks[k] ??= newTaskId();
-    return index.tasks[k];
-  });
-}
-
-/**
  * Task ids registered for a worktree.
  * @param {Index} index
  * @param {string} worktreeId
@@ -99,19 +84,5 @@ export async function claimMergeGateNotice(home, repoId) {
     if (index.mergeGateNoticed[repoId]) return false;
     index.mergeGateNoticed[repoId] = new Date().toISOString();
     return true;
-  });
-}
-
-/**
- * Issue a fresh task id for a key whose previous task ended (discarded or expired).
- * @param {string} home
- * @param {TaskKey} key
- * @returns {Promise<string>}
- */
-export async function replaceTaskId(home, key) {
-  return updateIndex(home, (index) => {
-    const id = newTaskId();
-    index.tasks[taskKey(key)] = id;
-    return id;
   });
 }

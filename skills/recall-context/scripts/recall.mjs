@@ -1,4 +1,5 @@
-// Fetch the full text of active decisions and axioms related to the current work.
+// Fetch the full text of active decisions related to the current work, and name records from
+// before 0.4 (schema 1 decisions, axioms) under `legacy`.
 // Prints one JSON object. See ../SKILL.md.
 // node recall.mjs [--paths <p,...>]... [--topics <t,...>]... [--ids <id,...>]... [--limit <n>]
 

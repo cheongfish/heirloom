@@ -1,6 +1,6 @@
 # Judge screen gallery
 
-Fixtures and a headless capture of every dashboard judge-screen variant, to check layout changes to `skills/using-heirloom/dashboard/static/app.js` and `app.css`. Development only; nothing here ships.
+Fixtures and a headless capture of every dashboard judge-screen variant, to check layout changes to the modules in `skills/using-heirloom/dashboard/static/` and `app.css`. Development only; nothing here ships.
 
 ## Prerequisites
 

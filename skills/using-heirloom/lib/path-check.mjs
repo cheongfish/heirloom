@@ -61,8 +61,8 @@ export function changePool(diffs) {
       const changed = changedLines(h, head.length);
       if (!changed.length) continue;
       const spread = [...changed, ...h.lines.filter((l) => l.kind === 'add').map((l) => /** @type {number} */ (l.n))];
-      const from = Math.max(1, Math.min(...spread) - CONTEXT);
-      const to = Math.min(head.length, Math.max(...spread) + CONTEXT);
+      const from = Math.max(1, spread.reduce((a, b) => Math.min(a, b)) - CONTEXT);
+      const to = Math.min(head.length, spread.reduce((a, b) => Math.max(a, b)) + CONTEXT);
       const last = windows.at(-1);
       if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
       else windows.push([from, to]);

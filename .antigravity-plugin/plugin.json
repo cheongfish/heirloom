@@ -3,12 +3,12 @@
   "name": "heirloom",
   "displayName": "Heirloom",
   "version": "0.5.7",
-  "description": "Wraps up work done by external SDLC tools: prepares handoffs, collects human approval of PR summaries and decisions in a local dashboard, and preserves active decisions and axioms for the next task.",
+  "description": "Checks, before you merge a change an AI agent made, that you understand the code path it changed: the agent explains the before and after and the code flow in a local dashboard, you judge each step, and the decision records you keep serve later work.",
   "author": {
     "name": "cheongfish"
   },
   "homepage": "https://github.com/cheongfish/heirloom",
   "repository": "https://github.com/cheongfish/heirloom",
   "license": "Apache-2.0",
-  "keywords": ["handoff", "decisions", "axioms", "approval", "pull-request"]
+  "keywords": ["handoff", "decisions", "understanding", "approval", "pull-request"]
 }

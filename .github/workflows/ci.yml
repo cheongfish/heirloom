@@ -1,16 +1,14 @@
 name: CI
 
-# CI runs on main only, and only when files the plugin runs from change (skills, examples,
-# hooks, Antigravity's hooks.json and rules, and .gitattributes). Branches: main (plugin source;
-# work branches open PRs into it), release (what users install: the host manifests,
-# .gitattributes, hooks, hooks.json, rules, skills, examples; no tests).
+# CI runs on every push to main and every PR into main: tests, tools, manifests and package
+# files are checked as well as the plugin code. Branches: main (plugin source; work branches
+# open PRs into it), release (what users install: the host manifests, LICENSE, .gitattributes,
+# hooks, hooks.json, rules, skills, examples; no tests).
 on:
   push:
     branches: [main]
-    paths: ['skills/**', 'examples/**', 'hooks/**', 'hooks.json', 'rules/**', '.cursor-plugin/**', '.gitattributes']
   pull_request:
     branches: [main]
-    paths: ['skills/**', 'examples/**', 'hooks/**', 'hooks.json', 'rules/**', '.cursor-plugin/**', '.gitattributes']
 
 jobs:
   test:
@@ -28,3 +26,47 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
+
+  # The browser tests and the pytest test skip themselves without PLAYWRIGHT_CORE and CHROMIUM,
+  # or without a Python that has pytest. Here they get both, and a skip fails the job.
+  browser:
+    name: browser and pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pytest
+        run: |
+          python -m pip install pytest==9.2.0
+          echo "HEIRLOOM_TEST_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+      - name: Install playwright-core and Chromium outside the repository
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright-core@1.66.1
+          node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
+          echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/pw/node_modules/playwright-core" >> "$GITHUB_ENV"
+          echo "CHROMIUM=$(node --input-type=module -e 'const { chromium } = await import(process.argv[1]); console.log(chromium.executablePath())' "$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs")" >> "$GITHUB_ENV"
+      - name: Run the browser and pytest tests; fail on any skip
+        shell: bash
+        run: |
+          node --test --test-reporter=spec tests/integration/dashboard-browser.test.mjs tests/integration/judge-browser.test.mjs tests/integration/probe-permit-browser.test.mjs tests/integration/probe.test.mjs | tee out.txt
+          grep -qx 'ℹ skipped 0' out.txt || { echo '::error::a browser or pytest test was skipped'; exit 1; }
+
+  # Only hooks/run-hook.cmd's cmd.exe block is Windows-specific; the rest of the suite runs above.
+  windows-hooks:
+    name: run-hook.cmd on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Run run-hook.cmd under cmd.exe; fail on any skip
+        shell: bash
+        run: |
+          node --test --test-reporter=spec tests/hooks/run-hook-windows.test.mjs | tee out.txt
+          grep -qx 'ℹ skipped 0' out.txt || { echo '::error::the Windows hook test was skipped'; exit 1; }

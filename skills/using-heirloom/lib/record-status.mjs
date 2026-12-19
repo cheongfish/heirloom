@@ -55,7 +55,7 @@ import { readIndex } from './store.mjs';
  * @property {string} title one-line summary
  * @property {string | null} by replacing record id
  * @property {'worktree' | 'task'} seenIn this worktree's files, or the local task store
- * @property {{ codePaths: string[], topics: string[] } | null} scope of an added record, for relevance
+ * @property {{ codePaths: string[] } | null} scope of an added record, for relevance
  */
 
 /**
@@ -135,19 +135,32 @@ async function taskScope(home, info) {
   if (!ids) return { own, others, states };
   const index = await readIndex(home);
   const prefix = `${ids.worktreeId}|${info.branch ?? ''}|`;
-  for (const [key, taskId] of Object.entries(index.tasks)) {
+  const tasks = Object.entries(index.tasks).filter(([key]) => {
     const worktreeId = key.split('|')[0];
-    if (index.worktrees[worktreeId]?.repoId !== ids.repoId && worktreeId !== ids.worktreeId) continue;
-    let state = null;
-    try {
-      state = deriveState(await readEvents(taskPaths(home, taskId).events));
-    } catch {
-      // unreadable log: treat as unknown state
-    }
-    states.set(taskId, state);
+    return index.worktrees[worktreeId]?.repoId === ids.repoId || worktreeId === ids.worktreeId;
+  });
+  // Read 32 at a time, as a long-used repository has hundreds of task logs and opening them all at
+  // once fails with EMFILE under a low open-file limit (256 by default on macOS).
+  /** @type {ReturnType<typeof deriveState>[]} */
+  const read = [];
+  for (let i = 0; i < tasks.length; i += 32) {
+    read.push(
+      ...(await Promise.all(
+        tasks.slice(i, i + 32).map(async ([, taskId]) => {
+          try {
+            return deriveState(await readEvents(taskPaths(home, taskId).events));
+          } catch {
+            return null; // unreadable log: treat as unknown state
+          }
+        }),
+      )),
+    );
+  }
+  tasks.forEach(([key, taskId], i) => {
+    states.set(taskId, read[i]);
     if (key.startsWith(prefix)) own.add(taskId);
     else others.push(taskId);
-  }
+  });
   return { own, others, states };
 }
 
@@ -186,18 +199,24 @@ export async function appliedTaskMerged({ home, taskId }) {
 async function reachedBase(root, tip, base) {
   if ((await tryGit(['merge-base', '--is-ancestor', tip, base], { cwd: root })) !== null) return true;
   const fork = (await git(['merge-base', tip, base], { cwd: root })).trim();
-  const files = (await git(['diff', '--name-only', '-z', fork, tip], { cwd: root })).split('\0').filter(Boolean);
+  // Without renames, so a renamed file's old path is in the list too and both sides match.
+  const files = (await git(['diff', '--name-only', '--no-renames', '-z', fork, tip], { cwd: root })).split('\0').filter(Boolean);
   if (!files.length) return false;
   // Find the branch's change among the base commits, as one squashed commit or commit by commit.
-  // Patch ids ignore line numbers, so later base commits to the same files do not hide it.
-  /** @param {string[]} args */
-  const patchIds = async (args) => {
-    const patches = await git([...args, '--no-color', '--', ...files], { cwd: root });
+  // Patch ids ignore line numbers, so later base commits to the same files do not hide it. git log
+  // reads the paths from stdin, as a long list overflows the argument limit; git diff cannot, and
+  // needs no paths, as they are every path it changes.
+  const paths = `--\n${files.join('\n')}\n`;
+  /** @param {string[]} args @param {string} [input] */
+  const patchIds = async (args, input) => {
+    const patches = await git([...args, '--no-color', '--no-ext-diff', '--no-renames'], { cwd: root, input });
     return (await git(['patch-id', '--stable'], { cwd: root, input: patches })).split('\n').filter(Boolean).map((l) => l.split(' ')[0]);
   };
-  const onBase = new Set(await patchIds(['log', '-p', '--no-merges', '--format=commit %H', `${fork}..${base}`]));
+  /** @param {string} range */
+  const commitPatchIds = (range) => patchIds(['log', '-p', '--no-merges', '--format=commit %H', '--stdin', range], paths);
+  const onBase = new Set(await commitPatchIds(`${fork}..${base}`));
   const all = (/** @type {string[]} */ ids) => ids.length > 0 && ids.every((id) => onBase.has(id));
-  return all(await patchIds(['diff', fork, tip])) || all(await patchIds(['log', '-p', '--no-merges', '--format=commit %H', `${fork}..${tip}`]));
+  return all(await patchIds(['diff', fork, tip])) || all(await commitPatchIds(`${fork}..${tip}`));
 }
 
 /**
@@ -233,7 +252,7 @@ async function judgmentChanges(home, taskId, judgment, decisions, checked) {
   const out = [];
   for (const w of writes) {
     if (checked && decisions.has(w.meta.id)) continue;
-    out.push({ id: w.meta.id, change: 'add', taskId, title: w.meta.choice, by: null, seenIn: 'task', scope: { codePaths: w.meta.scope, topics: [] } });
+    out.push({ id: w.meta.id, change: 'add', taskId, title: w.meta.choice, by: null, seenIn: 'task', scope: { codePaths: w.meta.scope } });
   }
   for (const id of removes) {
     if (checked && !decisions.has(id)) continue;
@@ -317,7 +336,7 @@ export async function recordView({ info, home, includeTaskStore = true }) {
         decisions.push({ id, doc: { meta: b.meta, body: b.body }, status: 'active', file: b.file });
       } else if (w) {
         if (scope.own.has(w.meta.taskId) && !abandoned(w.meta.taskId)) decisions.push({ id, doc: { meta: w.meta, body: w.body }, status: 'pending', file: rel(root, w.file) });
-        else if (!abandoned(w.meta.taskId)) pending.push({ id, change: 'add', taskId: w.meta.taskId, title: w.meta.choice, by: null, seenIn: 'worktree', scope: { codePaths: w.meta.scope, topics: [] } });
+        else if (!abandoned(w.meta.taskId)) pending.push({ id, change: 'add', taskId: w.meta.taskId, title: w.meta.choice, by: null, seenIn: 'worktree', scope: { codePaths: w.meta.scope } });
       }
     }
   }

@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +11,25 @@ import { tempDir } from '../helpers/git-fixture.mjs';
 import { loadProjectConfig, loadUserConfig } from '../../skills/using-heirloom/lib/config.mjs';
 
 const EXAMPLES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'examples');
+
+/**
+ * Every key path of the object tree, such as `judge.pathCheck`; arrays are values.
+ * @param {unknown} value
+ * @param {string} [prefix]
+ * @returns {string[]}
+ */
+function keyPaths(value, prefix = '') {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
+  return Object.entries(value).flatMap(([key, child]) => [`${prefix}${key}`, ...keyPaths(child, `${prefix}${key}.`)]).sort();
+}
+
+/** @param {string} name */
+const rawExample = async (name) => JSON.parse(await readFile(path.join(EXAMPLES, name), 'utf8'));
+
+test('each example names every setting the loader fills in, and nothing else', async () => {
+  assert.deepEqual(keyPaths(await rawExample('user-config.example.json')), keyPaths(await loadUserConfig(await tempDir('home'))));
+  assert.deepEqual(keyPaths(await rawExample('project-config.example.json')), keyPaths(await loadProjectConfig(await tempDir('repo'))));
+});
 
 test('user config example: every setting, each at its default', async () => {
   const home = await tempDir('home');

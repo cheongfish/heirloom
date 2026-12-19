@@ -12,6 +12,7 @@ const FILES = {
   '.claude-plugin/plugin.json': '{}\n',
   '.claude-plugin/marketplace.json': '{}\n',
   '.gitattributes': 'hooks/** text eol=lf\n',
+  LICENSE: 'Apache License\nVersion 2.0, January 2004\n',
   '.codex-plugin/plugin.json': '{}\n',
   '.antigravity-plugin/plugin.json': '{}\n',
   '.cursor-plugin/plugin.json': '{}\n',
@@ -24,6 +25,7 @@ const FILES = {
   'skills/a/scripts/x.mjs': 'export {};\n',
   'examples/user-config.example.json': '{}\n',
   'tests/unit/a.test.mjs': '',
+  'tests/layout/ok.test.mjs': "import { test } from 'node:test';\ntest('ok', () => {});\n",
   'evals/README.md': '',
   'tools/t.mjs': '',
   'docs/agent/x.md': '',
@@ -36,7 +38,7 @@ const FILES = {
 test('the build branch holds only the plugin directories; the working tree, HEAD and release are untouched', async () => {
   const repo = await makeRepo(FILES);
   const head = repo.git('rev-parse', 'HEAD');
-  const out = await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/20261113' });
+  const out = await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/20261113', firstRelease: true });
   assert.equal(out.updated, true);
   assert.equal(out.source, head);
   assert.equal(out.branch, 'release-build/20261113');
@@ -55,9 +57,15 @@ test('the build branch holds only the plugin directories; the working tree, HEAD
   assert.match(repo.git('log', '-1', '--format=%B', 'release-build/20261113'), new RegExp(`Source: ${head}`));
 });
 
+test('the release carries LICENSE, which every manifest names as Apache-2.0', async () => {
+  const repo = await makeRepo(FILES);
+  await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/1', firstRelease: true });
+  assert.equal(repo.git('show', 'release-build/1:LICENSE'), FILES.LICENSE.trim());
+});
+
 test('the build starts at the release tip; nothing to release creates no branch', async () => {
   const repo = await makeRepo(FILES);
-  const first = await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/1' });
+  const first = await buildRelease({ cwd: repo.dir, from: 'main', base: 'release', branch: 'release-build/1', firstRelease: true });
   // The PR is merged with a merge commit: release now points at a commit with that tree.
   repo.git('branch', 'release', String(first.commit));
   repo.git('branch', '-D', 'release-build/1');
@@ -78,9 +86,31 @@ test('the build starts at the release tip; nothing to release creates no branch'
   assert.equal(repo.git('rev-parse', 'release'), first.commit, 'release itself does not move');
 });
 
+test('a base that does not resolve stops the build; only an explicit first release starts without a parent', async () => {
+  const repo = await makeRepo(FILES);
+  await assert.rejects(buildRelease({ cwd: repo.dir, from: 'main', base: 'origin/release', branch: 'release-build/1' }), /origin\/release/);
+  assert.equal(repo.git('branch', '--list', 'release-build/1'), '', 'no orphan commit on a build branch');
+
+  const first = await buildRelease({ cwd: repo.dir, from: 'main', base: 'origin/release', branch: 'release-build/2', firstRelease: true });
+  assert.equal(first.updated, true);
+  assert.equal(first.base, null);
+  assert.equal(repo.git('rev-list', '--count', 'release-build/2'), '1', 'a root commit');
+});
+
+test('the layout and version tests of the source commit run first; a failure creates no build branch', async () => {
+  const repo = await makeRepo(FILES);
+  repo.git('switch', '-c', 'broken');
+  await repo.write('tests/layout/version.test.mjs', "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('versions match', () => assert.equal('0.5.7', '0.5.8'));\n");
+  repo.commitAll('version mismatch');
+  repo.git('switch', 'main');
+  await assert.rejects(buildRelease({ cwd: repo.dir, from: 'broken', base: 'release', branch: 'release-build/1', firstRelease: true }), /versions match/);
+  assert.equal(repo.git('branch', '--list', 'release-build/1'), '');
+  assert.equal(repo.git('status', '--porcelain'), '');
+});
+
 test('errors: missing plugin directory, unknown source, existing build branch, no branch name', async () => {
   const bare = await makeRepo({ 'skills/a/SKILL.md': '# a\n' });
-  await assert.rejects(buildRelease({ cwd: bare.dir, from: 'main', base: 'release', branch: 'b' }), /\.claude-plugin/);
+  await assert.rejects(buildRelease({ cwd: bare.dir, from: 'main', base: 'release', branch: 'b', firstRelease: true }), /\.claude-plugin/);
   await assert.rejects(buildRelease({ cwd: bare.dir, from: 'nope', base: 'release', branch: 'b' }), /nope/);
 
   const repo = await makeRepo(FILES);

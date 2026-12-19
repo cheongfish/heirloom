@@ -12,8 +12,9 @@ import {
   ID_PATTERNS,
   readIds,
   resolveIds,
+  taskIdFor,
 } from '../../skills/using-heirloom/lib/ids.mjs';
-import { claimMergeGateNotice, readIndex, taskIdFor } from '../../skills/using-heirloom/lib/store.mjs';
+import { claimMergeGateNotice, readIndex } from '../../skills/using-heirloom/lib/store.mjs';
 import { repoInfo } from '../../skills/using-heirloom/lib/git.mjs';
 
 test('randomBase32 uses lowercase Crockford alphabet', () => {

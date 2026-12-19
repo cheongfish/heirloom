@@ -2,24 +2,12 @@
 // Only gh (GitHub PRs) or glab (GitLab MRs) tells which. When the tool is missing,
 // unauthenticated or offline the task keeps waiting: nothing is guessed.
 
-import { access } from 'node:fs/promises';
-
 import { appendEvent, deriveState, readEvents } from './events.mjs';
-import { readJson } from './fsx.mjs';
+import { exists, readJson } from './fsx.mjs';
 import { prState } from './github.mjs';
 import { mrState, parseMrUrl } from './gitlab.mjs';
 import { taskPaths } from './paths.mjs';
 import { withTaskLock } from './task-lock.mjs';
-
-/** @param {string} p */
-async function exists(p) {
-  try {
-    await access(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * State of a GitHub PR or a GitLab MR, chosen by the shape of its URL.

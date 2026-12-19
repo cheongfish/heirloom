@@ -122,3 +122,20 @@ test('unexplainedChanges: blank lines between or beside step ranges are not unex
   const indent = { path: 'src/x.py', status: 'M', head: ['if a:', 'x = 1', ''], ...parseUnifiedDiff('@@ -2 +2 @@\n-    x = 1\n+x = 1\n@@ -2,0 +3 @@\n+\n') };
   assert.deepEqual(unexplainedChanges(new Map([[indent.path, indent]]), []).map((u) => u.lines), [[2, 2]]);
 });
+
+test('unexplainedChanges: a new file of 300,000 lines is one item spanning the whole file', () => {
+  const text = Array.from({ length: 300_000 }, (_, i) => `export const v${i} = ${i};`);
+  /** @type {any} */
+  const added = { path: 'src/huge.mjs', status: 'A', head: text, hunks: [{ newStart: 1, newCount: text.length, lines: text.map((t, i) => ({ kind: 'add', text: t, n: i + 1 })) }] };
+  assert.deepEqual(unexplainedChanges(new Map([[added.path, added]]), []).map((u) => u.lines), [[1, 300_000]]);
+});
+
+test('unexplainedChanges: two runs with the same lines in one file get different ids', () => {
+  const head = ['a', 'log();', 'b', 'c', 'log();', 'd'];
+  /** @type {any} */
+  const twice = { path: 'src/x.mjs', status: 'M', head, ...parseUnifiedDiff('@@ -1,0 +2 @@\n+log();\n@@ -3,0 +5 @@\n+log();\n') };
+  const items = unexplainedChanges(new Map([[twice.path, twice]]), []);
+  assert.deepEqual(items.map((u) => u.lines), [[2, 2], [5, 5]]);
+  assert.notEqual(items[0].id, items[1].id);
+  assert.match(items[1].id, /^u-[0-9a-f]{10}$/);
+});

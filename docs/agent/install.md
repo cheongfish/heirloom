@@ -1,6 +1,6 @@
 # Install
 
-Install from the `release` branch. It contains `plugin.json`, the host manifests, `.gitattributes`, `hooks/`, `hooks.json`, `rules/`, `skills/`, and `examples/`. The `.cursor-plugin/` directory also contains Cursor's rule. Ask the user before installing. The user answers trust prompts.
+Install from the `release` branch. It contains `plugin.json`, the host manifests, `LICENSE`, `.gitattributes`, `hooks/`, `hooks.json`, `rules/`, `skills/`, and `examples/`. The `.cursor-plugin/` directory also contains Cursor's rule. Ask the user before installing. The user answers trust prompts.
 
 ## Agent Plugins 1.0
 
@@ -37,7 +37,7 @@ git clone -b release https://github.com/cheongfish/heirloom ~/tools/heirloom
 agy plugin install ~/tools/heirloom
 ```
 
-- Check: `agy plugin list --json` lists `heirloom` with 5 skills, 1 rule and 1 hook.
+- Check: `agy plugin list --json` lists `heirloom` with 4 skills, 1 rule and 1 hook.
 - Update: `git -C ~/tools/heirloom pull`, then `agy plugin install ~/tools/heirloom` again.
 - Remove: `agy plugin uninstall heirloom`.
 - Do not also run `agy plugin import claude` for Heirloom: its converted hooks would run next to Heirloom's own.

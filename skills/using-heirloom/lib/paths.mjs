@@ -28,7 +28,6 @@ export function homePaths(home) {
     tasks: path.join(home, 'tasks'),
     keys: path.join(home, 'keys'),
     server: path.join(home, 'server'),
-    worktrees: path.join(home, 'worktrees'),
     sessions: path.join(home, 'sessions'),
   };
 }
