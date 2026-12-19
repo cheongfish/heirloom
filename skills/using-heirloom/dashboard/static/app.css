@@ -172,7 +172,8 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 /* A title on two lines is taller than the tabs: they stay on the row's bottom edge. */
 .hl-x-nav .seed-tabs__list { align-self: flex-end; }
 .hl-x-nav .seed-tabs__trigger { gap: var(--seed-dimension-x1_5); align-items: center; font-family: inherit; }
-.hl-x-nav .seed-tabs__list { flex-shrink: 0; --tabs-list-padding-left: 0px; --tabs-list-padding-right: 0px; background: transparent; box-shadow: none; }
+/* Never wider than the row: on a narrow window the tabs scroll sideways instead of being cut off. */
+.hl-x-nav .seed-tabs__list { flex-shrink: 0; max-width: 100%; --tabs-list-padding-left: 0px; --tabs-list-padding-right: 0px; background: transparent; box-shadow: none; }
 /* 결정 기록 with nothing to answer: dimmed, still clickable, skipped by prev and next. */
 .hl-x-nav .seed-tabs__trigger[data-empty]:not([aria-selected="true"]) { color: var(--seed-color-fg-disabled); }
 /* 이해 점검's progress (progressRing in app.js): SEED's ring, sized and stroked from its own variables. */
