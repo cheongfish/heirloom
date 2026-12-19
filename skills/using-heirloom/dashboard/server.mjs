@@ -27,17 +27,19 @@ const MAX_BODY = 1024 * 1024;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STATIC_DIR = path.join(HERE, 'static');
 const SEED_DIR = path.join(HERE, 'vendor', 'seed-design');
+/** The dashboard's ES modules in static/: app.js and every module it imports. */
+const MODULES = ['app.js', 'api.js', 'dom.js', 'links.js', 'seed.js', 'time.js'];
 const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 
 /**
- * Files served under /assets/: the dashboard's own app.js, links.js, time.js and app.css, and the vendored
+ * Files served under /assets/: the dashboard's own modules and app.css, and the vendored
  * SEED CSS listed in VENDOR.json. Nothing else is reachable, so paths cannot escape.
  * @returns {Promise<Map<string, { file: string, type: string }>>}
  */
 async function assetMap() {
   /** @type {Map<string, { file: string, type: string }>} */
   const map = new Map();
-  for (const name of ['app.js', 'links.js', 'time.js', 'app.css']) map.set(name, { file: path.join(STATIC_DIR, name), type: TYPES[name.endsWith('.js') ? '.js' : '.css'] });
+  for (const name of [...MODULES, 'app.css']) map.set(name, { file: path.join(STATIC_DIR, name), type: TYPES[name.endsWith('.js') ? '.js' : '.css'] });
   const manifest = /** @type {{ files: Record<string, string> } | undefined} */ (await readJson(path.join(SEED_DIR, 'VENDOR.json')));
   for (const name of Object.keys(manifest?.files ?? {})) {
     if (name.endsWith('.css')) map.set(`seed/${name}`, { file: path.join(SEED_DIR, ...name.split('/')), type: TYPES['.css'] });
