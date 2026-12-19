@@ -320,7 +320,8 @@ export async function createDashboardServer(options) {
       }
       const detail = /^\/api\/tasks\/([^/]+)$/.exec(pathname);
       if (detail) {
-        const taskId = decodeURIComponent(detail[1]);
+        // Task ids hold only characters that are never escaped, so the segment is used as is.
+        const taskId = detail[1];
         if (!(await exists(taskPaths(home, taskId).dir))) return fail(res, 404, 'E_NOT_FOUND', '작업이 없음');
         return json(res, 200, { ok: true, ...(await taskDetail(taskId)) });
       }
@@ -334,7 +335,7 @@ export async function createDashboardServer(options) {
       }
       const action = /^\/api\/tasks\/([^/]+)\/(discard|judge|path-check|probe-permit)$/.exec(pathname);
       if (!action) return fail(res, 404, 'E_NOT_FOUND', '경로가 없음');
-      const taskId = decodeURIComponent(action[1]);
+      const taskId = action[1];
       if (!(await exists(taskPaths(home, taskId).dir))) return fail(res, 404, 'E_NOT_FOUND', '작업이 없음');
       const body = /** @type {any} */ (await readBody(req));
       if (action[2] === 'probe-permit') {
