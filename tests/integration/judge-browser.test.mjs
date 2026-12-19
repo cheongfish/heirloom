@@ -264,6 +264,23 @@ test('browser: on a 320px wide window the tab row scrolls instead of cutting off
   assert.deepEqual(errors, []);
 });
 
+test('browser: on a 320px wide window what is left to save shows inside the window', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await tab(page, '이해 점검').click();
+  await pill(page, '질문 있음').click();
+  await page.locator('.hl-x-save').hover();
+  const help = page.locator('.hl-x-save-help');
+  await help.waitFor();
+  assert.match(await help.innerText(), /내용을 적지 않은 질문·되돌림 1개/);
+  const box = /** @type {{ x: number, width: number }} */ (await help.boundingBox());
+  assert.ok(box.x >= 0 && box.x + box.width <= 320, `the bubble stays inside the window (${box.x}px to ${box.x + box.width}px)`);
+  const save = /** @type {{ x: number, width: number }} */ (await page.locator('#judge-submit').boundingBox());
+  const arrow = /** @type {{ x: number, width: number }} */ (await help.locator('.seed-help-bubble__arrow').boundingBox());
+  assert.ok(arrow.x >= save.x && arrow.x + arrow.width <= save.x + save.width, 'the arrow still points at the save button');
+  assert.deepEqual(errors, []);
+});
+
 test('browser: the judgment bar stays in view while a step is taller than the panel, and covers none of it at the end', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t);
   await page.setViewportSize({ width: 1280, height: 500 });
