@@ -2452,8 +2452,8 @@ const panelHead = (f, title, under) =>
   );
 
 /**
- * The judgment screen is used with a pointer only: its controls take no keyboard focus. Text
- * fields keep it, since typing needs it, and so do the lines of 줄 짚기.
+ * The judgment screen is used with a pointer only: its controls, the lines of 줄 짚기 among them,
+ * take no keyboard focus. Text fields keep it, since typing needs it.
  * @param {ParentNode} root
  */
 function noKeyboard(root) {
