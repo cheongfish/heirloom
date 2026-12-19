@@ -870,18 +870,39 @@ function redesignCallout(repeated) {
   );
 }
 
+/** States in which a task has ended; the server takes a discard in every other one. */
+const ENDED = new Set(['discarded', 'expired', 'merged']);
+
 const discardButton = button(BUTTON.critical, '작업 폐기', () => void discardTask());
-/** Discard is rare and cannot be undone: folded under 위험 영역 at the end of 작업 정보, away from the judgment. */
+/**
+ * Discard is rare and cannot be undone: folded under 위험 영역 at the end of 작업 정보 on the
+ * judgment screen, of 개요 on any other screen of a task that has not ended.
+ */
 const discardSection = fold(
   { title: '위험 영역', class: 'hl-x-danger' },
   h('div', { class: 'hl-stack-tight' }, h('div', { class: 'hl-row' }, discardButton), h('p', { class: 'hl-muted hl-small' }, '이 인계를 끝냅니다. 폐기한 작업은 판정하거나 반영할 수 없습니다.')),
 );
 
 async function discardTask() {
-  if (!judge) return;
   const j = judge;
+  const taskId = (j?.task ?? latest)?.taskId;
+  if (!taskId) return;
   if (!(await confirmDialog({ title: '이 인계를 폐기할까요?', description: '폐기한 작업은 판정하거나 반영할 수 없습니다.', confirm: '폐기', danger: true }))) return;
-  await judgeStep(j, '폐기 실패', '작업을 폐기했습니다', () => post(`/api/tasks/${encodeURIComponent(j.task.taskId)}/discard`, { reason: 'user' }));
+  const work = () => post(`/api/tasks/${encodeURIComponent(taskId)}/discard`, { reason: 'user' });
+  if (j) {
+    await judgeStep(j, '폐기 실패', '작업을 폐기했습니다', work);
+    return;
+  }
+  discardButton.disabled = true;
+  clearBanner();
+  try {
+    await work();
+    notify('작업을 폐기했습니다');
+    await loadTask(taskId, { force: true });
+  } catch (err) {
+    showBanner('critical', '폐기 실패', /** @type {Error} */ (err).message);
+  }
+  discardButton.disabled = false;
 }
 
 /** @param {any} task */
@@ -2775,6 +2796,7 @@ function drawStatic(task) {
     task.judge?.ready === false && task.state === 'awaiting_approval' ? missingExplanation() : null,
     noticesBlock(task, { notes: true }),
     boundaryCard(task),
+    ENDED.has(task.state) ? null : discardSection,
   );
   refreshTabLabels();
 }
