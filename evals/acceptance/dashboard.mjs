@@ -64,7 +64,7 @@ try {
       } else if (step.fill) await page.getByLabel(step.fill, { exact: true }).nth(step.nth ?? 0).fill(step.value);
       else if (step.click) {
         await page.getByRole('button', { name: step.click, exact: true }).nth(step.nth ?? 0).click();
-        // A step that cannot be undone asks in an in-page dialog (confirmDialog in app.js).
+        // A step that cannot be undone asks in an in-page dialog (confirmDialog in static/seed.js).
         const dialog = page.locator('dialog[open]');
         if (await dialog.count()) await dialog.locator('button[value="ok"]').click();
       }

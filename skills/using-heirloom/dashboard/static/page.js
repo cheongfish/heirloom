@@ -5,8 +5,8 @@ import { h, replace, svgEl } from './dom.js';
 import { BADGE_LARGE, BANNER, badge, callout } from './seed.js';
 import { relativeTime } from './time.js';
 
-/** @typedef {import('./app.js').JudgeForm} JudgeForm */
 /** @typedef {import('./seed.js').Tone} Tone */
+/** @typedef {import('./judge.js').JudgeForm} JudgeForm */
 
 /** @param {string | null | undefined} hash */
 export const short = (hash) => (hash ? hash.replace(/^sha256:/, '').slice(0, 12) : '없음');
@@ -114,6 +114,20 @@ export const state = {
   latest: null,
   /** @type {JudgeForm | null} */
   judge: null,
+};
+
+/** @type {(taskId: string, options?: { force?: boolean }) => Promise<void>} */
+let load;
+/**
+ * Fetch the task and redraw. app.js does it, but the screens it draws call it too, so app.js
+ * hands it over (setLoadTask) instead of those screens importing app.js.
+ * @param {string} taskId
+ * @param {{ force?: boolean }} [options]
+ */
+export const loadTask = (taskId, options) => load(taskId, options);
+/** @param {typeof load} fn */
+export const setLoadTask = (fn) => {
+  load = fn;
 };
 
 /** A task screen fills the window; the list and an error scroll as a page. @param {boolean} on */

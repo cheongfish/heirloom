@@ -28,7 +28,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STATIC_DIR = path.join(HERE, 'static');
 const SEED_DIR = path.join(HERE, 'vendor', 'seed-design');
 /** The dashboard's ES modules in static/: app.js and every module it imports. */
-const MODULES = ['app.js', 'api.js', 'dom.js', 'links.js', 'overview.js', 'page.js', 'seed.js', 'task-info.js', 'time.js'];
+const MODULES = ['app.js', 'api.js', 'compare.js', 'components.js', 'dom.js', 'judge.js', 'links.js', 'overview.js', 'page.js', 'panels.js', 'seed.js', 'task-info.js', 'time.js'];
 const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 
 /**

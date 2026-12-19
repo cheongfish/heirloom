@@ -74,7 +74,7 @@ h1, h2, h3, p { margin: 0; }
 }
 
 textarea.seed-text-input__value { min-height: 4.5em; padding-block: var(--seed-dimension-x2_5); field-sizing: content; }
-/* A title: wraps like text, starts one line high, never takes a line break (app.js). */
+/* A title: wraps like text, starts one line high, never takes a line break (textInput in seed.js). */
 textarea.seed-text-input__value.hl-one-line { min-height: 0; resize: none; }
 .hl-textarea-root { align-items: stretch; }
 
@@ -102,7 +102,7 @@ textarea.seed-text-input__value.hl-one-line { min-height: 0; resize: none; }
   .hl-main .seed-segmented-control__item { min-height: 44px; }
   .hl-back { display: inline-flex; align-items: center; min-height: 44px; }
 }
-/* Folds (fold in app.js): a SEED accordion item on a native <details>. The browser shows and hides
+/* Folds (fold in seed.js): a SEED accordion item on a native <details>. The browser shows and hides
    the content, so it takes its natural height; the chevron replaces the disclosure marker. */
 .hl-fold { --collapsible-content-height: auto; }
 .hl-fold > summary { list-style: none; }
@@ -176,7 +176,7 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-nav .seed-tabs__list { flex-shrink: 0; max-width: 100%; --tabs-list-padding-left: 0px; --tabs-list-padding-right: 0px; background: transparent; box-shadow: none; }
 /* 결정 기록 with nothing to answer: dimmed, still clickable, skipped by prev and next. */
 .hl-x-nav .seed-tabs__trigger[data-empty]:not([aria-selected="true"]) { color: var(--seed-color-fg-disabled); }
-/* 이해 점검's progress (progressRing in app.js): SEED's ring, sized and stroked from its own variables. */
+/* 이해 점검's progress (progressRing in judge.js): SEED's ring, sized and stroked from its own variables. */
 .hl-progress-count { display: inline-flex; align-items: center; gap: var(--seed-dimension-x1); font-size: var(--seed-font-size-t3); font-variant-numeric: tabular-nums; color: var(--seed-color-fg-neutral-muted); }
 .hl-progress { width: var(--size); height: var(--size); }
 .hl-progress circle { fill: none; stroke-width: var(--thickness); }
@@ -198,7 +198,7 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x2); }
 .hl-x-actions .seed-action-button { font-family: inherit; }
 .hl-x-actions .hl-x-save { margin-left: var(--seed-dimension-x2); }
-/* The save button and the SEED help bubble that says why it is disabled (showSaveHelp in app.js).
+/* The save button and the SEED help bubble that says why it is disabled (showSaveHelp in judge.js).
    The disabled button lets the pointer through to its wrapper, which opens the bubble. */
 .hl-x-save { position: relative; display: inline-flex; }
 .hl-x-save > :disabled { pointer-events: none; }
@@ -218,7 +218,7 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-split { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: var(--seed-dimension-x4); align-items: start; }
 .hl-x-chev { flex-shrink: 0; fill: none; stroke: var(--seed-color-fg-neutral-subtle); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* BeforeAfterValue (beforeAfterValue in app.js): one side of a value that may change. Before the
+/* BeforeAfterValue (beforeAfterValue in components.js): one side of a value that may change. Before the
    change the words that will change are marked; after it the old value is struck through. */
 .hl-x-note { font-size: var(--seed-font-size-t2); font-weight: var(--seed-font-weight-bold); white-space: nowrap; }
 .hl-x-note--before { color: var(--seed-color-fg-warning-contrast); }
@@ -234,7 +234,7 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-behave--claimed .hl-x-mk--before { text-decoration-color: var(--seed-color-stroke-warning-solid); }
 :is(.hl-x-behave--claimed, .hl-x-ba--claimed) .hl-x-mk--after { text-decoration-color: var(--seed-color-stroke-positive-solid); }
 
-/* CodeHunk (codeHunk in app.js): where the code is, its numbered lines, and prose under them. */
+/* CodeHunk (codeHunk in components.js): where the code is, its numbered lines, and prose under them. */
 .hl-x-code { border: 1px solid var(--seed-color-stroke-neutral-muted); border-radius: var(--seed-radius-r2_5); overflow: hidden; display: flex; flex-direction: column; flex-shrink: 0; }
 .hl-x-code-head { padding: var(--seed-dimension-x2_5) var(--seed-dimension-x4); background: var(--seed-color-bg-neutral-weak); border-bottom: 1px solid var(--seed-color-stroke-neutral-muted); font-family: var(--hl-mono); font-size: var(--seed-font-size-t3); overflow-wrap: anywhere; }
 .hl-x-code-head-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--seed-dimension-x2); }
@@ -251,7 +251,7 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-ln--after { background: var(--seed-color-bg-positive-weak); box-shadow: inset 3px 0 0 var(--seed-color-stroke-positive-solid); color: var(--seed-color-fg-positive-contrast); font-weight: var(--seed-font-weight-bold); }
 .hl-x-code-foot { padding: var(--seed-dimension-x3) var(--seed-dimension-x4); border-top: 1px solid var(--seed-color-stroke-neutral-muted); }
 
-/* FlowLane (flowLane in app.js): the modules in order, each holding its flow nodes. */
+/* FlowLane (flowLane in components.js): the modules in order, each holding its flow nodes. */
 .hl-x-node {
   min-width: 150px; text-align: left; padding: var(--seed-dimension-x2) var(--seed-dimension-x3);
   border-radius: var(--seed-radius-r3); cursor: pointer; font-family: inherit; color: var(--seed-color-fg-neutral);
@@ -276,7 +276,7 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-delta-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x1_5); }
 .hl-x-arrow { flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* CompareView (compareView in app.js): the behavior on the side shown, drawn by the kind of
+/* CompareView (compareView in compare.js): the behavior on the side shown, drawn by the kind of
    comparison: numberline, matrix, states, cases, record, ranking, timeline, text, table. */
 .hl-x-behave { padding: var(--seed-dimension-x3) var(--seed-dimension-x4); overflow-x: auto; }
 .hl-x-behave > .hl-x-rows { margin: calc(-1 * var(--seed-dimension-x3)) calc(-1 * var(--seed-dimension-x4)); width: calc(100% + 2 * var(--seed-dimension-x4)); }
@@ -370,10 +370,10 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-seq-item--before { background: var(--seed-color-bg-warning-weak); border-color: var(--seed-color-stroke-warning-weak); color: var(--seed-color-fg-warning-contrast); font-weight: var(--seed-font-weight-bold); }
 .hl-x-seq-item--after { background: var(--seed-color-bg-positive-weak); border-color: var(--seed-color-stroke-positive-weak); color: var(--seed-color-fg-positive-contrast); font-weight: var(--seed-font-weight-bold); }
 
-/* EvidenceChip (evidenceChip in app.js): a fold, titled 실행 확인 and the claim, that opens the
+/* EvidenceChip (evidenceChip in components.js): a fold, titled 실행 확인 and the claim, that opens the
    probe run the claim rests on. */
 
-/* Scrollers with SEED scroll-fog (updateFog in app.js): a soft edge where content is hidden. */
+/* Scrollers with SEED scroll-fog (updateFog in dom.js): a soft edge where content is hidden. */
 .hl-x .seed-scroll-fog {
   height: auto;
   --scrollable-left: 0; --scrollable-right: 0; --scrollable-top: 0; --scrollable-bottom: 0;
@@ -416,7 +416,7 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-round-row { display: flex; flex-wrap: wrap; gap: var(--seed-dimension-x1) var(--seed-dimension-x3); max-width: 46em; word-break: keep-all; overflow-wrap: anywhere; }
 .hl-x-round-label { flex: none; font-weight: var(--seed-font-weight-bold); }
 
-/* JudgmentBar (judgmentBar in app.js): which item, its verdicts, and the fields a verdict needs.
+/* JudgmentBar (judgmentBar in components.js): which item, its verdicts, and the fields a verdict needs.
    It ends the item and sticks to the bottom of the scrolling panel while the item runs past it,
    on the window's edge rather than the scroller's padding; scrolled to the end it sits in place,
    under the item's last content. */
@@ -463,11 +463,11 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 /* 결정 기록 */
 .hl-x-keep { align-self: flex-start; }
 
-/* SEED checkbox and radio (keepBox, radioGroup in app.js): the native input lies invisible over the mark, so a click
+/* SEED checkbox and radio (keepBox in panels.js, radioGroup in seed.js): the native input lies invisible over the mark, so a click
    and its hover land on the mark. */
 .hl-mark-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .seed-checkmark__icon path { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-/* SEED radio group (radioGroup in app.js): each option says under its name what it means. */
+/* SEED radio group (radioGroup in seed.js): each option says under its name what it means. */
 .seed-radiomark__icon circle { fill: currentColor; }
 .hl-radio-label { display: flex; flex-direction: column; max-width: 40em; word-break: keep-all; overflow-wrap: anywhere; }
 .hl-radio-help { font-size: var(--seed-font-size-t3); line-height: var(--seed-line-height-t3); color: var(--seed-color-fg-neutral-muted); }
@@ -485,7 +485,7 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
   .hl-x-h1 { font-size: var(--seed-font-size-t7); line-height: var(--seed-line-height-t7); }
 }
 
-/* Dialogs (confirmDialog in app.js): a native modal <dialog> is the full-window positioner of a
+/* Dialogs (confirmDialog in seed.js): a native modal <dialog> is the full-window positioner of a
    SEED alert dialog or dialog, with its backdrop and content inside. Its own box, backdrop and closed state are reset. */
 dialog.hl-dialog { margin: 0; padding: 0; border: 0; width: auto; height: auto; max-width: none; max-height: none; overflow: hidden; background: transparent; color: var(--seed-color-fg-neutral); }
 dialog.hl-dialog:not([open]) { display: none; }
@@ -495,7 +495,7 @@ dialog.hl-dialog::backdrop { background: transparent; }
 .hl-dialog-actions { display: flex; gap: var(--seed-dimension-x2); }
 .hl-dialog-actions > * { flex: 1; }
 
-/* Snackbar (notify in app.js): SEED's region sets where, not how it is placed. */
+/* Snackbar (notify in page.js): SEED's region sets where, not how it is placed. */
 .hl-snackbars { position: fixed; pointer-events: none; }
 .hl-snackbars .seed-snackbar__prefixIcon circle { fill: currentColor; }
 .hl-snackbars .seed-snackbar__prefixIcon path { fill: none; stroke: var(--seed-color-fg-on-neutral-solid); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
