@@ -196,7 +196,7 @@ export async function judgeView({ home, taskId }) {
     }),
     // 줄 짚기: the steps asked first and the changed lines offered to click.
     pathCheck: round.targets.length ? { mode: round.mode, pool: round.pool, targets: round.targets } : null,
-    unexplained: explanation.unexplained.map((u) => ({ id: u.id, file: u.file, lines: u.lines, code: u.code, title: unexplainedTitle(u), carried: kept(u.id), previous: previous(u.id) })),
+    unexplained: explanation.unexplained.map((u) => ({ id: u.id, file: u.file, lines: u.lines, code: u.code, omitted: u.omitted, title: unexplainedTitle(u), carried: kept(u.id), previous: previous(u.id) })),
     decisions: draft.decisions ?? [],
     retires: (draft.retires ?? []).map((/** @type {any} */ r) => {
       const rec = recalled?.records.find((/** @type {any} */ x) => x.id === r.id);

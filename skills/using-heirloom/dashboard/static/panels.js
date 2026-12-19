@@ -267,7 +267,7 @@ const extraArticle = (f, item) =>
     'article',
     { class: 'hl-x-step hl-x-extra', 'aria-label': item.data.title },
     h('span', { class: 'hl-x-unit hl-x-unit--extra' }, '설명되지 않은 변경'),
-    codeHunk({ head: item.data.title, body: diffLines(item.data.code) }),
+    codeHunk({ head: item.data.title, body: diffLines(item.data.code, item.data.omitted) }),
     lastRound(item.data),
     judgmentBar({ f, item }),
   );

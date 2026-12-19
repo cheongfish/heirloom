@@ -2,7 +2,8 @@
 // handed-off files and the diff against the merge-base, never copied from what the agent wrote,
 // and changed lines no explanation step points at are listed as unexplained.
 
-import { readFile } from 'node:fs/promises';
+import { constants } from 'node:buffer';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { sha256Hex } from './canonical.mjs';
@@ -78,7 +79,8 @@ function splitByFile(out) {
 
 /**
  * The diff of every changed file against the merge-base, with the head text of the files that
- * still exist. Untracked files count as wholly added.
+ * still exist. Untracked files count as wholly added. A file too long to hold as a string is
+ * binary, as git takes a file past its big-file threshold.
  * @param {{ root: string, mergeBase: string, files: { path: string, status: 'A' | 'M' | 'D' }[] }} options
  * @returns {Promise<Map<string, FileDiff>>}
  */
@@ -94,10 +96,14 @@ export async function readFileDiffs({ root, mergeBase, files }) {
     let head = null;
     let headBinary = false;
     if (f.status !== 'D') {
-      const bytes = await readFile(path.join(root, f.path)).catch(() => null);
-      if (bytes) {
-        headBinary = bytes.subarray(0, 8000).includes(0);
-        head = headBinary ? null : splitLines(bytes.toString('utf8'));
+      const abs = path.join(root, f.path);
+      if (((await stat(abs).catch(() => null))?.size ?? 0) > constants.MAX_STRING_LENGTH) headBinary = true;
+      else {
+        const bytes = await readFile(abs).catch(() => null);
+        if (bytes) {
+          headBinary = bytes.subarray(0, 8000).includes(0);
+          head = headBinary ? null : splitLines(bytes.toString('utf8'));
+        }
       }
     }
     if (untracked.has(f.path)) {
