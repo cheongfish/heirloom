@@ -415,6 +415,19 @@ async function api(path, init) {
   return body;
 }
 
+/** Requests that draw the page, numbered: only the answer to the latest one draws. */
+let draws = 0;
+/**
+ * GET what the page draws from; null when a later request started meanwhile, so an older answer
+ * that arrives late never covers a newer one.
+ * @param {string} path
+ */
+async function latestOnly(path) {
+  const n = ++draws;
+  const body = await api(path);
+  return n === draws ? body : null;
+}
+
 /** @param {string} path @param {unknown} body */
 const post = (path, body) =>
   api(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-heirloom-token': TOKEN }, body: JSON.stringify(body) });
@@ -633,7 +646,8 @@ const taskRow = (t, worktree, folder = true) =>
 const isDone = (t) => FINISHED.has(t.state) || t.merged === true;
 
 async function renderOverview() {
-  const data = await api('/api/tasks');
+  const data = await latestOnly('/api/tasks');
+  if (!data) return;
   // With more than one repository: a filter, and while it shows them all, rows under their repository.
   const repos = listRepos([...data.tasks.map((/** @type {any} */ t) => ({ repoId: t.repoId, root: t.repoRoot })), ...data.unhanded.map((/** @type {any} */ c) => ({ repoId: c.repoId, root: c.path }))]);
   const many = repos.size > 1;
@@ -2819,6 +2833,9 @@ function drawForm(task) {
   if (card && !activeTabChosen) selectTab('approval');
 }
 
+/** Whether a load that a later one overtook was forced: the later one is forced in its place. */
+let forcing = false;
+
 /**
  * Fetch the task and redraw. The judgment form is rebuilt only when nothing is being
  * edited; otherwise a banner offers to load the new version.
@@ -2826,7 +2843,11 @@ function drawForm(task) {
  * @param {{ force?: boolean }} [options]
  */
 async function loadTask(taskId, { force = false } = {}) {
-  const task = await api(`/api/tasks/${encodeURIComponent(taskId)}`);
+  forcing ||= force;
+  const task = await latestOnly(`/api/tasks/${encodeURIComponent(taskId)}`);
+  if (!task) return;
+  force = forcing;
+  forcing = false;
   latest = task;
   const active = judge;
   const shown = active?.task;
