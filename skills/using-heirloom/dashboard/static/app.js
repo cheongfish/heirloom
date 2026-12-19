@@ -2750,8 +2750,8 @@ const screenRoot = h('div', { class: 'hl-x' }, screen.head, screen.nav, screen.s
 let tabIds = [];
 /** @type {TabId} */
 let activeTab = /** @type {TabId} */ (window.location.hash.slice(1) || 'overview');
-/** Whether the URL named a tab, so the screen does not jump away from it. */
-const activeTabChosen = Boolean(window.location.hash.slice(1));
+/** Whether the URL named a tab or the person picked one, so the screen does not jump away from it. */
+let activeTabChosen = Boolean(window.location.hash.slice(1));
 
 /** @param {TabId} id @returns {Child} */
 function tabLabel(id) {
@@ -2795,7 +2795,10 @@ function drawTabs(ids) {
   tabIds = ids;
   const triggers = ids.map((id) => {
     const trigger = h('button', { type: 'button', role: 'tab', class: TABS.trigger, id: `tab-${id}`, 'aria-controls': `panel-${id}`, 'data-tab': id }, tabLabel(id));
-    trigger.addEventListener('click', () => selectTab(id));
+    trigger.addEventListener('click', () => {
+      activeTabChosen = true;
+      selectTab(id);
+    });
     return trigger;
   });
   replace(tabList, triggers, tabIndicator);
