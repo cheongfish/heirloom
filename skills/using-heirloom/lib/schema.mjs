@@ -71,7 +71,14 @@ export const arrayOf = (item, opts = {}) => (v, at, errors) => {
 /** @param {Validator} value @returns {Validator} */
 export const recordOf = (value) => (v, at, errors) => {
   if (typeOf(v) !== 'object') return void errors.push(`${at}: 객체여야 함 (${typeOf(v)})`);
-  for (const [k, x] of Object.entries(/** @type {object} */ (v))) value(x, `${at}[${JSON.stringify(k)}]`, errors);
+  // An entry's path is spelled only for its errors, as a map can hold thousands of entries. Every
+  // message starts with the path it was given, so an empty one is filled in afterwards.
+  for (const [k, x] of Object.entries(/** @type {object} */ (v))) {
+    /** @type {string[]} */
+    const own = [];
+    value(x, '', own);
+    for (const e of own) errors.push(`${at}[${JSON.stringify(k)}]${e}`);
+  }
 };
 
 /**
