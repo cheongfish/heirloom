@@ -54,7 +54,7 @@ Write a probes file next to `draftPath`, outside the repository:
 node <this skill>/scripts/probe.mjs --task <taskId> --file <probes file> [--timeout-minutes <n>]
 ```
 
-Nothing runs until the person allows the commands. Commands they allowed before in this repository (exactly the same argument list) run right away. Otherwise the script shows every command in the dashboard and waits for the answer, 8 minutes by default; give the Bash call a longer timeout, or run it in the background if the host wakes you on completion.
+Nothing runs until the person allows the commands. Commands they allowed before in this repository (exactly the same argument list) run right away. Otherwise the script shows every command in the dashboard and waits for the answer, 8 minutes by default. Give the shell call a longer timeout, or run it in the background if the host wakes you on completion. If the host cannot give a shell call more than 8 minutes, pass `--timeout-minutes` below its limit, and handle a `pending` result as the list below says.
 
 - `permission.state: "allowed"`: the probes ran; read `probes` (outputs per side, `sameOutput`), `tests.changed`, `warnings` and `probeSetHash`.
 - `permission.state: "pending"` (`timedOut: true`): no answer yet. Tell the user the dashboard (`permission.dashboardUrl`) waits for their allowance of `permission.commands`, then run the same command again. Do not change the probes file meanwhile: changed commands make a new request.
@@ -147,7 +147,7 @@ A decision later work on this code must keep can be proposed for the person to k
 node <this skill>/scripts/submit-draft.mjs --task <taskId>
 ```
 
-- `E_VERIFY` (exit 4): fix errors at the reported JSON paths and resubmit; stop after two fix rounds and report remaining errors.
+- `E_VERIFY` (exit 4): fix errors at the reported JSON paths and resubmit; stop after two fix rounds and report remaining errors. The task stays `prepared` and needs no cleanup: running this skill again on the same code returns the same `taskId` and `draftPath`, with the draft still in it.
 - `E_CONFLICT` "소스가 바뀜": repeat step 1 (and step 2 if you used probes) and rewrite from the new inputs.
 - Success: `awaiting_approval`; starts the dashboard and attempts browser opening once per task. Use `dashboardUrl`; `browserOpened: false` and `browserNote` explain skipped/failed opening.
 - `dashboardError`: handoff is saved and awaiting approval despite startup failure. Report its message and hint.
