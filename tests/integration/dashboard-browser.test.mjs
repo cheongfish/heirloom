@@ -11,6 +11,8 @@ import { pathToFileURL } from 'node:url';
 import { tempDir } from '../helpers/git-fixture.mjs';
 import { handIn, judge, judgedTask, SPEC } from '../helpers/judge-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
+import { appendEvent } from '../../skills/using-heirloom/lib/events.mjs';
+import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 
 process.env.HEIRLOOM_KEYSTORE = 'file';
@@ -58,7 +60,7 @@ async function openList(t, { shop = false } = {}) {
   page.on('console', (/** @type {any} */ m) => void (m.type() === 'error' && errors.push(m.text())));
   await page.goto(`http://127.0.0.1:${server.port}/`);
   await page.locator('.hl-list-card').first().waitFor();
-  return { page, errors, first: path.basename(waiting.repo.dir), signed: prepared.taskId };
+  return { page, errors, home, first: path.basename(waiting.repo.dir), signed: prepared.taskId };
 }
 
 /** @param {any} page @param {string} section */
@@ -151,5 +153,60 @@ test('browser: with two repositories rows sit under their repository, and a filt
   await chips(page).getByText('전체').click();
   await rowsOf(page, '반영 대기').first().waitFor();
   assert.equal(new URL(page.url()).search, '');
+  assert.deepEqual(errors, []);
+});
+
+/**
+ * Hold the first request to `pattern` until `release` answers it with what `edit` makes of the
+ * server's answer: an older answer that arrives late.
+ * @param {any} page @param {string} pattern @param {(body: any) => void} edit
+ */
+async function holdFirst(page, pattern, edit) {
+  /** @type {any} */
+  let held = null;
+  /** @type {() => void} */
+  let seen = () => {};
+  const asked = new Promise((resolve) => void (seen = () => resolve(undefined)));
+  await page.route(pattern, (/** @type {any} */ route) => {
+    if (held) return void route.continue();
+    held = route;
+    seen();
+  });
+  return {
+    asked,
+    async release() {
+      const answer = await held.fetch();
+      const body = await answer.json();
+      edit(body);
+      await held.fulfill({ response: answer, json: body });
+      await page.waitForTimeout(300);
+    },
+  };
+}
+
+test('browser: a list answer that comes back late does not cover a newer one', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, first } = await openList(t, { shop: true });
+  const late = await holdFirst(page, '**/api/tasks', (body) => void (body.tasks = []));
+  await chips(page).getByText(first, { exact: true }).click();
+  await late.asked;
+  await chips(page).getByText('shop', { exact: true }).click();
+  await page.locator('.hl-list-card', { hasText: '반영 대기' }).waitFor({ state: 'detached' });
+  await late.release();
+  assert.deepEqual(await rowsOf(page, '승인 대기').locator('.seed-list-item__title').allInnerTexts(), [SUMMARY], 'the newer list stays');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: a task answer that comes back late does not cover a newer one', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, home, signed } = await openList(t);
+  await page.goto(page.url().replace(/\/(\?.*)?$/, `/r/-/w/-/t/${signed}`));
+  await page.locator('.hl-x-head', { hasText: '승인됨' }).waitFor();
+  const late = await holdFirst(page, `**/api/tasks/${signed}`, (body) => void (body.state = 'returned'));
+  await appendEvent(taskPaths(home, signed).events, { type: 'dashboard_opened' });
+  await late.asked;
+  const newer = page.waitForResponse((/** @type {any} */ r) => r.url().endsWith(`/api/tasks/${signed}`));
+  await appendEvent(taskPaths(home, signed).events, { type: 'dashboard_opened' });
+  await newer;
+  await late.release();
+  assert.match(await page.locator('.hl-x-head').innerText(), /승인됨/, 'the newer state stays');
   assert.deepEqual(errors, []);
 });
