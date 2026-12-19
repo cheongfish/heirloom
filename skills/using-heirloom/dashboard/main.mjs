@@ -18,8 +18,13 @@ const serverJson = path.join(serverDir, 'server.json');
 const logFile = path.join(serverDir, 'server.log');
 await ensureDir(serverDir);
 
+/** Lines are appended one after another; `process.exit` waits for the last one. */
+let logged = Promise.resolve();
 /** @param {string} line */
-const log = (line) => void appendFile(logFile, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 }).catch(() => {});
+const log = (line) => {
+  const text = `${new Date().toISOString()} ${line}\n`;
+  logged = logged.then(() => appendFile(logFile, text, { mode: 0o600 })).catch(() => {});
+};
 process.on('warning', (warning) => log(`warning: ${warning.message}`));
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -37,6 +42,7 @@ async function shutdown(reason) {
   await server?.close();
   const info = /** @type {{ pid?: number } | undefined} */ (await readJson(serverJson).catch(() => undefined));
   if (info?.pid === process.pid) await rm(serverJson, { force: true });
+  await logged;
   process.exit(0);
 }
 
@@ -52,6 +58,7 @@ try {
   });
 } catch (err) {
   log(`start failed: ${err instanceof Error ? err.message : String(err)}`);
+  await logged;
   process.exit(1);
 }
 await writeJsonAtomic(serverJson, {
