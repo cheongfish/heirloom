@@ -1,7 +1,7 @@
 // ~/.heirloom/index.json: worktree registry, task-key mapping, reminders, and the repositories
-// told once how to require the judgment status for merge. `lastFetch` is never filled; it stays
-// because every released version requires it, and one ~/.heirloom can be shared by host plugins
-// of different versions.
+// told once how to require the judgment status for merge. `lastFetch` is never filled. It is
+// optional on read but still written, because 0.5.7 and earlier require it and one ~/.heirloom
+// can be shared by host plugins of different versions. A later release removes it.
 
 import { readJson, withLock, writeJsonAtomic } from './fsx.mjs';
 import { homePaths } from './paths.mjs';
@@ -31,7 +31,7 @@ export async function readIndex(home) {
   const value = await readJson(file);
   if (value === undefined) return emptyIndex();
   assertValid(indexSchema, value, file);
-  return /** @type {Index} */ (value);
+  return /** @type {Index} */ ({ lastFetch: {}, ...value });
 }
 
 /**

@@ -561,8 +561,7 @@ export const indexSchema = object({
   worktrees: recordOf(object({ repoId: str({ pattern: PATTERNS.repoId }), path: nonEmpty, lastSeen: timestamp }, { optional: { managed: bool, host: oneOf('claude-code', 'codex', 'antigravity'), hostAt: timestamp } })),
   tasks: recordOf(taskId),
   reminders: recordOf(object({ sourceHash: stateHash, at: timestamp })),
-  lastFetch: recordOf(timestamp),
-}, { optional: { mergeGateNoticed: recordOf(timestamp) } });
+}, { optional: { mergeGateNoticed: recordOf(timestamp), lastFetch: recordOf(timestamp) } });
 
 // ---------------------------------------------------------------- probes
 
