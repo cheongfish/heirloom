@@ -481,7 +481,7 @@ function showBanner(tone, title, description, action) {
     bannerSlot,
     h(
       'div',
-      { class: c.root, role: 'status' },
+      { class: c.root, role: tone === 'critical' ? 'alert' : 'status' },
       h(
         'div',
         { class: 'seed-page-banner__content' },
