@@ -257,8 +257,9 @@ async function judgmentChanges(home, taskId, judgment, decisions, checked) {
  * of other tasks.
  * @param {{ info: import('./git.mjs').RepoInfo, home: string, includeTaskStore?: boolean }} options
  * `records` are the records from before 0.4 (past records); `decisions` the schema 2
- * decision records that apply.
- * @returns {Promise<{ root: string, merge: MergeCheck, records: ViewRecord[], decisions: ViewDecision[], pending: PendingChange[], errors: string[] }>}
+ * decision records that apply. `taskStates` holds the state of every task of the repository, null
+ * when its log cannot be read.
+ * @returns {Promise<{ root: string, merge: MergeCheck, records: ViewRecord[], decisions: ViewDecision[], pending: PendingChange[], errors: string[], taskStates: Map<string, import('./events.mjs').TaskState | null> }>}
  */
 export async function recordView({ info, home, includeTaskStore = true }) {
   const root = info.root;
@@ -350,5 +351,5 @@ export async function recordView({ info, home, includeTaskStore = true }) {
     }
   }
 
-  return { root, merge, records, decisions, pending, errors };
+  return { root, merge, records, decisions, pending, errors, taskStates: scope.states };
 }
