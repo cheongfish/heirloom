@@ -3,15 +3,17 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { submittedTask } from '../helpers/handoff-fixture.mjs';
+import { approvedTask, submittedTask } from '../helpers/handoff-fixture.mjs';
 import { judge, twoHunkTask } from '../helpers/judge-fixture.mjs';
 import { tempDir } from '../helpers/git-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
+import { applyApproval } from '../../skills/using-heirloom/lib/apply.mjs';
 import { readEvents, deriveState, appendEvent } from '../../skills/using-heirloom/lib/events.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { withTaskLock } from '../../skills/using-heirloom/lib/task-lock.mjs';
@@ -283,6 +285,37 @@ test('one task with a corrupt file does not break the task list', async (t) => {
   const list = await request(s.port, { path: '/api/tasks' });
   assert.equal(list.status, 200);
   assert.deepEqual(list.body.tasks.map((/** @type {any} */ x) => x.taskId), [taskId]);
+});
+
+test('the task list checks applied tasks side by side, not one after another', async (t) => {
+  const task = await approvedTask();
+  await applyApproval({ home: task.home, taskId: task.taskId });
+  task.repo.commitAll('chore: spec 정리');
+  // Every git call takes 50 ms more, so the time the merge checks take shows.
+  const bin = await tempDir('slow-git');
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  await writeFile(path.join(bin, 'git'), `#!/bin/sh\nsleep 0.05\nexec "${real}" "$@"\n`);
+  await chmod(path.join(bin, 'git'), 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${saved}`;
+  t.after(() => void (process.env.PATH = saved));
+  const s = await start(task.home);
+  t.after(() => s.close());
+  const timed = async () => {
+    const at = performance.now();
+    const list = await request(s.port, { path: '/api/tasks' });
+    assert.equal(list.status, 200);
+    return { ms: performance.now() - at, tasks: list.body.tasks };
+  };
+
+  const one = await timed();
+  assert.deepEqual(one.tasks.map((/** @type {any} */ x) => [x.state, x.merged]), [['applied', false]]);
+  for (const id of ['t-20261112-cpy00001', 't-20261112-cpy00002', 't-20261112-cpy00003', 't-20261112-cpy00004', 't-20261112-cpy00005']) {
+    await cp(taskPaths(task.home, task.taskId).dir, taskPaths(task.home, id).dir, { recursive: true });
+  }
+  const six = await timed();
+  assert.equal(six.tasks.length, 6);
+  assert.ok(six.ms - one.ms < one.ms, `five more applied tasks added ${Math.round(six.ms - one.ms)} ms to a ${Math.round(one.ms)} ms list`);
 });
 
 test('task detail: the latest judgment', async (t) => {
