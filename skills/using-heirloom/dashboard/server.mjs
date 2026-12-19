@@ -214,16 +214,23 @@ export async function createDashboardServer(options) {
     } catch {
       return [];
     }
-    const tasks = [];
-    for (const taskId of ids) {
-      // A task whose files cannot be read is left out, so the rest of the list still shows.
-      try {
-        const row = await taskRow(taskId);
-        if (row) tasks.push(row);
-      } catch (err) {
-        log(`작업 목록에서 뺌 ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+    /** @type {Awaited<ReturnType<typeof taskRow>>[]} */
+    const rows = [];
+    let next = 0;
+    // Eight tasks at a time: the merge check of an applied task runs several git commands.
+    const worker = async () => {
+      while (next < ids.length) {
+        const taskId = ids[next++];
+        // A task whose files cannot be read is left out, so the rest of the list still shows.
+        try {
+          rows.push(await taskRow(taskId));
+        } catch (err) {
+          log(`작업 목록에서 뺌 ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker));
+    const tasks = rows.filter((row) => row !== null);
     tasks.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     return tasks;
   }
