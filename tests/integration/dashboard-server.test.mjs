@@ -154,6 +154,18 @@ test('task list and detail', async (t) => {
   assert.equal((await request(s.port, { path: '/api/tasks/..%2F..%2Fetc' })).status, 400);
 });
 
+test('a task id with a broken percent escape is a 400, not a server error', async (t) => {
+  const { home } = await submittedTask();
+  const s = await start(home);
+  t.after(() => s.close());
+  const detail = await request(s.port, { path: '/api/tasks/%E0%A4%A' });
+  assert.equal(detail.status, 400);
+  assert.equal(detail.body.error.code, 'E_INPUT');
+  const action = await post(s, '/api/tasks/%E0%A4%A/discard', {});
+  assert.equal(action.status, 400);
+  assert.equal(action.body.error.code, 'E_INPUT');
+});
+
 test('item approval (before the pivot) is gone: /approve is not a route', async (t) => {
   const { home, taskId } = await submittedTask();
   const s = await start(home);
