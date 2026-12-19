@@ -251,6 +251,19 @@ test('browser: a step shows its code beside the explanation, stacked on a narrow
 });
 
 
+test('browser: on a 320px wide window the tab row scrolls instead of cutting off 작업 정보', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const list = page.locator('.hl-x-nav [role="tablist"]');
+  await list.waitFor();
+  const box = /** @type {{ x: number, width: number }} */ (await list.boundingBox());
+  assert.ok(box.x + box.width <= 320, `the tab row ends inside the window (${box.x + box.width}px)`);
+  await list.evaluate((/** @type {any} */ el) => void (el.scrollLeft = el.scrollWidth));
+  const info = /** @type {{ x: number, width: number }} */ (await tab(page, '작업 정보').boundingBox());
+  assert.ok(info.x >= 0 && info.x + info.width <= 320, '작업 정보 scrolls into view');
+  assert.deepEqual(errors, []);
+});
+
 test('browser: the judgment bar stays in view while a step is taller than the panel, and covers none of it at the end', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t);
   await page.setViewportSize({ width: 1280, height: 500 });
