@@ -85,6 +85,17 @@ test('the build starts at the release tip; nothing to release creates no branch'
   assert.equal(repo.git('rev-parse', 'release'), first.commit, 'release itself does not move');
 });
 
+test('a base that does not resolve stops the build; only an explicit first release starts without a parent', async () => {
+  const repo = await makeRepo(FILES);
+  await assert.rejects(buildRelease({ cwd: repo.dir, from: 'main', base: 'origin/release', branch: 'release-build/1' }), /origin\/release/);
+  assert.equal(repo.git('branch', '--list', 'release-build/1'), '', 'no orphan commit on a build branch');
+
+  const first = await buildRelease({ cwd: repo.dir, from: 'main', base: 'origin/release', branch: 'release-build/2', firstRelease: true });
+  assert.equal(first.updated, true);
+  assert.equal(first.base, null);
+  assert.equal(repo.git('rev-list', '--count', 'release-build/2'), '1', 'a root commit');
+});
+
 test('errors: missing plugin directory, unknown source, existing build branch, no branch name', async () => {
   const bare = await makeRepo({ 'skills/a/SKILL.md': '# a\n' });
   await assert.rejects(buildRelease({ cwd: bare.dir, from: 'main', base: 'release', branch: 'b' }), /\.claude-plugin/);
