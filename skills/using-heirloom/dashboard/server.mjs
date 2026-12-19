@@ -142,9 +142,10 @@ export async function createDashboardServer(options) {
       const chunks = [];
       req.on('data', (c) => {
         size += c.length;
+        // Past the limit the rest is read and dropped, so the error response still reaches the page.
         if (size > MAX_BODY) {
+          chunks.length = 0;
           reject(new HeirloomError('E_INPUT', '요청 본문이 너무 큼'));
-          req.destroy();
         } else chunks.push(c);
       });
       req.on('end', () => {
