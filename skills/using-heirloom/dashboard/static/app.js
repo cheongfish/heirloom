@@ -2321,7 +2321,7 @@ function newJudgeForm(task) {
       nav: h('nav', { class: 'hl-x-nav', 'aria-label': '인계 섹션' }),
       tabs: h('div', { class: TABS.list, role: 'tablist', 'aria-label': '인계 섹션' }),
       tabIndicator: h('div', { class: TABS.indicator, 'aria-hidden': 'true' }),
-      panel: h('section', { class: 'hl-x-panel', id: 'explain-panel' }),
+      panel: h('section', { class: 'hl-x-panel', role: 'tabpanel', id: 'explain-panel' }),
       scroller: h('div', { class: 'hl-x-scroller' }),
       prev: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'prev' })),
       next: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'next' })),
@@ -2516,7 +2516,7 @@ function explainScreen(f) {
   f.el.next.addEventListener('click', () => move(1));
   f.el.save.addEventListener('click', () => void saveJudgment());
   /** @param {ExplainTab} id */
-  const tabButton = (id) => h('button', { type: 'button', role: 'tab', class: TABS.trigger, 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) });
+  const tabButton = (id) => h('button', { type: 'button', role: 'tab', class: TABS.trigger, 'aria-controls': f.el.panel.id, 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) });
   replace(f.el.tabs, EXPLAIN_TABS.map(([id]) => tabButton(id)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info'), f.el.tabIndicator);
   replace(f.el.nav, navTitle(j.summary), f.el.tabs);
   noKeyboard(f.el.nav);
