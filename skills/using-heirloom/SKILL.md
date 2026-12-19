@@ -35,9 +35,9 @@ Only humans approve, through the dashboard.
 
 - Never create or edit `~/.heirloom/tasks/*/approvals/` or hand-edit `.heirloom/decisions/` and `.heirloom/axioms/`.
 - Only `apply-approval` writes decision records, from a verified signed judgment. Do not claim approval before verification.
-- Report approved but unapplied handoffs listed at session start; apply when the user asks.
-- A handoff listed as returned (되돌림) was sent back in the dashboard with reasons. Report it; when the user asks, fix the code and hand off again with `prepare-handoff`.
-- When this session's approval wait (`prepare-handoff` step 5) reports `approved`, run `apply-approval` immediately without asking again.
+- Report approved but unapplied handoffs listed at session start, and applied ones that still have no PR; run `apply-approval` when the user asks.
+- A handoff listed as returned (되돌림) or with questions (질문을 남김) was sent back in the dashboard with reasons. Report it; when the user asks, fix the code or answer the questions and hand off again with `prepare-handoff`.
+- Only this session's approval wait (`prepare-handoff` step 5) acts without asking: on `approved`, run `apply-approval` immediately; on `returned`, follow that step.
 
 ## Dashboard
 
