@@ -1,5 +1,5 @@
-// Identifiers: random repository, worktree, task, approval and record ids.
-// Note: ids.mjs and store.mjs import each other; both only use the other's exports at call time.
+// Identifiers: random repository, worktree, task, approval and record ids, and the task id
+// issued per task key in the index.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { exists, writeFileAtomic } from './fsx.mjs';
 import { PATTERNS } from './schema.mjs';
-import { updateIndex } from './store.mjs';
+import { readIndex, taskKey, updateIndex } from './store.mjs';
 
 const ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz'; // lowercase Crockford base32
 
@@ -37,6 +37,36 @@ export const newRecordId = (kind) => `${kind === 'axiom' ? 'a' : 'd'}-${randomBa
 export function newTaskId(now = new Date()) {
   const day = now.toISOString().slice(0, 10).replace(/-/g, '');
   return `t-${day}-${randomBase32(8)}`;
+}
+
+/**
+ * Task id for (worktree, branch, spec). Issued on first use unless `create` is false.
+ * @param {string} home
+ * @param {import('./store.mjs').TaskKey} key
+ * @param {{ create?: boolean }} [options]
+ * @returns {Promise<string | null>}
+ */
+export async function taskIdFor(home, key, { create = true } = {}) {
+  const k = taskKey(key);
+  if (!create) return (await readIndex(home)).tasks[k] ?? null;
+  return updateIndex(home, (index) => {
+    index.tasks[k] ??= newTaskId();
+    return index.tasks[k];
+  });
+}
+
+/**
+ * Issue a fresh task id for a key whose previous task ended (discarded or expired).
+ * @param {string} home
+ * @param {import('./store.mjs').TaskKey} key
+ * @returns {Promise<string>}
+ */
+export async function replaceTaskId(home, key) {
+  return updateIndex(home, (index) => {
+    const id = newTaskId();
+    index.tasks[taskKey(key)] = id;
+    return id;
+  });
 }
 
 /**

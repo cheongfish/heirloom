@@ -11,14 +11,13 @@ import { fileURLToPath } from 'node:url';
 import { cloneRepo, makeRepo, tempDir } from '../helpers/git-fixture.mjs';
 import { appendEvent, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { repoInfo } from '../../skills/using-heirloom/lib/git.mjs';
-import { resolveIds } from '../../skills/using-heirloom/lib/ids.mjs';
+import { resolveIds, taskIdFor } from '../../skills/using-heirloom/lib/ids.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { checkPrExpiry, refreshPrExpiry } from '../../skills/using-heirloom/lib/pr-expiry.mjs';
 import { recall } from '../../skills/using-heirloom/lib/recall.mjs';
 import { recordView } from '../../skills/using-heirloom/lib/record-status.mjs';
 import { serializeRecord } from '../../skills/using-heirloom/lib/records.mjs';
 import { buildSessionContext } from '../../skills/using-heirloom/lib/session-context.mjs';
-import { taskIdFor } from '../../skills/using-heirloom/lib/store.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(ROOT, 'skills', 'recall-context', 'scripts', 'recall.mjs');

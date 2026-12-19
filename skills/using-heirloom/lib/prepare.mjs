@@ -14,14 +14,13 @@ import { readJson, writeJsonAtomic } from './fsx.mjs';
 import { matchesAny } from './glob.mjs';
 import { filesChangedBetween, repoInfo, resolveBase, tryGit } from './git.mjs';
 import { reviewMatchesSource } from './handoff.mjs';
-import { resolveIds } from './ids.mjs';
+import { replaceTaskId, resolveIds, taskIdFor } from './ids.mjs';
 import { approvalFiles, taskPaths } from './paths.mjs';
 import { ACCEPTING, isMarkdownCodePath } from './schema.mjs';
 import { findProjectRules } from './project-rules.mjs';
 import { diffStates } from './recheck.mjs';
 import { readRecords } from './records.mjs';
 import { computeCommitState, computeSourceState, hashMaterial } from './state.mjs';
-import { replaceTaskId, taskIdFor } from './store.mjs';
 import { withTaskLock } from './task-lock.mjs';
 
 export const MATERIAL_ROLES = /** @type {const} */ (['spec', 'design', 'plan', 'review', 'verification', 'other']);
