@@ -281,6 +281,21 @@ test('browser: on a 320px wide window what is left to save shows inside the wind
   assert.deepEqual(errors, []);
 });
 
+test('browser: typing a question leaves the tab row and the step buttons in place', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '이해 점검').click();
+  await pill(page, '질문 있음').click();
+  const field = page.getByLabel('에이전트에게 물어볼 내용', { exact: true });
+  await field.click();
+  await page.keyboard.type('왜');
+  assert.match(await tab(page, '이해 점검').innerText(), /1\/2/, 'the first letter completes the step');
+  const kept = [await tab(page, '작업 정보').elementHandle(), await page.getByRole('button', { name: /^2단계/ }).elementHandle()];
+  await page.keyboard.type(' 그런가요?');
+  for (const el of kept) assert.equal(await el.evaluate((/** @type {any} */ e) => e.isConnected), true, 'not drawn again on a keystroke');
+  assert.equal(await field.inputValue(), '왜 그런가요?');
+  assert.deepEqual(errors, []);
+});
+
 test('browser: the judgment bar stays in view while a step is taller than the panel, and covers none of it at the end', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t);
   await page.setViewportSize({ width: 1280, height: 500 });
