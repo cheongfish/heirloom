@@ -1,4 +1,4 @@
-// Atomic writes, owner-file locks, JSON/JSONL helpers and a path existence check.
+// Atomic writes, owner-file locks, JSON/JSONL helpers, a path existence check and a bounded map.
 
 import { randomBytes } from 'node:crypto';
 import { access, appendFile, mkdir, readFile, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
@@ -72,6 +72,30 @@ export async function exists(p) {
   } catch {
     return false;
   }
+}
+
+/**
+ * `fn` over `items` with at most `limit` calls running at once, results in the order of `items`.
+ * Use it wherever each call opens files or starts processes: hundreds at once fail with EMFILE
+ * under a low open-file limit (256 by default on macOS).
+ * @template T, R
+ * @param {readonly T[]} items
+ * @param {number} limit
+ * @param {(item: T) => Promise<R>} fn
+ * @returns {Promise<R[]>}
+ */
+export async function mapLimit(items, limit, fn) {
+  /** @type {R[]} */
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
 }
 
 /** @param {unknown} err */
