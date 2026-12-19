@@ -317,6 +317,28 @@ test('browser: a failure banner is announced as an alert', { skip, timeout: 120_
   assert.equal(await page.locator('#banner [role="status"]').count(), 0, 'not a polite status');
 });
 
+test('browser: a long state name wraps inside its box in the state diagram', { skip, timeout: 120_000 }, async (t) => {
+  const states = [
+    { id: 'cart', label: '장바구니' },
+    { id: 'wait', label: '결제 대기 중인 장바구니 주문 확인 단계' },
+    { id: 'bank', label: 'waiting for the payment confirmation from the bank' },
+    { id: 'done', label: 'awaiting_approval', end: true },
+  ];
+  const transitions = [{ from: 'cart', to: 'wait', change: 'same' }, { from: 'wait', to: 'bank', change: 'same' }, { from: 'bank', to: 'done', change: 'same' }];
+  const { page, errors } = await openTask(t, { editDraft: (d) => void (d.compare = { type: 'states', node: 'total', states, transitions }) });
+  await page.locator('.hl-x-states').waitFor();
+  const boxes = await page.locator('.hl-x-states g').evaluateAll((/** @type {any[]} */ gs) =>
+    gs.map((g) => {
+      const r = g.querySelector('rect').getBBox();
+      const x = g.querySelector('text').getBBox();
+      return { name: g.querySelector('text').textContent, inside: x.x >= r.x && x.x + x.width <= r.x + r.width && x.y >= r.y && x.y + x.height <= r.y + r.height };
+    }),
+  );
+  for (const b of boxes) assert.ok(b.inside, `${b.name} stays inside its box`);
+  assert.equal(await page.locator('.hl-x-states text', { hasText: 'awaiting_approval' }).locator('tspan').count(), 0, 'a name that fits stays on one line');
+  assert.deepEqual(errors, []);
+});
+
 test('browser: the judgment bar stays in view while a step is taller than the panel, and covers none of it at the end', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t);
   await page.setViewportSize({ width: 1280, height: 500 });
