@@ -99,6 +99,24 @@ test('browser: an update of the task keeps the denial reason being typed, and it
   assert.deepEqual(errors, []);
 });
 
+test('browser: an update of the task keeps the tab the person chose', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, home, taskId, server, waiting } = await openPermit(t, 0);
+  assert.equal(/** @type {any} */ (await waiting).permission.state, 'pending');
+  // No tab in the URL: the screen opens on the pending request.
+  await page.goto(`http://127.0.0.1:${server.port}/r/-/w/-/t/${taskId}`);
+  const overview = page.getByRole('tab', { name: /개요/ });
+  await page.getByRole('heading', { name: '탐침 실행 허락' }).waitFor();
+  await overview.click();
+  assert.equal(await overview.getAttribute('aria-selected'), 'true');
+  const reloaded = page.waitForResponse((/** @type {any} */ r) => r.url().endsWith(`/api/tasks/${taskId}`));
+  await appendEvent(taskPaths(home, taskId).events, { type: 'dashboard_opened' });
+  await reloaded;
+  await page.waitForTimeout(300);
+  assert.equal(await overview.getAttribute('aria-selected'), 'true', '개요 stays chosen');
+  assert.equal(new URL(page.url()).hash, '#overview');
+  assert.deepEqual(errors, []);
+});
+
 test('browser: a denial reason being typed survives a restart of the server', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors, home, taskId, server, waiting } = await openPermit(t, 0);
   await waiting;
