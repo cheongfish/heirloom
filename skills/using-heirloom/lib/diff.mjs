@@ -195,7 +195,7 @@ export function unexplainedChanges(diffs, locs) {
         }
         const ns = run.filter((l) => l.kind === 'add').map((l) => /** @type {number} */ (l.n));
         const at = deletionAt(h);
-        const lines = diff.status === 'D' ? null : /** @type {[number, number]} */ (ns.length ? [Math.min(...ns), Math.max(...ns)] : [Math.max(1, at - 1), Math.max(1, at - 1)]);
+        const lines = diff.status === 'D' ? null : /** @type {[number, number]} */ (ns.length ? [ns.reduce((a, b) => Math.min(a, b)), ns.reduce((a, b) => Math.max(a, b))] : [Math.max(1, at - 1), Math.max(1, at - 1)]);
         out.push(item(diff.path, lines, run.map((l) => ({ kind: l.kind, text: l.text, ...(l.n ? { n: l.n } : {}) }))));
         run = [];
       };
