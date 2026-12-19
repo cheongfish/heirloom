@@ -3,7 +3,7 @@
 import { post } from './api.js';
 import { SVG_NS, h, replace, svgEl } from './dom.js';
 import { clearBanner, loadTask, notify, showBanner, showError, state } from './page.js';
-import { BUTTON, TABS, badge, button, confirmDialog, fold, positionIndicator } from './seed.js';
+import { BUTTON, TABS, badge, button, confirmDialog, fold, positionIndicator, showTab, tabPanel, tabTrigger } from './seed.js';
 import { attentionCount, headRow, navTitle } from './task-info.js';
 
 /** @typedef {import('./dom.js').Child} Child */
@@ -69,7 +69,7 @@ export const NEEDS_TEXT = new Set(['question', 'revert']);
  * @property {string} afterMerge the spec's lifetime when everything is accepted
  * @property {string} owner who owns a kept spec
  * @property {Set<string>} openProbes evidence opened on the screen
- * @property {{ nav: HTMLElement, tabs: HTMLElement, tabIndicator: HTMLElement, panel: HTMLElement, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, saveWrap: HTMLElement, saveHelp: HTMLElement, saveWhy: HTMLElement, stepnav: HTMLElement | null }} el
+ * @property {{ nav: HTMLElement, tabs: HTMLElement, tabIndicator: HTMLElement, panels: Record<ExplainTab, HTMLElement>, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, saveWrap: HTMLElement, saveHelp: HTMLElement, saveWhy: HTMLElement, stepnav: HTMLElement | null }} el
  * @property {boolean} dirty
  * @property {boolean} busy
  */
@@ -184,7 +184,7 @@ export function newJudgeForm(task) {
       nav: h('nav', { class: 'hl-x-nav', 'aria-label': '인계 섹션' }),
       tabs: h('div', { class: TABS.list, role: 'tablist', 'aria-label': '인계 섹션' }),
       tabIndicator: h('div', { class: TABS.indicator, 'aria-hidden': 'true' }),
-      panel: h('section', { class: 'hl-x-panel', role: 'tabpanel', id: 'explain-panel' }),
+      panels: /** @type {Record<ExplainTab, HTMLElement>} */ (Object.fromEntries(Object.entries(TAB_LABEL).map(([id, label]) => [id, tabPanel(id, label)]))),
       scroller: h('div', { class: 'hl-x-scroller' }),
       prev: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'prev' })),
       next: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'next' })),
@@ -253,11 +253,6 @@ function judgeBlockers(f) {
   return out;
 }
 
-/** @param {JudgeForm} f */
-function tabPosition(f) {
-  return EXPLAIN_TABS.findIndex(([id]) => id === f.tab);
-}
-
 /** Whether 결정 기록 has nothing to answer: no decision, removal, discussion or spec. @param {any} j */
 const nothingToRecord = (j) => !(j.decisions.length || j.retires.length || j.discussions.length || j.specs.length);
 
@@ -318,12 +313,10 @@ export function refreshChrome(f) {
   let moved = false;
   for (const tab of /** @type {NodeListOf<HTMLElement>} */ (f.el.tabs.querySelectorAll('[role="tab"]'))) {
     const id = /** @type {ExplainTab} */ (tab.dataset.tab);
-    const selected = String(f.tab === id);
     const mark = id === 'steps' ? `${all.done}/${all.total}` : id === 'decision' && empty ? '0' : id === 'info' && attention ? `확인 ${attention}` : '';
     tab.toggleAttribute('data-empty', id === 'decision' && empty);
-    if (tab.getAttribute('aria-selected') === selected && tab.dataset.mark === mark) continue;
+    if (tab.dataset.mark === mark) continue;
     moved = true;
-    tab.setAttribute('aria-selected', selected);
     tab.dataset.mark = mark;
     replace(tab, TAB_LABEL[id], id === 'steps' ? progressRing(all) : mark ? badge(id === 'info' ? 'warning' : 'neutral', mark) : null);
   }
@@ -370,10 +363,11 @@ function showSaveHelp(f, open) {
 export function redraw(f) {
   const focused = document.activeElement?.getAttribute('data-key') ?? null;
   f.el.stepnav = null;
-  replace(f.el.panel, PANELS[f.tab](f));
-  f.el.panel.setAttribute('aria-label', f.tab === 'info' ? '작업 정보' : EXPLAIN_TABS[tabPosition(f)][1]);
+  // Only the open tab's panel holds content, so a control's data-key names one element.
+  for (const [id, panel] of Object.entries(f.el.panels)) replace(panel, id === f.tab ? PANELS[f.tab](f) : null);
+  showTab(f.el.tabs, f.el.tabIndicator, f.el.panels, f.tab);
   refreshChrome(f);
-  noKeyboard(f.el.panel);
+  noKeyboard(f.el.panels[f.tab]);
   if (focused) /** @type {HTMLElement | null} */ (document.querySelector(`[data-key="${CSS.escape(focused)}"]`))?.focus();
 }
 
@@ -390,7 +384,7 @@ export function explainScreen(f) {
   f.el.next.addEventListener('click', () => move(1));
   f.el.save.addEventListener('click', () => void saveJudgment());
   /** @param {ExplainTab} id */
-  const tabButton = (id) => h('button', { type: 'button', role: 'tab', class: TABS.trigger, 'aria-controls': f.el.panel.id, 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) });
+  const tabButton = (id) => tabTrigger(id, () => goTab(f, id));
   replace(f.el.tabs, EXPLAIN_TABS.map(([id]) => tabButton(id)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info'), f.el.tabIndicator);
   replace(f.el.nav, navTitle(j.summary), f.el.tabs);
   noKeyboard(f.el.nav);
@@ -407,7 +401,7 @@ export function explainScreen(f) {
   f.el.saveWrap.addEventListener('mouseenter', () => showSaveHelp(f, true));
   f.el.saveWrap.addEventListener('click', () => showSaveHelp(f, true));
   f.el.saveWrap.addEventListener('mouseleave', () => showSaveHelp(f, false));
-  replace(f.el.scroller, f.el.panel);
+  replace(f.el.scroller, Object.values(f.el.panels));
   return h('div', { class: 'hl-x' }, h('div', { class: 'hl-x-head' }, headRow(f.task)), f.el.nav, f.el.scroller);
 }
 

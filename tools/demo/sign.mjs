@@ -38,7 +38,7 @@ const tab = (/** @type {string} */ name) => page.locator('.hl-x-nav').getByRole(
 const after = page.getByRole('radio', { name: '수정 후', exact: true });
 if (await after.count()) { await after.click(); await shot('after', 3); }
 await tab('이해 점검').click();
-const panel = page.locator('.hl-x-panel');
+const panel = page.getByRole('tabpanel');
 /** @type {Set<string>} */
 const seen = new Set();
 for (let guard = 0; guard < 16; guard++) {

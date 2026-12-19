@@ -98,8 +98,10 @@ test('browser: a signed task has the judge screen frame: head, title with tabs o
     (await page.locator('.hl-x-nav [role="tab"]').allInnerTexts()).map((/** @type {string} */ s) => s.trim()),
     ['개요', '판정 내용'],
   );
-  const panel = page.locator('.hl-x-panel:visible');
+  const panel = page.getByRole('tabpanel');
   assert.equal(await panel.count(), 1);
+  assert.equal(await panel.getAttribute('id'), await page.locator('.hl-x-nav').getByRole('tab', { name: '판정 내용' }).getAttribute('aria-controls'));
+  assert.equal(await page.getByRole('tabpanel', { name: '판정 내용', exact: true }).count(), 1, 'the panel is named after the tab');
   assert.match(await panel.innerText(), /서명 완료 · 에이전트가 PR을 만들 수 있음[\s\S]*방금 판정 · 자세히[\s\S]*이해함\s+할인 경계가 10개에서 100개로 바뀜/);
   assert.match(await panel.locator('summary time').getAttribute('title'), EXACT);
   // The panel is as wide as the judge screen's, not the list's column.
