@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises';
 
 import { HeirloomError } from './errors.mjs';
-import { deriveState, readEvents } from './events.mjs';
+import { deriveState, isTerminal, readEvents } from './events.mjs';
 import { readJson } from './fsx.mjs';
 import { createMr, findOpenMr, glabReady, updateMrBody } from './gitlab.mjs';
 import { taskPaths } from './paths.mjs';
@@ -24,9 +24,12 @@ export async function openMergeRequest({ home, taskId, bodyFile, title, iid }) {
   const paths = taskPaths(home, taskId);
   const input = /** @type {any} */ (await readJson(paths.input));
   if (!input) throw new HeirloomError('E_INPUT', `작업이 없음: ${taskId}`);
-  const state = deriveState(await readEvents(paths.events));
-  // Creating needs the written records; a body can also be updated after the MR was recorded.
-  if (state !== 'applied' && !(iid !== undefined && state === 'pr_created')) {
+  const events = await readEvents(paths.events);
+  const state = deriveState(events);
+  // Creating needs the written records. A body can also be updated while the recorded MR is
+  // open, a recheck round included: prepare-handoff marks its paragraph as rechecking.
+  const recorded = events.filter((e) => e.type === 'pr_created' || e.type === 'expired').at(-1)?.type === 'pr_created';
+  if (state !== 'applied' && !(iid !== undefined && recorded && !isTerminal(state))) {
     throw new HeirloomError('E_CONFLICT', `기록 반영 뒤에만 MR을 만들거나 고칠 수 있음 (현재 상태: ${state ?? '없음'})`, { hint: 'apply.mjs를 먼저 실행한다.' });
   }
   if (iid === undefined && !title?.trim()) throw new HeirloomError('E_INPUT', 'MR을 만들려면 --title이 필요함');
