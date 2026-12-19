@@ -135,19 +135,32 @@ async function taskScope(home, info) {
   if (!ids) return { own, others, states };
   const index = await readIndex(home);
   const prefix = `${ids.worktreeId}|${info.branch ?? ''}|`;
-  for (const [key, taskId] of Object.entries(index.tasks)) {
+  const tasks = Object.entries(index.tasks).filter(([key]) => {
     const worktreeId = key.split('|')[0];
-    if (index.worktrees[worktreeId]?.repoId !== ids.repoId && worktreeId !== ids.worktreeId) continue;
-    let state = null;
-    try {
-      state = deriveState(await readEvents(taskPaths(home, taskId).events));
-    } catch {
-      // unreadable log: treat as unknown state
-    }
-    states.set(taskId, state);
+    return index.worktrees[worktreeId]?.repoId === ids.repoId || worktreeId === ids.worktreeId;
+  });
+  // Read 32 at a time, as a long-used repository has hundreds of task logs and opening them all at
+  // once fails with EMFILE under a low open-file limit (256 by default on macOS).
+  /** @type {ReturnType<typeof deriveState>[]} */
+  const read = [];
+  for (let i = 0; i < tasks.length; i += 32) {
+    read.push(
+      ...(await Promise.all(
+        tasks.slice(i, i + 32).map(async ([, taskId]) => {
+          try {
+            return deriveState(await readEvents(taskPaths(home, taskId).events));
+          } catch {
+            return null; // unreadable log: treat as unknown state
+          }
+        }),
+      )),
+    );
+  }
+  tasks.forEach(([key, taskId], i) => {
+    states.set(taskId, read[i]);
     if (key.startsWith(prefix)) own.add(taskId);
     else others.push(taskId);
-  }
+  });
   return { own, others, states };
 }
 
