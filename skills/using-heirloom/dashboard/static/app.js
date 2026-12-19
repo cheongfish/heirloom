@@ -1032,6 +1032,9 @@ const EXPLAIN_TABS = [
 /** Sections that became part of another tab, for links made before they were merged. @type {Record<string, ExplainTab>} */
 const MERGED_TABS = { flow: 'compare', lanes: 'compare', extra: 'steps' };
 
+/** Every tab's label: the sections, then 작업 정보 outside their order. */
+const TAB_LABEL = /** @type {Record<ExplainTab, string>} */ ({ ...Object.fromEntries(EXPLAIN_TABS), info: '작업 정보' });
+
 /** Verdicts per item kind as the server takes them, with their label and pill tone. @type {Record<'step' | 'unexplained', [string, string, string][]>} */
 const VERDICT_OPTIONS = {
   step: [['understood', '이해함', 'ok'], ['question', '질문 있음', 'ask'], ['revert', '되돌림', 'back']],
@@ -1915,6 +1918,9 @@ function drawStepNav(f) {
   /** @type {Record<string, string>} */
   const tone = { understood: 'ok', question: 'ask', revert: 'back', checked: 'ok', ask: 'ask' };
   const items = allItems(f);
+  const shown = JSON.stringify([f.step, items.map((item) => [verdictOf(f, item), !itemMissing(f, item)])]);
+  if (nav.dataset.shown === shown) return;
+  nav.dataset.shown = shown;
   const steps = f.task.judge.steps.length;
   /** @param {JudgedItem} item @param {number} i */
   const button = (item, i) => {
@@ -1940,6 +1946,7 @@ function drawStepNav(f) {
     items.slice(0, steps).map(button),
     items.length > steps ? [h('span', { class: 'hl-x-stepnav-sep', 'aria-hidden': 'true' }), h('span', { class: 'hl-x-stepnav-label' }, '설명 안 된 줄'), items.slice(steps).map((item, k) => button(item, steps + k))] : null,
   );
+  noKeyboard(nav);
 }
 
 /** A step's before and after, as the agent wrote them. @param {any} s */
@@ -2390,23 +2397,28 @@ function goTab(f, tab) {
   f.el.tabs.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-/** Tab badges, progress, prev/next and the save button: everything that follows the form. @param {JudgeForm} f */
+/**
+ * Tab badges, progress, prev/next and the save button: everything that follows the form. It runs
+ * on every keystroke, so it changes only what changed.
+ * @param {JudgeForm} f
+ */
 function refreshChrome(f) {
   const all = progressOf(f);
-  const count = progressRing(all);
   const attention = attentionCount(latest);
   const empty = nothingToRecord(f.task.judge);
-  /** @param {ExplainTab} id @param {string} label */
-  const tabButton = (id, label) =>
-    h(
-      'button',
-      { type: 'button', role: 'tab', class: TABS.trigger, 'aria-selected': String(f.tab === id), 'data-key': `tab:${id}`, 'data-tab': id, 'data-empty': id === 'decision' && empty, onclick: () => goTab(f, id) },
-      label,
-      id === 'steps' ? count : id === 'decision' && empty ? badge('neutral', '0') : id === 'info' && attention ? badge('warning', `확인 ${attention}`) : null,
-    );
-  replace(f.el.tabs, EXPLAIN_TABS.map(([id, label]) => tabButton(id, label)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info', '작업 정보'), f.el.tabIndicator);
-  replace(f.el.nav, navTitle(f.task.judge.summary), f.el.tabs);
-  window.requestAnimationFrame(() => positionIndicator(f.el.tabs, f.el.tabIndicator));
+  let moved = false;
+  for (const tab of /** @type {NodeListOf<HTMLElement>} */ (f.el.tabs.querySelectorAll('[role="tab"]'))) {
+    const id = /** @type {ExplainTab} */ (tab.dataset.tab);
+    const selected = String(f.tab === id);
+    const mark = id === 'steps' ? `${all.done}/${all.total}` : id === 'decision' && empty ? '0' : id === 'info' && attention ? `확인 ${attention}` : '';
+    tab.toggleAttribute('data-empty', id === 'decision' && empty);
+    if (tab.getAttribute('aria-selected') === selected && tab.dataset.mark === mark) continue;
+    moved = true;
+    tab.setAttribute('aria-selected', selected);
+    tab.dataset.mark = mark;
+    replace(tab, TAB_LABEL[id], id === 'steps' ? progressRing(all) : mark ? badge(id === 'info' ? 'warning' : 'neutral', mark) : null);
+  }
+  if (moved) window.requestAnimationFrame(() => positionIndicator(f.el.tabs, f.el.tabIndicator));
   drawStepNav(f);
   const why = judgeBlockers(f);
   const outcome = outcomeOf(f);
@@ -2427,8 +2439,6 @@ function refreshChrome(f) {
   f.el.next.textContent = next ? `${next.label} →` : '다음';
   f.el.next.disabled = !next;
   discardButton.disabled = f.busy;
-  noKeyboard(f.el.nav);
-  noKeyboard(f.el.panel);
 }
 
 /**
@@ -2454,6 +2464,7 @@ function redraw(f) {
   replace(f.el.panel, PANELS[f.tab](f));
   f.el.panel.setAttribute('aria-label', f.tab === 'info' ? '작업 정보' : EXPLAIN_TABS[tabPosition(f)][1]);
   refreshChrome(f);
+  noKeyboard(f.el.panel);
   if (focused) /** @type {HTMLElement | null} */ (document.querySelector(`[data-key="${CSS.escape(focused)}"]`))?.focus();
 }
 
@@ -2469,6 +2480,11 @@ function explainScreen(f) {
   f.el.prev.addEventListener('click', () => move(-1));
   f.el.next.addEventListener('click', () => move(1));
   f.el.save.addEventListener('click', () => void saveJudgment());
+  /** @param {ExplainTab} id */
+  const tabButton = (id) => h('button', { type: 'button', role: 'tab', class: TABS.trigger, 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) });
+  replace(f.el.tabs, EXPLAIN_TABS.map(([id]) => tabButton(id)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info'), f.el.tabIndicator);
+  replace(f.el.nav, navTitle(j.summary), f.el.tabs);
+  noKeyboard(f.el.nav);
   const arrow = document.createElementNS(SVG_NS, 'svg');
   arrow.setAttribute('class', 'seed-help-bubble__arrowTip');
   arrow.setAttribute('viewBox', '0 0 12 8');
