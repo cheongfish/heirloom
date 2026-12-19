@@ -56,6 +56,26 @@ export function parseUnifiedDiff(out) {
   return { binary, hunks };
 }
 
+/** @param {string} mergeBase @param {string[]} paths @returns {string[]} */
+const diffArgs = (mergeBase, paths) => ['-c', 'core.quotepath=off', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--', ...paths];
+
+/**
+ * `git diff` output of many files split per file. A file whose header names it in quotes (a path
+ * git escapes) is left out.
+ * @param {string} out
+ * @returns {Map<string, string>}
+ */
+function splitByFile(out) {
+  /** @type {Map<string, string>} */
+  const files = new Map();
+  for (const section of out.split(/^(?=diff --git )/m)) {
+    const header = section.slice('diff --git '.length, section.indexOf('\n') >>> 0);
+    const file = header.slice(2, 2 + (header.length - 5) / 2);
+    if (header === `a/${file} b/${file}`) files.set(file, section);
+  }
+  return files;
+}
+
 /**
  * The diff of every changed file against the merge-base, with the head text of the files that
  * still exist. Untracked files count as wholly added.
@@ -64,6 +84,9 @@ export function parseUnifiedDiff(out) {
  */
 export async function readFileDiffs({ root, mergeBase, files }) {
   const untracked = new Set((await git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: root })).split('\0').filter(Boolean));
+  // One git run for the whole tree, as one per file costs a process each. A file missing from it
+  // (no change left, or a path git quotes) gets its own run.
+  const whole = splitByFile(await git(diffArgs(mergeBase, []), { cwd: root }));
   /** @type {Map<string, FileDiff>} */
   const out = new Map();
   for (const f of files) {
@@ -87,7 +110,7 @@ export async function readFileDiffs({ root, mergeBase, files }) {
       });
       continue;
     }
-    const diff = await git(['-c', 'core.quotepath=off', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', mergeBase, '--', f.path], { cwd: root });
+    const diff = whole.get(f.path) ?? (await git(diffArgs(mergeBase, [f.path]), { cwd: root }));
     const parsed = parseUnifiedDiff(diff);
     out.set(f.path, { path: f.path, status: f.status, binary: parsed.binary || headBinary, hunks: parsed.binary ? [] : parsed.hunks, head });
   }
