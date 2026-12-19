@@ -119,8 +119,8 @@ export const state = {
 /** @type {(taskId: string, options?: { force?: boolean }) => Promise<void>} */
 let load;
 /**
- * Fetch the task and redraw. app.js does it, but the screens it draws call it too, so app.js
- * hands it over (setLoadTask) instead of those screens importing app.js.
+ * Fetch the task and redraw. task.js does it, but the screens it draws call it too, so app.js
+ * hands it over (setLoadTask) instead of those screens importing task.js.
  * @param {string} taskId
  * @param {{ force?: boolean }} [options]
  */
