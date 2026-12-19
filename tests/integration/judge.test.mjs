@@ -10,10 +10,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CART_HEAD, SHIP_STEP, SPEC, STEPS, handIn, judge, judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
+import { CART_HEAD, LONG_FILE, SHIP_STEP, SPEC, STEPS, handIn, judge, judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
 import { recordPathCheck } from '../../skills/using-heirloom/dashboard/judge.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
 import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
+import { readJson } from '../../skills/using-heirloom/lib/fsx.mjs';
 import { approvalFiles, taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 import { judgmentSchema, validate } from '../../skills/using-heirloom/lib/schema.mjs';
@@ -193,6 +194,21 @@ test('changed lines no step points at must be checked or asked about', async (t)
   assert.deepEqual(asked.body.judgment.items.at(-1).loc, { file: 'src/cart.mjs', lines: [3, 3] });
 });
 
+test('a long unexplained group: the screen gets its first 200 lines and how many are left out; its id and fingerprint stay those of the whole group', async (t) => {
+  const { home, taskId } = await judgedTask({ headFiles: LONG_FILE });
+  const { get, post } = await server(t, home);
+  const task = (await get(taskId)).body;
+  const [u] = task.judge.unexplained;
+  assert.deepEqual([u.file, u.lines, u.code.length, u.omitted], ['src/gen.mjs', [1, 250], 200, 50]);
+  assert.deepEqual(u.code.at(-1), { kind: 'add', text: 'export const v200 = 200;', n: 200 });
+  // What the code before the cap computed for this group, so a verdict signed then still matches.
+  const stored = /** @type {any} */ (await readJson(taskPaths(home, taskId).explain)).unexplained[0];
+  assert.deepEqual([stored.id, stored.fingerprint], ['u-44f991eb29', '2deaaf74b4d01c3a252cd8555665f9d77e95cddad99a26751da12210dd8332af']);
+  const ok = await post(taskId, 'judge', judgeBody(task, { items: [...judgeBody(task).items, { id: u.id, verdict: 'checked' }] }));
+  assert.equal(ok.status, 200, ok.text);
+  assert.deepEqual(ok.body.judgment.items.at(-1).fingerprint, stored.fingerprint);
+});
+
 test('the same step reverted a second time: the screen and the agent are told to agree on the design first', async (t) => {
   const { repo, home, taskId } = await judgedTask();
   const { get, post } = await server(t, home);
@@ -315,6 +331,22 @@ test('줄 짚기: require refuses 이해함 on a missed step; a question or a re
   const asked = await post(taskId, 'judge', judgeBody(task, { items: [{ id: 's1', verdict: 'understood' }, { id: 's2', verdict: 'understood' }, { id: 's3', verdict: 'question', reason: '어디서 정하나요?' }], specAfterMerge: undefined }));
   assert.equal(asked.status, 200, asked.text);
   assert.equal(asked.body.judgment.outcome, 'asked');
+});
+
+test('줄 짚기: a step only on a hunk too long to offer is not asked, so require cannot hold the judgment', async (t) => {
+  const { home, taskId, sourceHash } = await twoHunkTask({
+    config: { schemaVersion: 1, judge: { pathCheck: 'require' } },
+    headFiles: LONG_FILE,
+    editDraft: (d) => d.steps.push({ ...structuredClone(STEPS[0]), id: 's4', unit: '생성 코드', title: '상수 250개 추가', sources: undefined, locs: [{ file: 'src/gen.mjs', lines: [1, 250] }] }),
+  });
+  const { get } = await server(t, home);
+  const j = (await get(taskId)).body.judge;
+  assert.deepEqual(j.pathCheck.targets, ['s1', 's3']);
+  assert.deepEqual(j.pathCheck.pool.map((/** @type {any} */ p) => p.file), ['src/cart.mjs', 'src/ship.mjs']);
+  const s4 = j.steps.find((/** @type {any} */ s) => s.id === 's4');
+  assert.ok(s4.locs && !('pathCheck' in s4), 's4 is shown whole');
+  const res = await judge({ home, taskId, sourceHash, lifetime: { action: 'delete' } });
+  assert.equal(res.outcome, 'accepted');
 });
 
 test('줄 짚기: off asks nothing and shows every step whole', async (t) => {

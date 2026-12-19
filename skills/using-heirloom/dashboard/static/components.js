@@ -159,13 +159,15 @@ const codeLine = (n, text, sign) => [h('span', { class: 'hl-x-ln-n', 'aria-hidde
  * Lines as Heirloom cut them from the diff: context, added and deleted lines, with the head line
  * number when there is one.
  * @param {CodeLine[]} lines
+ * @param {number} [omitted] lines left out after these
  */
-export const diffLines = (lines) =>
-  codeRows(
+export const diffLines = (lines, omitted = 0) =>
+  codeRows([
     lines.length
       ? lines.map((l) => h('div', { class: `hl-x-ln hl-x-ln--${l.kind}` }, codeLine(l.n ?? '', l.text, l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' ')))
       : h('div', { class: 'hl-x-ln hl-muted' }, '(표시할 줄 없음)'),
-  );
+    omitted ? h('div', { class: 'hl-x-ln hl-muted' }, `(이하 ${omitted}줄 생략)`) : null,
+  ]);
 
 /**
  * One side of the lines: before the change the context and deleted lines with their merge-base

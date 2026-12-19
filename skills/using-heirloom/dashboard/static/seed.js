@@ -338,6 +338,26 @@ export function radioGroup({ label, name, options, help, value, disabled = false
 export const chip = (label, tone = 'neutral', { mono = false, ...props } = {}) =>
   h('span', { class: `${CHIP[tone]}${mono ? ' hl-x-chip--mono' : ''}`, ...props }, h('span', { class: 'seed-badge__label' }, label));
 
+/**
+ * A SEED tab trigger for the panel `tabPanel(id)`. Tabs are picked with a pointer only, so it takes no keyboard focus.
+ * @param {string} id @param {() => void} onclick @param {Child} [label]
+ */
+export const tabTrigger = (id, onclick, label = null) =>
+  h('button', { type: 'button', role: 'tab', class: TABS.trigger, id: `tab-${id}`, 'aria-controls': `panel-${id}`, 'aria-selected': 'false', tabindex: '-1', 'data-key': `tab:${id}`, 'data-tab': id, onclick }, label);
+
+/** The panel of tab `id`, named after the tab without its badges. @param {string} id @param {string} label */
+export const tabPanel = (id, label) => h('section', { class: 'hl-x-panel', role: 'tabpanel', id: `panel-${id}`, 'aria-label': label, hidden: true });
+
+/**
+ * Select tab `id` in its list, move the indicator under it, and show only its panel.
+ * @param {HTMLElement} list @param {HTMLElement} indicator @param {Record<string, HTMLElement>} panels @param {string} id
+ */
+export function showTab(list, indicator, panels, id) {
+  for (const t of /** @type {NodeListOf<HTMLElement>} */ (list.querySelectorAll('[role="tab"]'))) t.setAttribute('aria-selected', String(t.dataset.tab === id));
+  for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== id;
+  window.requestAnimationFrame(() => positionIndicator(list, indicator));
+}
+
 /** Move a SEED tabs indicator under the selected trigger of its list. @param {HTMLElement} list @param {HTMLElement} indicator */
 export function positionIndicator(list, indicator) {
   const selected = /** @type {HTMLElement | null} */ (list.querySelector('[aria-selected="true"]'));

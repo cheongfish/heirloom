@@ -147,7 +147,6 @@ export async function recall({ cwd, home, paths = [], topics = [], ids = [], lim
   const query = { paths: queryPaths, topics, ids };
 
   const view = await recordView({ info, home });
-  const runs = await lastTestRuns(home, info);
 
   const candidates = [];
   for (const d of view.decisions) {
@@ -159,6 +158,9 @@ export async function recall({ cwd, home, paths = [], topics = [], ids = [], lim
   const limits = { maxRecords: limit ?? config.recall.maxRecords, maxTokens: config.recall.maxTokens };
   const { chosen, excluded, tokens } = selectWithinLimits(candidates, limits);
 
+  // Last runs only of the tests the chosen records anchor to.
+  const anchorTests = new Set(chosen.flatMap((c) => c.record.doc.meta.anchors.flatMap((a) => (a.test === undefined ? [] : [a.test]))));
+  const runs = await lastTestRuns(home, info, anchorTests);
   const records = [];
   for (const c of chosen) {
     const check = await checkAnchors({ root: info.root, anchors: c.record.doc.meta.anchors, runs });

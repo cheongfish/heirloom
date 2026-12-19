@@ -219,11 +219,11 @@ function compareStates(f, c) {
   const shown = side === 'after' ? ['same', 'added'] : ['same', 'removed'];
   /** @type {any[]} */
   const ts = c.transitions.filter((/** @type {any} */ t) => idx.has(t.from) && idx.has(t.to) && shown.includes(t.change));
-  const W = Math.min(220, Math.max(112, ...states.map((s) => [...s.label].length * 15 + 28)));
+  const W = Math.min(220, states.map((s) => [...s.label].length * 15 + 28).reduce((a, b) => Math.max(a, b), 112));
   // A name wider than the widest box goes on more lines, and every box grows to the most lines.
   const lines = states.map((s) => stateLines(s.label, W - 28));
   const LINE = 18;
-  const H = 48 + (Math.max(...lines.map((l) => l.length)) - 1) * LINE;
+  const H = 48 + (lines.map((l) => l.length).reduce((a, b) => Math.max(a, b)) - 1) * LINE;
   const GAP = 60;
   const PAD = 16;
   /** @param {any} t */
@@ -235,8 +235,8 @@ function compareStates(f, c) {
   const down = ts.filter((t) => !straight(t) && to(t) <= from(t));
   /** @param {any} t */
   const lift = (t) => 26 + Math.max(Math.abs(to(t) - from(t)) - 1, 0) * 16 + (to(t) === from(t) ? 8 : 0);
-  const topRoom = (up.length ? Math.max(...up.map(lift)) : 0) + 16;
-  const bottomRoom = (down.length ? Math.max(...down.map(lift)) : 0) + 16;
+  const topRoom = (up.length ? up.map(lift).reduce((a, b) => Math.max(a, b)) : 0) + 16;
+  const bottomRoom = (down.length ? down.map(lift).reduce((a, b) => Math.max(a, b)) : 0) + 16;
   const y = topRoom;
   const width = PAD * 2 + states.length * W + (states.length - 1) * GAP;
   const height = topRoom + H + bottomRoom;

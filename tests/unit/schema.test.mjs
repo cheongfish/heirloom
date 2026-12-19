@@ -87,6 +87,21 @@ test('event: unknown type is rejected, extra fields allowed', () => {
   assert.equal(validate(eventSchema, { at: '2026-11-12T00:00:00Z', type: 'exploded' }).length, 1);
 });
 
+test('index: an entry of a keyed map is named by its key in the error', () => {
+  const index = {
+    schemaVersion: 1,
+    worktrees: { 'wt-1': { repoId: 'not a repo id', lastSeen: '2026-11-12T00:00:00Z' } },
+    tasks: { 'wt-1|main|': 't-20261101-77777777', 'wt-1|"q"|': 'nope' },
+    reminders: {},
+    lastFetch: {},
+  };
+  assert.deepEqual(validate(indexSchema, index), [
+    '$.worktrees["wt-1"].repoId: 형식이 맞지 않음 ("not a repo id")',
+    '$.worktrees["wt-1"].path: 필수 필드가 없음',
+    '$.tasks["wt-1|\\"q\\"|"]: 형식이 맞지 않음 ("nope")',
+  ]);
+});
+
 test('assertValid throws E_INPUT with all errors', () => {
   assert.throws(
     () => assertValid(projectConfigSchema, { schemaVersion: 1, baseBranch: 3, recall: { maxRecords: -1 } }, 'config.json'),

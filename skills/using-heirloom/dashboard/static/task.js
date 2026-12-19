@@ -6,7 +6,7 @@ import { h, replace } from './dom.js';
 import { ACCEPTING, AFTER_MERGE_OPTIONS, ENDED, SPEC_CHOICE_OPTIONS, VERDICT_LABEL, discardSection, explainScreen, newJudgeForm, redraw, refreshChrome } from './judge.js';
 import { APPLYING, APPLY_HINT, clearBanner, main, showBanner, showError, state, taskScreenMode, timeAgo } from './page.js';
 import { permitPanel } from './permit.js';
-import { BADGE_LARGE, BANNER, TABS, badge, callout, fold, positionIndicator } from './seed.js';
+import { BADGE_LARGE, BANNER, TABS, badge, callout, fold, positionIndicator, showTab, tabPanel, tabTrigger } from './seed.js';
 import { attentionCount, boundaryCard, headRow, navTitle, noticesBlock, prLink, taskTitle } from './task-info.js';
 import { restoreJudgment } from './unsaved.js';
 
@@ -77,12 +77,11 @@ function judgmentSummaryCard(task) {
 
 /** @typedef {'overview' | 'permit' | 'approval'} TabId */
 
-const tabList = h('div', { class: TABS.list, role: 'tablist', 'aria-label': '인계 검토 화면' });
+/** @type {Record<TabId, string>} */
+const TAB_LABEL = { overview: '개요', permit: '탐침 실행 허락', approval: '판정 내용' };
+const tabList = h('div', { class: TABS.list, role: 'tablist', 'aria-label': '인계 섹션' });
 const tabIndicator = h('div', { class: TABS.indicator, 'aria-hidden': 'true' });
-/** @param {TabId} id */
-const tabPanel = (id) => h('section', { class: 'hl-x-panel', role: 'tabpanel', id: `panel-${id}`, 'aria-labelledby': `tab-${id}`, hidden: true });
-/** @type {Record<TabId, HTMLElement>} */
-const panels = { overview: tabPanel('overview'), permit: tabPanel('permit'), approval: tabPanel('approval') };
+const panels = /** @type {Record<TabId, HTMLElement>} */ (Object.fromEntries(Object.entries(TAB_LABEL).map(([id, label]) => [id, tabPanel(id, label)])));
 const screen = {
   head: h('div', { class: 'hl-x-head' }),
   nav: h('nav', { class: 'hl-x-nav', 'aria-label': '인계 섹션' }),
@@ -100,42 +99,34 @@ let activeTabChosen = Boolean(window.location.hash.slice(1));
 function tabLabel(id) {
   if (id === 'overview') {
     const n = attentionCount(state.latest);
-    return [h('span', {}, '개요'), n ? badge('warning', `확인 ${n}`) : null];
+    return [h('span', {}, TAB_LABEL.overview), n ? badge('warning', `확인 ${n}`) : null];
   }
-  if (id === 'approval') return '판정 내용';
-  return [h('span', {}, '탐침 실행 허락'), badge('warning', '대기')];
+  if (id === 'approval') return TAB_LABEL.approval;
+  return [h('span', {}, TAB_LABEL.permit), badge('warning', '대기')];
 }
 window.addEventListener('resize', () => {
   positionIndicator(tabList, tabIndicator);
   if (state.judge) positionIndicator(state.judge.el.tabs, state.judge.el.tabIndicator);
 });
 
-/** Tabs are picked with a pointer only; they take no keyboard focus. @param {TabId} id */
+/** @param {TabId} id */
 function selectTab(id) {
   const moved = activeTab !== id;
   activeTab = id;
-  for (const trigger of /** @type {NodeListOf<HTMLButtonElement>} */ (tabList.querySelectorAll('[role="tab"]'))) {
-    trigger.setAttribute('aria-selected', String(trigger.dataset.tab === id));
-    trigger.tabIndex = -1;
-  }
-  for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== id;
+  showTab(tabList, tabIndicator, panels, id);
   if (moved) screen.scroller.scrollTop = 0;
   if (window.location.hash.slice(1) !== id) window.history.replaceState(null, '', `#${id}`);
-  window.requestAnimationFrame(() => positionIndicator(tabList, tabIndicator));
 }
 
 /** @param {TabId[]} ids */
 function drawTabs(ids) {
   tabIds = ids;
-  const triggers = ids.map((id) => {
-    const trigger = h('button', { type: 'button', role: 'tab', class: TABS.trigger, id: `tab-${id}`, 'aria-controls': `panel-${id}`, 'data-tab': id }, tabLabel(id));
-    trigger.addEventListener('click', () => {
-      activeTabChosen = true;
-      selectTab(id);
-    });
-    return trigger;
-  });
-  replace(tabList, triggers, tabIndicator);
+  /** @param {TabId} id */
+  const choose = (id) => {
+    activeTabChosen = true;
+    selectTab(id);
+  };
+  replace(tabList, ids.map((id) => tabTrigger(id, () => choose(id), tabLabel(id))), tabIndicator);
   if (!ids.includes(activeTab)) activeTab = ids.includes('approval') ? 'approval' : 'overview';
   selectTab(activeTab);
 }

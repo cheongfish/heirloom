@@ -177,3 +177,30 @@ export function changedTests(base, head) {
     }))
     .filter((t) => t.base !== t.head);
 }
+
+/** Beside probes/result.json: the head results of the same run, so recall need not parse the whole result. */
+export const HEAD_TESTS_FILE = 'head-tests.json';
+
+/**
+ * @typedef {object} HeadTests what recall holds a test anchor to
+ * @property {1} schemaVersion
+ * @property {string} ranAt when the probe run ran
+ * @property {Record<string, TestStatus>} results name → head status; empty when the head output was not read
+ */
+
+/**
+ * The head test results of a probe run, from its probes/result.json.
+ * @param {any} result
+ * @param {Iterable<string>} [names] only these tests (default all)
+ * @returns {HeadTests}
+ */
+export function headTestsOf(result, names) {
+  const head = result.tests?.head;
+  /** @type {Record<string, TestStatus>} */
+  const results = {};
+  if (head?.parsed) {
+    const all = /** @type {TestResults} */ (head.results);
+    for (const name of names ?? Object.keys(all)) if (Object.hasOwn(all, name)) results[name] = all[name].status;
+  }
+  return { schemaVersion: 1, ranAt: result.ranAt, results };
+}

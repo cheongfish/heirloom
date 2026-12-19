@@ -12,7 +12,7 @@ import { draftDigest } from '../lib/canonical.mjs';
 import { loadUserConfig } from '../lib/config.mjs';
 import { HeirloomError, classifyError } from '../lib/errors.mjs';
 import { appendEvent, deriveState, readEvents, repeatedReturns } from '../lib/events.mjs';
-import { exists, readJson } from '../lib/fsx.mjs';
+import { exists, mapLimit, readJson } from '../lib/fsx.mjs';
 import { findUnhandedChanges, isStaleTask } from '../lib/overview.mjs';
 import { ensureDir, homePaths, taskPaths } from '../lib/paths.mjs';
 import { refreshPrExpiry } from '../lib/pr-expiry.mjs';
@@ -207,22 +207,16 @@ export async function createDashboardServer(options) {
     } catch {
       return [];
     }
-    /** @type {Awaited<ReturnType<typeof taskRow>>[]} */
-    const rows = [];
-    let next = 0;
     // Eight tasks at a time: the merge check of an applied task runs several git commands.
-    const worker = async () => {
-      while (next < ids.length) {
-        const taskId = ids[next++];
-        // A task whose files cannot be read is left out, so the rest of the list still shows.
-        try {
-          rows.push(await taskRow(taskId));
-        } catch (err) {
-          log(`작업 목록에서 뺌 ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
-        }
+    const rows = await mapLimit(ids, 8, async (taskId) => {
+      // A task whose files cannot be read is left out, so the rest of the list still shows.
+      try {
+        return await taskRow(taskId);
+      } catch (err) {
+        log(`작업 목록에서 뺌 ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
       }
-    };
-    await Promise.all(Array.from({ length: 8 }, worker));
+    });
     const tasks = rows.filter((row) => row !== null);
     tasks.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     return tasks;

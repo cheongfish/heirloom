@@ -8,6 +8,7 @@ import {
   SKILL_MD_MAX_BYTES,
   checkSkillDocs,
   checkSkillFrontmatter,
+  checkDashboardImportCycles,
   checkImports,
   checkNoDevFiles,
   checkSignUsage,
@@ -104,6 +105,28 @@ test('imports: broken path, escape from skills/, bare package, non-node builtin'
   assert.match(errors, /a\.mjs: "lodash" is not a node: builtin/);
   assert.match(errors, /a\.mjs: "fs" is not a node: builtin/);
   assert.match(errors, /a\.mjs: "\.\/also-missing\.mjs" does not exist/);
+});
+
+test('dashboard import cycles: a cycle is reported as its chain; type imports in comments do not count', async (t) => {
+  const dir = 'skills/using-heirloom/dashboard/static';
+  const root = await fixture({
+    [`${dir}/app.js`]: "import { a } from './a.js';\n",
+    [`${dir}/a.js`]: "/** @typedef {import('./app.js').X} X */\nimport { b } from './b.js';\nexport const a = 1;\n",
+    [`${dir}/b.js`]: "export { a } from './a.js';\nexport const b = 2;\n",
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.deepEqual(await checkDashboardImportCycles(root), [`${dir}/a.js -> ${dir}/b.js -> ${dir}/a.js`]);
+});
+
+test('dashboard import cycles: an acyclic graph passes', async (t) => {
+  const dir = 'skills/using-heirloom/dashboard/static';
+  const root = await fixture({
+    [`${dir}/app.js`]: "import { a } from './a.js';\nimport { b } from './b.js';\n",
+    [`${dir}/a.js`]: "import { b } from './b.js';\n/** @typedef {import('./app.js').X} X */\nexport const a = b;\n",
+    [`${dir}/b.js`]: "export const b = 2;\n",
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.deepEqual(await checkDashboardImportCycles(root), []);
 });
 
 test('dev files: clean skills pass', async (t) => {

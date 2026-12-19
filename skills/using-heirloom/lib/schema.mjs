@@ -71,7 +71,14 @@ export const arrayOf = (item, opts = {}) => (v, at, errors) => {
 /** @param {Validator} value @returns {Validator} */
 export const recordOf = (value) => (v, at, errors) => {
   if (typeOf(v) !== 'object') return void errors.push(`${at}: 객체여야 함 (${typeOf(v)})`);
-  for (const [k, x] of Object.entries(/** @type {object} */ (v))) value(x, `${at}[${JSON.stringify(k)}]`, errors);
+  // An entry's path is spelled only for its errors, as a map can hold thousands of entries. Every
+  // message starts with the path it was given, so an empty one is filled in afterwards.
+  for (const [k, x] of Object.entries(/** @type {object} */ (v))) {
+    /** @type {string[]} */
+    const own = [];
+    value(x, '', own);
+    for (const e of own) errors.push(`${at}[${JSON.stringify(k)}]${e}`);
+  }
 };
 
 /**
@@ -561,8 +568,7 @@ export const indexSchema = object({
   worktrees: recordOf(object({ repoId: str({ pattern: PATTERNS.repoId }), path: nonEmpty, lastSeen: timestamp }, { optional: { managed: bool, host: oneOf('claude-code', 'codex', 'antigravity'), hostAt: timestamp } })),
   tasks: recordOf(taskId),
   reminders: recordOf(object({ sourceHash: stateHash, at: timestamp })),
-  lastFetch: recordOf(timestamp),
-}, { optional: { mergeGateNoticed: recordOf(timestamp) } });
+}, { optional: { mergeGateNoticed: recordOf(timestamp), lastFetch: recordOf(timestamp) } });
 
 // ---------------------------------------------------------------- probes
 
@@ -589,6 +595,9 @@ export const probeSpecSchema = object(
     },
   },
 );
+
+/** probes/head-tests.json: the head test results of a probe run (lib/test-results.mjs headTestsOf). */
+export const headTestsSchema = object({ schemaVersion: v1, ranAt: timestamp, results: recordOf(oneOf('pass', 'fail', 'skip')) });
 
 /** A command a probe run would start: a setup command, a probe, or the test command. */
 const probeCommand = object({ role: oneOf('setup', 'probe', 'tests'), run: argv }, { optional: { id: shortId, title: nonEmpty } });

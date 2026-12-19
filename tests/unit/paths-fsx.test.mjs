@@ -15,6 +15,7 @@ import {
   withLock,
   appendJsonl,
   readJsonl,
+  mapLimit,
 } from '../../skills/using-heirloom/lib/fsx.mjs';
 
 const posix = process.platform !== 'win32';
@@ -179,4 +180,19 @@ test('appendJsonl/readJsonl: round trip, torn final line is ignored', async () =
   assert.deepEqual(await readJsonl(file), [{ a: 1 }]);
   await writeFile(file, '{"a":1}\n{"b":\n{"c":3}\n', { flag: 'w' });
   await assert.rejects(readJsonl(file), (err) => /** @type {any} */ (err).code === 'E_INPUT');
+});
+
+test('mapLimit: results in input order, never more than the limit running at once', async () => {
+  let running = 0;
+  let most = 0;
+  const out = await mapLimit([5, 1, 4, 2, 3, 0, 6], 3, async (n) => {
+    running += 1;
+    most = Math.max(most, running);
+    await new Promise((resolve) => setTimeout(resolve, n));
+    running -= 1;
+    return n * 10;
+  });
+  assert.deepEqual(out, [50, 10, 40, 20, 30, 0, 60]);
+  assert.equal(most, 3);
+  assert.deepEqual(await mapLimit([], 3, async () => 1), []);
 });

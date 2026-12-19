@@ -16,7 +16,7 @@ import path from 'node:path';
 
 import { loadProjectConfig } from './config.mjs';
 import { deriveState, readEvents } from './events.mjs';
-import { readJson } from './fsx.mjs';
+import { mapLimit, readJson } from './fsx.mjs';
 import { git, readTreeTexts, resolveBase, tryGit } from './git.mjs';
 import { readIds } from './ids.mjs';
 import { REPO_DIR, taskPaths } from './paths.mjs';
@@ -128,7 +128,7 @@ async function taskScope(home, info) {
   const ids = await readIds(info, home);
   /** @type {Set<string>} */
   const own = new Set();
-  /** @type {Map<string, string | null>} taskId → state */
+  /** @type {Map<string, import('./events.mjs').TaskState | null>} taskId → state */
   const states = new Map();
   /** @type {string[]} */
   const others = [];
@@ -139,23 +139,14 @@ async function taskScope(home, info) {
     const worktreeId = key.split('|')[0];
     return index.worktrees[worktreeId]?.repoId === ids.repoId || worktreeId === ids.worktreeId;
   });
-  // Read 32 at a time, as a long-used repository has hundreds of task logs and opening them all at
-  // once fails with EMFILE under a low open-file limit (256 by default on macOS).
-  /** @type {ReturnType<typeof deriveState>[]} */
-  const read = [];
-  for (let i = 0; i < tasks.length; i += 32) {
-    read.push(
-      ...(await Promise.all(
-        tasks.slice(i, i + 32).map(async ([, taskId]) => {
-          try {
-            return deriveState(await readEvents(taskPaths(home, taskId).events));
-          } catch {
-            return null; // unreadable log: treat as unknown state
-          }
-        }),
-      )),
-    );
-  }
+  // A long-used repository has hundreds of task logs.
+  const read = await mapLimit(tasks, 32, async ([, taskId]) => {
+    try {
+      return deriveState(await readEvents(taskPaths(home, taskId).events));
+    } catch {
+      return null; // unreadable log: treat as unknown state
+    }
+  });
   tasks.forEach(([key, taskId], i) => {
     states.set(taskId, read[i]);
     if (key.startsWith(prefix)) own.add(taskId);
@@ -266,8 +257,9 @@ async function judgmentChanges(home, taskId, judgment, decisions, checked) {
  * of other tasks.
  * @param {{ info: import('./git.mjs').RepoInfo, home: string, includeTaskStore?: boolean }} options
  * `records` are the records from before 0.4 (past records); `decisions` the schema 2
- * decision records that apply.
- * @returns {Promise<{ root: string, merge: MergeCheck, records: ViewRecord[], decisions: ViewDecision[], pending: PendingChange[], errors: string[] }>}
+ * decision records that apply. `taskStates` holds the state of every task of the repository, null
+ * when its log cannot be read.
+ * @returns {Promise<{ root: string, merge: MergeCheck, records: ViewRecord[], decisions: ViewDecision[], pending: PendingChange[], errors: string[], taskStates: Map<string, import('./events.mjs').TaskState | null> }>}
  */
 export async function recordView({ info, home, includeTaskStore = true }) {
   const root = info.root;
@@ -359,5 +351,5 @@ export async function recordView({ info, home, includeTaskStore = true }) {
     }
   }
 
-  return { root, merge, records, decisions, pending, errors };
+  return { root, merge, records, decisions, pending, errors, taskStates: scope.states };
 }

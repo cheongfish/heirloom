@@ -214,6 +214,47 @@ export async function checkImports(root) {
   return errors;
 }
 
+// Statements at the start of a line only, so JSDoc `import('./x.js')` types do not count.
+const STATIC_IMPORT = /^\s*(?:import|export)\s+(?:[^'"`;]*?\s+from\s+)?['"](\.{1,2}\/[^'"]+)['"]/gm;
+
+/**
+ * The dashboard's static modules load in the browser as ES modules. A static import cycle
+ * between them makes one module run before the bindings it imports are initialized.
+ * @param {string} root
+ * @returns {Promise<string[]>} one entry per cycle, as the chain of files
+ */
+export async function checkDashboardImportCycles(root) {
+  const staticDir = path.join(root, 'skills', 'using-heirloom', 'dashboard', 'static');
+  const files = (await walk(staticDir)).files.filter(isScript).sort();
+  /** @type {Map<string, string[]>} */
+  const graph = new Map();
+  for (const file of files) {
+    const source = await readFile(file, 'utf8');
+    graph.set(file, [...source.matchAll(STATIC_IMPORT)].map((m) => path.resolve(path.dirname(file), m[1])));
+  }
+  /** @type {string[]} */
+  const errors = [];
+  /** @type {Set<string>} */
+  const done = new Set();
+  /** @type {string[]} */
+  const stack = [];
+  /** @param {string} file */
+  const visit = (file) => {
+    const at = stack.indexOf(file);
+    if (at !== -1) {
+      errors.push([...stack.slice(at), file].map((f) => rel(root, f)).join(' -> '));
+      return;
+    }
+    if (done.has(file) || !graph.has(file)) return;
+    stack.push(file);
+    for (const next of graph.get(file) ?? []) visit(next);
+    stack.pop();
+    done.add(file);
+  };
+  for (const file of files) visit(file);
+  return errors;
+}
+
 const DEV_DIR_NAMES = new Set(['fixtures', '__fixtures__', 'tests', '__tests__', 'test', 'evals', 'scenarios', 'node_modules']);
 const DEV_FILE_PATTERNS = [
   /\.(test|spec)\.[cm]?[jt]s$/,

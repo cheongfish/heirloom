@@ -4,7 +4,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { checkSkillDocs, checkSkillFrontmatter, checkImports, checkNoDevFiles, checkSignUsage, checkVendoredSeed } from './checks.mjs';
+import { checkDashboardImportCycles, checkSkillDocs, checkSkillFrontmatter, checkImports, checkNoDevFiles, checkSignUsage, checkVendoredSeed } from './checks.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -20,6 +20,10 @@ test('repository: SKILL.md files stay small and the references they name exist',
 
 test('repository: imports under skills/ are relative and resolvable, or node: builtins', async () => {
   assert.deepEqual(await checkImports(ROOT), []);
+});
+
+test('repository: dashboard static modules import one another without a cycle', async () => {
+  assert.deepEqual(await checkDashboardImportCycles(ROOT), []);
 });
 
 test('repository: no development files inside skills/', async () => {

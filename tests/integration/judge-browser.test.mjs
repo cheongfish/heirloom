@@ -9,7 +9,7 @@ import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
+import { LONG_FILE, judgedTask, twoHunkTask } from '../helpers/judge-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
 import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
@@ -60,8 +60,10 @@ const prevButton = (page) => page.locator('.hl-x-actions').getByRole('button', {
 const nextButton = (page) => page.locator('.hl-x-actions').getByRole('button', { name: /→|다음/ });
 /** @param {any} page */
 const save = (page) => page.locator('#judge-submit');
+/** The panel of the tab chosen: the others are hidden. @param {any} page */
+const openPanel = (page) => page.getByRole('tabpanel');
 /** @param {any} page @param {string} name */
-const pill = (page, name) => page.locator('.hl-x-panel').getByRole('button', { name, exact: true });
+const pill = (page, name) => openPanel(page).getByRole('button', { name, exact: true });
 
 /** The page itself never scrolls; only the panel does. @param {any} page */
 const pageScroll = (page) => page.evaluate(() => /** @type {any} */ (globalThis).document.scrollingElement.scrollHeight);
@@ -107,7 +109,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.doesNotMatch(await page.locator('.hl-x-code-body').innerText(), /return qty >= 100/, 'before the change the new line is not there');
   await page.getByRole('radio', { name: '수정 후', exact: true }).click();
   assert.equal(await page.getByRole('radio', { name: '수정 후', exact: true }).getAttribute('aria-checked'), 'true');
-  const after = await page.locator('.hl-x-panel').innerText();
+  const after = await openPanel(page).innerText();
   assert.match(after, /100개[\s\S]*12개 구매\s*108원\s*120원[\s\S]*src\/cart\.mjs:1-4 · head[\s\S]*return qty >= 100 \?/);
   assert.doesNotMatch(await page.locator('.hl-x-code-body').innerText(), /return qty >= 10 \?/, 'after the change the old line is gone');
   assert.equal(await page.locator('.hl-x-callout s').innerText(), '108원', 'the old value is struck through');
@@ -296,15 +298,20 @@ test('browser: typing a question leaves the tab row and the step buttons in plac
   assert.deepEqual(errors, []);
 });
 
-test('browser: the judgment screen\'s tabs control its panel, named after the tab chosen', { skip, timeout: 120_000 }, async (t) => {
+test('browser: each tab of the judgment screen controls its own panel, named after the tab without its badge', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t);
   await page.locator('.hl-x-nav').waitFor();
-  const panel = page.getByRole('tabpanel');
-  assert.equal(await panel.count(), 1);
-  const id = await panel.getAttribute('id');
-  for (const name of ['수정 전·후', '이해 점검', '결정 기록', '작업 정보']) assert.equal(await tab(page, name).getAttribute('aria-controls'), id, name);
-  await tab(page, '이해 점검').click();
-  assert.equal(await page.getByRole('tabpanel', { name: '이해 점검' }).count(), 1);
+  const names = ['수정 전·후', '이해 점검', '결정 기록', '작업 정보'];
+  for (const name of names) {
+    await tab(page, name).click();
+    const open = openPanel(page);
+    assert.equal(await open.count(), 1, `${name}: one panel shows`);
+    assert.equal(await open.getAttribute('id'), await tab(page, name).getAttribute('aria-controls'), `${name}: the tab controls the panel shown`);
+    assert.equal(await page.getByRole('tabpanel', { name, exact: true }).count(), 1, `${name}: the panel is named after the tab`);
+    assert.equal(await page.locator('[role="tabpanel"][hidden]').count(), names.length - 1, `${name}: the other panels are hidden`);
+    const box = await tab(page, name).boundingBox();
+    await page.waitForFunction((/** @type {number} */ x) => Math.abs(/** @type {any} */ (globalThis).document.querySelector('.hl-x-nav .seed-tabs__indicator').getBoundingClientRect().x - x) < 1, box.x);
+  }
   assert.deepEqual(errors, []);
 });
 
@@ -389,7 +396,7 @@ test('browser: a behavior and a step a probe backs say 실행 확인 and keep th
   const behave = page.locator('.hl-x-split > .hl-x-code').first();
   assert.match(await behave.locator('.hl-x-code-head').innerText(), /동작\s*실행 확인$/);
   assert.deepEqual(await markStyle(behave.locator('.hl-x-behave mark').first()), { filled: true, dotted: false });
-  assert.match(await page.locator('.hl-x-panel > .hl-x-evidence summary').innerText(), /^실행 확인\s+12개 구매 결제액 108 → 120$/, 'the evidence chip stays');
+  assert.match(await openPanel(page).locator(':scope > .hl-x-evidence summary').innerText(), /^실행 확인\s+12개 구매 결제액 108 → 120$/, 'the evidence chip stays');
   await tab(page, '이해 점검').click();
   assert.deepEqual(await markStyle(page.locator('.hl-x-ba-after mark')), { filled: true, dotted: false });
   assert.deepEqual(errors, []);
@@ -439,6 +446,16 @@ test('browser: an unexplained change can be asked about; questions go back witho
   assert.equal(record.specAfterMerge, undefined);
   const asked = record.items.find((/** @type {any} */ i) => i.kind === 'unexplained');
   assert.deepEqual([asked.verdict, asked.reason], ['ask', '이 줄은 왜 바뀌었나?']);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: an unexplained change longer than 200 lines shows the first 200 and says how many are left out', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { headFiles: LONG_FILE });
+  await tab(page, '이해 점검').click();
+  await page.getByRole('button', { name: '설명 안 된 줄 1', exact: true }).click();
+  const code = await page.locator('.hl-x-extra .hl-x-code-body').innerText();
+  assert.match(code, /export const v200 = 200;\s*\(이하 50줄 생략\)$/);
+  assert.doesNotMatch(code, /v201/);
   assert.deepEqual(errors, []);
 });
 
@@ -530,7 +547,7 @@ test('browser: with nothing to record, 결정 기록 shows 0 and prev and next s
   assert.equal(await nextButton(page).isDisabled(), true, 'nothing follows 이해 점검');
   // The tab still opens and says why it is empty; prev goes back to 이해 점검.
   await tab(page, '결정 기록').click();
-  assert.match(await page.locator('.hl-x-panel').innerText(), /남길 결정 기록 없음/);
+  assert.match(await openPanel(page).innerText(), /남길 결정 기록 없음/);
   assert.equal(await prevButton(page).innerText(), '← 이해 점검');
   assert.deepEqual(errors, []);
 });
@@ -540,7 +557,7 @@ test('browser: discarding the task is a destructive button folded under 위험 �
   await tab(page, '작업 정보').click();
   const discard = page.getByRole('button', { name: '작업 폐기' });
   assert.equal(await discard.isVisible(), false, 'hidden until 위험 영역 opens');
-  await page.locator('.hl-x-panel summary', { hasText: '위험 영역' }).click();
+  await openPanel(page).locator('summary', { hasText: '위험 영역' }).click();
   await discard.click();
   const dialog = page.getByRole('alertdialog');
   assert.match(await dialog.innerText(), /이 인계를 폐기할까요\?/);

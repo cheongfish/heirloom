@@ -5,11 +5,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { cloneRepo, makeRepo, tempDir } from '../helpers/git-fixture.mjs';
 import { submittedTask } from '../helpers/handoff-fixture.mjs';
+import { lastTestRuns } from '../../skills/using-heirloom/lib/anchors.mjs';
+import { repoInfo } from '../../skills/using-heirloom/lib/git.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 import { runProbes } from '../../skills/using-heirloom/lib/probe.mjs';
@@ -103,7 +105,7 @@ test('node project: probes and tests run on base and head; outputs, changed test
   assert.match(out.probeSetHash, /^sha256:[0-9a-f]{64}$/);
 
   const dir = taskPaths(home, taskId).probes;
-  assert.deepEqual((await readdir(dir)).sort(), ['result.json', 'spec.json', 'tests-base.log', 'tests-head.log']);
+  assert.deepEqual((await readdir(dir)).sort(), ['head-tests.json', 'result.json', 'spec.json', 'tests-base.log', 'tests-head.log']);
   const result = JSON.parse(await readFile(path.join(dir, 'result.json'), 'utf8'));
   assert.equal(result.probeSetHash, out.probeSetHash);
   assert.equal(result.inputSourceHash, sourceHash);
@@ -120,6 +122,28 @@ test('node project: probes and tests run on base and head; outputs, changed test
   // The same probes on the same source give the same hash (durations are not part of it).
   const again = /** @type {any} */ (await runProbes({ home, taskId, spec }));
   assert.equal(again.probeSetHash, out.probeSetHash);
+});
+
+test('the last test runs read a new run without its result file, and a run from before the head test file the same', async () => {
+  const { repo, home, taskId } = await nodeTask();
+  await runProbes({ home, taskId, spec: { probes: [{ id: 'p1', title: '12개 구매 결제액', run: total12 }], tests: { command: ['node', '--test', '--test-reporter=tap'], parser: 'node-tap' } } });
+  const dir = taskPaths(home, taskId).probes;
+  const { ranAt } = JSON.parse(await readFile(path.join(dir, 'result.json'), 'utf8'));
+  const info = await repoInfo(repo.dir);
+  const names = new Set(['bulk discount for 12', 'no discount for 1', 'never ran']);
+  const expected = { 'bulk discount for 12': { status: 'fail', ranAt, taskId }, 'no discount for 1': { status: 'pass', ranAt, taskId } };
+  assert.deepEqual(Object.fromEntries(await lastTestRuns(home, info, names)), expected);
+
+  // A new run is read from the head test file alone.
+  await rename(path.join(dir, 'result.json'), path.join(dir, 'result.json.away'));
+  assert.deepEqual(Object.fromEntries(await lastTestRuns(home, info, names)), expected);
+  await rename(path.join(dir, 'result.json.away'), path.join(dir, 'result.json'));
+
+  // A damaged head test file, or none (a run from an older version), falls back to the result file.
+  await writeFile(path.join(dir, 'head-tests.json'), '{"schemaVersion":1,"ranAt":"x","results":{}}\n');
+  assert.deepEqual(Object.fromEntries(await lastTestRuns(home, info, names)), expected);
+  await rm(path.join(dir, 'head-tests.json'));
+  assert.deepEqual(Object.fromEntries(await lastTestRuns(home, info, names)), expected);
 });
 
 test('setup runs once per worktree before the probes; the probes file setup replaces the project setting', async () => {
