@@ -75,22 +75,27 @@ async function readRequest(paths, taskId, repoId) {
 }
 
 /**
- * A signed permit, or null when the file is not one (unsigned, tampered, another key).
+ * A signed permit, or null when the file is not one (unsigned, tampered, another key) or is of
+ * another repository than `repoId`, when given.
  * @param {string} home
  * @param {string} file
+ * @param {string} [repoId]
  */
-async function readPermit(home, file) {
+async function readPermit(home, file, repoId) {
   const record = /** @type {any} */ (await readJson(file).catch(() => undefined));
   if (record === undefined || validate(probePermitSchema, record).length) return null;
+  // The signature check costs a key read and a verify; a permit of another repository needs neither.
+  if (repoId !== undefined && record.repoId !== repoId) return null;
   return (await verify(home, record)).ok ? record : null;
 }
 
 /**
- * Signed permits of one task.
+ * Signed permits of one task, only those of repository `repoId` when given.
  * @param {string} home
  * @param {string} taskId
+ * @param {string} [repoId]
  */
-async function taskPermits(home, taskId) {
+async function taskPermits(home, taskId, repoId) {
   const dir = taskPaths(home, taskId).probePermits;
   let names = [];
   try {
@@ -101,7 +106,7 @@ async function taskPermits(home, taskId) {
   /** @type {any[]} */
   const out = [];
   for (const n of names) {
-    const p = await readPermit(home, path.join(dir, n));
+    const p = await readPermit(home, path.join(dir, n), repoId);
     if (p) out.push(p);
   }
   return out;
@@ -123,8 +128,8 @@ async function allowedCommands(home, repoId) {
     return allowed;
   }
   for (const id of ids) {
-    for (const p of await taskPermits(home, id)) {
-      if (p.decision === 'allowed' && p.repoId === repoId) for (const c of p.commands) allowed.add(commandKey(c.role, c.run));
+    for (const p of await taskPermits(home, id, repoId)) {
+      if (p.decision === 'allowed') for (const c of p.commands) allowed.add(commandKey(c.role, c.run));
     }
   }
   return allowed;
