@@ -4,8 +4,10 @@
 import { latestOnly, post } from './api.js';
 import { SVG_NS, h, replace, svgEl } from './dom.js';
 import { webHref } from './links.js';
+import { renderOverview } from './overview.js';
+import { APPLYING, APPLY_HINT, clearBanner, currentTask, main, notify, showBanner, showError, state, taskScreenMode, timeAgo } from './page.js';
 import { BADGE_LARGE, BANNER, BUTTON, TABS, badge, button, callout, chip, choiceControl, confirmDialog, fieldBlock, fold, positionIndicator, radioGroup, textInput } from './seed.js';
-import { relativeTime } from './time.js';
+import { attentionCount, boundaryCard, changedFiles, headRow, navTitle, noticesBlock, prLink, returnLines, taskTitle } from './task-info.js';
 
 /** @typedef {import('./seed.js').Tone} Tone */
 /** @typedef {import('./dom.js').Child} Child */
@@ -27,456 +29,6 @@ if (topbar) {
   new ResizeObserver(setTopbarHeight).observe(topbar);
 }
 
-/** @param {string | null | undefined} hash */
-const short = (hash) => (hash ? hash.replace(/^sha256:/, '').slice(0, 12) : '없음');
-/**
- * A timestamp as how long ago it was ("3시간 전"), the exact time in its tooltip. Every time the
- * list and the task screens print goes through here; a timer below keeps the words current.
- * @param {string | null | undefined} iso
- */
-const timeAgo = (iso) => h('time', iso ? { datetime: iso, title: new Date(iso).toLocaleString('ko-KR') } : {}, relativeTime(iso));
-window.setInterval(() => {
-  for (const el of document.querySelectorAll('time[datetime]')) el.textContent = relativeTime(el.getAttribute('datetime'));
-}, 60_000);
-
-// ------------------------------------------------------------------ labels
-
-/** @type {Record<string, [Tone, string]>} */
-const STATE = {
-  prepared: ['neutral', '준비됨'],
-  drafted: ['neutral', '초안 검사 통과'],
-  awaiting_approval: ['informative', '승인 대기'],
-  approved: ['positive', '승인됨'],
-  applied: ['positive', '기록 반영됨'],
-  pr_created: ['positive', 'PR 작성됨'],
-  merged: ['positive', '머지됨'],
-  failed: ['critical', '실패'],
-  stale: ['critical', '재확인 필요'],
-  returned: ['warning', '되돌림'],
-  discarded: ['neutral', '폐기됨'],
-  expired: ['neutral', '만료됨'],
-};
-/** @param {string | null} state */
-const stateBadge = (state) => {
-  const [tone, label] = STATE[state ?? ''] ?? ['neutral', state ?? '알 수 없음'];
-  return badge(tone, label, BADGE_LARGE);
-};
-
-const FINISHED = new Set(['pr_created', 'merged', 'discarded', 'expired']);
-/** Approved, waiting for the agent to write the records and open the PR. */
-const APPLYING = new Set(['approved', 'applied']);
-/** What the person does next for an approved task. */
-const APPLY_HINT = '에이전트에게 "승인한 작업 반영해 줘"라고 요청하세요. 에이전트가 apply-approval로 결정 기록을 쓰고 PR을 엽니다.';
-
-/** @param {string} taskId @param {string | null} repoId @param {string | null} worktreeId */
-const taskHref = (taskId, repoId, worktreeId) => `/r/${repoId ?? '-'}/w/${worktreeId ?? '-'}/t/${taskId}`;
-
-// ------------------------------------------------------------------ banner
-
-const bannerSlot = /** @type {HTMLElement} */ (document.getElementById('banner'));
-const main = /** @type {HTMLElement} */ (document.getElementById('app'));
-
-/**
- * @param {'informative' | 'critical'} tone
- * @param {string} title
- * @param {string} description
- * @param {{ label: string, onclick: () => void }} [action]
- */
-function showBanner(tone, title, description, action) {
-  const c = BANNER[tone];
-  replace(
-    bannerSlot,
-    h(
-      'div',
-      { class: c.root, role: tone === 'critical' ? 'alert' : 'status' },
-      h(
-        'div',
-        { class: 'seed-page-banner__content' },
-        h('div', { class: 'seed-page-banner__body' }, h('span', { class: c.title }, title), h('span', { class: c.description }, description)),
-        action ? h('button', { type: 'button', class: c.button, onclick: action.onclick }, action.label) : null,
-      ),
-    ),
-  );
-}
-const clearBanner = () => bannerSlot.replaceChildren();
-
-const snackbarRegion = h('div', { class: 'seed-snackbar-region hl-snackbars', role: 'status', 'aria-live': 'polite' });
-document.body.append(snackbarRegion);
-/** @type {number | undefined} */
-let snackbarTimer;
-
-/**
- * Say that a request went through: a SEED snackbar at the bottom of the window, gone after four
- * seconds. One at a time; a failure goes to the banner instead, where it stays.
- * @param {string} message
- */
-function notify(message) {
-  const icon = svgEl('svg', { class: 'seed-snackbar__prefixIcon seed-snackbar__prefixIcon--variant_positive', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svgEl('circle', { cx: 12, cy: 12, r: 10 }), svgEl('path', { d: 'M7.5 12.5 10.5 15.5 16.5 9' }));
-  const bar = h('div', { class: 'seed-snackbar__root', 'data-open': true }, icon, h('div', { class: 'seed-snackbar__content' }, h('p', { class: 'seed-snackbar__message' }, message)));
-  replace(snackbarRegion, bar);
-  window.clearTimeout(snackbarTimer);
-  snackbarTimer = window.setTimeout(() => {
-    bar.removeAttribute('data-open');
-    bar.addEventListener('animationend', () => bar.remove(), { once: true });
-  }, 4000);
-}
-
-// ------------------------------------------------------------------ overview
-
-/**
- * @param {string} title
- * @param {number} count
- * @param {Child[]} rows
- * @param {string} empty
- */
-function listSection(title, count, rows, empty) {
-  return h(
-    'section',
-    { class: 'hl-card hl-list-card' },
-    h('div', { class: 'seed-list-header seed-list-header--variant_boldSolid' }, h('span', {}, title), h('span', { class: 'hl-muted' }, String(count))),
-    count ? rows : h('p', { class: 'hl-empty hl-muted hl-small' }, empty),
-  );
-}
-
-/** The repository's folder name; the full path is on the task screen. @param {string | null} root */
-const repoName = (root) => (root ? root.split(/[\\/]/).filter(Boolean).at(-1) : null) ?? '저장소 알 수 없음';
-
-/** @param {any} t */
-const rowTitle = (t) => t.summary ?? t.branch ?? '(브랜치 없음)';
-
-/** A task's or a change's repository, as the `repo` query parameter names it. @param {string | null} repoId */
-const repoKey = (repoId) => repoId ?? '-';
-
-/**
- * The repositories in the list, in name order. Each is named by the folder most of its rows come
- * from (on a tie the shorter name, usually the main worktree's); two repositories with one name
- * show their full paths.
- * @param {{ repoId: string | null, root: string | null }[]} rows
- * @returns {Map<string, { name: string, root: string | null }>} by repoKey
- */
-function listRepos(rows) {
-  /** @type {Map<string, Map<string | null, number>>} */
-  const roots = new Map();
-  for (const r of rows) {
-    const seen = roots.get(repoKey(r.repoId)) ?? new Map();
-    roots.set(repoKey(r.repoId), seen.set(r.root, (seen.get(r.root) ?? 0) + 1));
-  }
-  const main = [...roots].map(([key, seen]) => /** @type {const} */ ([key, [...seen].sort(([a, m], [b, n]) => n - m || repoName(a).length - repoName(b).length)[0][0]]));
-  const taken = main.map(([, root]) => repoName(root));
-  const named = main.map(([key, root]) => /** @type {const} */ ([key, { name: taken.indexOf(repoName(root)) === taken.lastIndexOf(repoName(root)) ? repoName(root) : root ?? repoName(root), root }]));
-  return new Map(named.sort(([, a], [, b]) => a.name.localeCompare(b.name)));
-}
-
-/**
- * Chips that narrow the list to one repository; 전체 shows them all. Picking one keeps it in the
- * URL, so a reload shows the same.
- * @param {Map<string, { name: string, root: string | null }>} repos @param {string | null} chosen
- */
-function repoFilter(repos, chosen) {
-  const options = [[null, '전체', ''], ...[...repos].map(([key, r]) => [key, r.name, r.root ?? ''])];
-  return h(
-    'div',
-    { class: 'seed-chip-tabs__root seed-chip-tabs__root--contentLayout_hug hl-repo-filter', role: 'group', 'aria-label': '저장소' },
-    h(
-      'div',
-      { class: 'seed-chip-tabs__list seed-chip-tabs__list--size_medium' },
-      options.map(([key, name, root]) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'seed-chip-tabs__trigger seed-chip-tabs__trigger--size_medium seed-chip-tabs__trigger--variant_neutralSolid',
-            title: root,
-            'aria-pressed': String(key === chosen),
-            'data-selected': key === chosen,
-            onclick: () => {
-              const url = new URL(window.location.href);
-              if (key) url.searchParams.set('repo', key);
-              else url.searchParams.delete('repo');
-              window.history.replaceState(null, '', url);
-              renderOverview().catch(showError);
-            },
-          },
-          name,
-        ),
-      ),
-    ),
-  );
-}
-
-/**
- * Names of the worktrees of rows that would otherwise look alike: when one repository lists one
- * title from more than one worktree, each of those rows gets its worktree's folder name, or the
- * full path when two folders have the same name. Rows of other repositories sit under their own
- * repository, so they need no name.
- * @param {any[]} tasks the listed tasks
- * @returns {Map<string, string>} by task ID
- */
-function worktreeLabels(tasks) {
-  /** @type {Map<string, any[]>} */
-  const byTitle = new Map();
-  for (const t of tasks) {
-    const key = `${repoKey(t.repoId)} ${rowTitle(t)}`;
-    byTitle.set(key, [...(byTitle.get(key) ?? []), t]);
-  }
-  /** @type {Map<string, string>} */
-  const labels = new Map();
-  for (const group of byTitle.values()) {
-    if (new Set(group.map((t) => t.worktreeId)).size < 2) continue;
-    const names = group.map((t) => repoName(t.repoRoot));
-    const unique = new Set(names).size === new Set(group.map((t) => t.repoRoot)).size;
-    group.forEach((t, i) => labels.set(t.taskId, unique ? names[i] : t.repoRoot ?? names[i]));
-  }
-  return labels;
-}
-
-/**
- * A task row: the title, then the branch, the worktree's folder and the last update. With a
- * worktree label the title carries it, and the detail line leaves the folder out; so it does
- * when `folder` is false.
- * @param {any} t @param {string} [worktree] @param {boolean} [folder]
- */
-const taskRow = (t, worktree, folder = true) =>
-  h(
-    'a',
-    { class: 'seed-list-item__root', href: taskHref(t.taskId, t.repoId, t.worktreeId) },
-    h(
-      'div',
-      { class: 'seed-list-item__content' },
-      h('span', { class: 'seed-list-item__title' }, rowTitle(t), worktree ? h('span', { class: 'hl-worktree', title: t.repoRoot ?? '' }, badge('neutral', `작업 트리 ${worktree}`)) : null),
-      h('span', { class: 'seed-list-item__detail' }, [t.summary ? t.branch : null, worktree || !folder ? null : repoName(t.repoRoot)].filter(Boolean).map((s) => `${s} · `), '갱신 ', timeAgo(t.updatedAt)),
-    ),
-    h('div', { class: 'seed-list-item__suffix' }, h('div', { class: 'hl-row' }, t.permitPending ? badge('warning', '허락 대기', BADGE_LARGE) : null, t.merged === true ? badge('positive', '머지됨', BADGE_LARGE) : stateBadge(t.state))),
-  );
-
-/** @param {any} t a listed task: finished, or applied without a PR and already merged */
-const isDone = (t) => FINISHED.has(t.state) || t.merged === true;
-
-async function renderOverview() {
-  const data = await latestOnly('/api/tasks');
-  if (!data) return;
-  // With more than one repository: a filter, and while it shows them all, rows under their repository.
-  const repos = listRepos([...data.tasks.map((/** @type {any} */ t) => ({ repoId: t.repoId, root: t.repoRoot })), ...data.unhanded.map((/** @type {any} */ c) => ({ repoId: c.repoId, root: c.path }))]);
-  const many = repos.size > 1;
-  const asked = new URLSearchParams(window.location.search).get('repo');
-  const chosen = many && asked && repos.has(asked) ? asked : null;
-  /** @param {{ repoId: string | null }} x */
-  const shown = (x) => !chosen || repoKey(x.repoId) === chosen;
-  /** @type {any[]} */
-  const tasks = data.tasks.filter(shown);
-  const permits = tasks.filter((t) => t.permitPending);
-  const waiting = tasks.filter((t) => t.state === 'awaiting_approval');
-  const stale = tasks.filter((t) => t.stale && t.state !== 'awaiting_approval' && !t.permitPending);
-  const active = tasks.filter((t) => !t.stale && t.state !== 'awaiting_approval' && !t.permitPending && !isDone(t));
-  const applying = active.filter((t) => APPLYING.has(t.state));
-  const open = active.filter((t) => !APPLYING.has(t.state));
-  const done = tasks.filter((t) => isDone(t) && !t.stale).slice(0, 10);
-  const labels = worktreeLabels([...permits, ...waiting, ...stale, ...active, ...done]);
-  // Under a repository, or with one chosen, a row from its main folder need not name it.
-  /** @param {any} t */
-  const row = (t) => taskRow(t, labels.get(t.taskId), !many || t.repoRoot !== repos.get(repoKey(t.repoId))?.root);
-  /** @param {any[]} items @param {(x: any) => Child} draw @returns {Child[]} */
-  const grouped = (items, draw) =>
-    !many || chosen
-      ? items.map(draw)
-      : [...repos].map(([key, r]) => {
-          const mine = items.filter((x) => repoKey(x.repoId) === key);
-          if (!mine.length) return null;
-          return [h('div', { class: 'seed-list-header seed-list-header--variant_mediumWeak hl-repo-header', title: r.root ?? '' }, r.name), mine.map(draw)];
-        });
-
-  const unhanded = data.unhanded.filter(shown);
-  /** @param {any} c */
-  const unhandedRow = (c) =>
-    h(
-      'div',
-      { class: 'seed-list-item__root', title: c.files.join('\n') },
-      h(
-        'div',
-        { class: 'seed-list-item__content' },
-        h('span', { class: 'seed-list-item__title' }, `${c.branch ?? '(브랜치 없음)'} · 코드 파일 ${c.files.length}개 변경`),
-        h('span', { class: 'seed-list-item__detail' }, `${c.path} · 대상 ${c.base}`),
-      ),
-      h('div', { class: 'seed-list-item__suffix' }, badge('warning', '인계 안 됨')),
-    );
-  const uncheckedNote = data.unchecked.length
-    ? h(
-        'p',
-        { class: 'hl-empty hl-muted hl-small' },
-        `확인하지 못한 작업 트리 ${data.unchecked.length}개: `,
-        data.unchecked.map((/** @type {any} */ u) => `${u.path} (${u.reason})`).join(', '),
-      )
-    : null;
-
-  // Sections below the waiting approvals are drawn only when they have rows.
-  /** @param {string} title @param {any[]} items @param {Child} [note] @param {(x: any) => Child} [draw] */
-  const optional = (title, items, note = null, draw = row) => (items.length || note ? h('div', {}, listSection(title, items.length, grouped(items, draw), `${title} 항목이 없습니다.`), note) : null);
-  replace(
-    main,
-    h('h1', { class: 'hl-title' }, '전체 목록'),
-    many ? repoFilter(repos, chosen) : null,
-    permits.length ? listSection('탐침 실행 허락 대기', permits.length, grouped(permits, row), '') : null,
-    listSection('승인 대기', waiting.length, grouped(waiting, row), '승인을 기다리는 인계가 없습니다.'),
-    optional('반영 대기', applying, applying.length ? h('p', { class: 'hl-empty hl-small' }, `다음 단계: ${APPLY_HINT}`) : null),
-    optional('인계되지 않은 변경', unhanded, uncheckedNote, unhandedRow),
-    optional(`오래된 미처리 건 (${data.staleDays}일 이상)`, stale),
-    optional('진행 중', open),
-    optional('최근 끝난 작업', done),
-  );
-}
-
-// ------------------------------------------------------------------ task screen
-
-/** @type {any} */
-let latest = null;
-
-/** @param {any} input */
-function reviewMatch(input) {
-  const reviewed = input.materials.filter((/** @type {any} */ m) => m.role === 'review' && m.reviewedSourceHash);
-  if (!reviewed.length) return null;
-  return reviewed.every((/** @type {any} */ m) => m.reviewedSourceHash === input.source.hash);
-}
-
-/** What the work did, in the agent's words; the branch for a draft without a summary. @param {any} task */
-const taskTitle = (task) => task.draft?.summary ?? task.input?.branch ?? '인계 검토';
-
-/** git name-status letters of the changed files, in display order. @type {[string, Tone, string][]} */
-const FILE_STATUS = [
-  ['A', 'positive', '신규'],
-  ['M', 'informative', '수정'],
-  ['D', 'critical', '삭제'],
-];
-
-/**
- * Changed files grouped as new, modified and deleted; the summary line shows the counts.
- * @param {{ path: string, status: string }[]} files
- */
-function changedFiles(files) {
-  const known = new Set(FILE_STATUS.map(([s]) => s));
-  /** @type {[string, Tone, string][]} */
-  const groups = [...FILE_STATUS, ['?', 'neutral', '기타']];
-  const of = (/** @type {string} */ s) => files.filter((f) => (s === '?' ? !known.has(f.status) : f.status === s));
-  const counts = groups.map(([s, , label]) => [label, of(s).length]).filter(([, n]) => n);
-  return fold(
-    { title: [`변경 파일 ${files.length}개`, counts.length ? h('span', { class: 'hl-muted hl-small' }, ` (${counts.map(([label, n]) => `${label} ${n}`).join(' · ')})`) : null], class: 'hl-x-files-fold' },
-    h(
-      'div',
-      { class: 'hl-stack' },
-      groups.map(([s, tone, label]) => {
-        const list = of(s);
-        if (!list.length) return null;
-        return h(
-          'div',
-          { class: 'hl-stack-tight' },
-          h('div', { class: 'hl-row' }, badge(tone, label), h('span', { class: 'hl-muted hl-small' }, `${list.length}개`)),
-          h('ul', { class: 'hl-files' }, list.map((f) => h('li', {}, h('code', {}, f.path), s === '?' ? h('span', { class: 'hl-muted' }, ` ${f.status}`) : null))),
-        );
-      }),
-    ),
-  );
-}
-
-/** Changed files, and where the handoff came from behind 자세히. @param {any} task */
-function boundaryCard(task) {
-  const input = task.input;
-  if (!input) return callout('critical', '입력 없음', '이 작업의 input.json을 찾지 못했습니다.');
-  return h(
-    'section',
-    { class: 'hl-card' },
-    h('h2', { class: 'hl-section-title' }, '작업 경계'),
-    h(
-      'div',
-      { class: 'seed-accordion__root seed-accordion__root--variant_separated-size_medium' },
-      changedFiles(input.source.files),
-      fold(
-        { title: '자세히', class: 'hl-x-more' },
-        h(
-          'dl',
-          { class: 'hl-meta' },
-          h('dt', {}, '작업 ID'),
-          h('dd', {}, h('code', {}, task.taskId)),
-          h('dt', {}, '저장소'),
-          h('dd', {}, h('code', {}, input.repo.root)),
-          h('dt', {}, '검토 대상 상태'),
-          h('dd', {}, '소스 ', h('code', {}, short(input.source.hash)), ' · merge-base ', h('code', {}, input.base.mergeBase.slice(0, 12))),
-          h('dt', {}, '인계 방식'),
-          h('dd', {}, input.trigger === 'manual' ? '수동 요청' : '자동', input.sdlcTaskRef ? ` · ${input.sdlcTaskRef}` : ''),
-          h('dt', {}, '준비 시각'),
-          h('dd', {}, timeAgo(input.createdAt)),
-          h('dt', {}, '자료'),
-          h(
-            'dd',
-            {},
-            input.materials.length
-              ? h('ul', { class: 'hl-files' }, input.materials.map((/** @type {any} */ m) => h('li', {}, h('span', { class: 'hl-muted' }, `${m.role} `), h('code', {}, m.ref), h('span', { class: 'hl-muted' }, ` ${short(m.sha256)}`))))
-              : '없음',
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-/**
- * Number of notices that need attention (critical or warning), shown on the overview tab.
- * @param {any} task
- */
-function attentionCount(task) {
-  return (task?.input && reviewMatch(task.input) === false ? 1 : 0) + (task?.check?.warnings?.length ? 1 : 0) + (task?.repeatedReturns?.length ? 1 : 0);
-}
-
-/**
- * What prepare could not find (input.unknowns), in the person's words. A missing ticket, a
- * handoff without a spec and a detached HEAD are left out: nothing to act on, and the
- * branch line already shows the HEAD.
- * @type {Record<string, string | null>}
- */
-const UNKNOWN = { sdlcTaskRef: null, spec: null, branch: null, review: '최종 리뷰 자료 없음', reviewedSourceHash: '최종 리뷰가 본 커밋을 알 수 없음' };
-/** @param {string} u */
-const unknownText = (u) => (u.startsWith('material:') ? `찾지 못한 자료 ${u.slice('material:'.length)}` : u in UNKNOWN ? UNKNOWN[u] : u);
-
-/**
- * @param {any} task
- * @param {{ notes: boolean }} options notes: the agent's notes (the explanation screen shows them with the before and after)
- */
-function noticesBlock(task, { notes }) {
-  const draft = task.draft;
-  const input = task.input;
-  /** @type {Child[]} */
-  const items = [];
-  if (input && reviewMatch(input) === false) {
-    items.push(callout('critical', '리뷰 대상 불일치', '최종 리뷰가 다룬 소스 상태와 인계한 소스 상태가 다릅니다. 리뷰 이후의 변경을 직접 확인하세요.'));
-  }
-  if (task.check?.warnings?.length) {
-    const lines = /** @type {string[]} */ (task.check.warnings);
-    items.push(callout('warning', '검사 경고', h('span', {}, lines.map((/** @type {string} */ l, /** @type {number} */ i) => [i ? h('br') : null, l]))));
-  }
-  if (task.repeatedReturns?.length) items.push(redesignCallout(task.repeatedReturns));
-  const missing = (input?.unknowns ?? []).map(unknownText).filter(Boolean);
-  if (missing.length) items.push(callout('neutral', '인계에 빠진 자료', missing.join(', ')));
-  if (notes && draft?.notes) items.push(callout('informative', '에이전트 메모', draft.notes));
-  return items.length ? h('section', { class: 'hl-stack' }, items) : null;
-}
-
-/** @param {{ reason: string }[]} returns @returns {Child[]} */
-const returnLines = (returns) => returns.map((r, i) => [h('br'), `${i + 1}차: ${r.reason}`]);
-
-/**
- * Steps reverted twice or more: recommend agreeing on the design before another round.
- * @param {{ id: string, returns: { verdict: string, reason: string }[] }[]} repeated
- */
-function redesignCallout(repeated) {
-  return callout(
-    'warning',
-    '설계부터 다시 합의하세요',
-    h(
-      'span',
-      {},
-      repeated.map((r, i) => [i ? h('br') : null, `${r.id}을 ${r.returns.length}번 되돌렸습니다. 다시 고치게 하기 전에 원하는 동작부터 정하세요.`, returnLines(r.returns)]),
-    ),
-  );
-}
-
 /** States in which a task has ended; the server takes a discard in every other one. */
 const ENDED = new Set(['discarded', 'expired', 'merged']);
 
@@ -491,8 +43,8 @@ const discardSection = fold(
 );
 
 async function discardTask() {
-  const j = judge;
-  const taskId = (j?.task ?? latest)?.taskId;
+  const j = state.judge;
+  const taskId = (j?.task ?? state.latest)?.taskId;
   if (!taskId) return;
   if (!(await confirmDialog({ title: '이 인계를 폐기할까요?', description: '폐기한 작업은 판정하거나 반영할 수 없습니다.', confirm: '폐기', danger: true }))) return;
   const work = () => post(`/api/tasks/${encodeURIComponent(taskId)}/discard`, { reason: 'user' });
@@ -510,13 +62,6 @@ async function discardTask() {
     showBanner('critical', '폐기 실패', /** @type {Error} */ (err).message);
   }
   discardButton.disabled = false;
-}
-
-/** @param {any} task */
-function prLink(task) {
-  const event = [...(task.events ?? [])].reverse().find((/** @type {any} */ e) => e.type === 'pr_created');
-  if (!event?.url) return null;
-  return h('p', {}, 'PR: ', h('a', { href: webHref(event.url), rel: 'noreferrer noopener', target: '_blank' }, event.url));
 }
 
 // ------------------------------------------------------------------ probe permit
@@ -643,8 +188,7 @@ const NEEDS_TEXT = new Set(['question', 'revert']);
  * @property {boolean} busy
  */
 
-/** @type {JudgeForm | null} */
-let judge = null;
+
 
 /** @param {string[]} run */
 const commandText = (run) => run.map((a) => (/[\s"'$`\\]/.test(a) ? JSON.stringify(a) : a)).join(' ');
@@ -1839,7 +1383,7 @@ function lifetimeBlock(f, accept) {
 
 /** Notices, the changed files and discard, behind their own tab. @param {JudgeForm} f */
 function panelInfo(f) {
-  const task = latest ?? f.task;
+  const task = state.latest ?? f.task;
   const j = f.task.judge;
   const carried = allItems(f).filter((i) => i.data.carried).length;
   return [
@@ -2009,7 +1553,7 @@ function goTab(f, tab) {
  */
 function refreshChrome(f) {
   const all = progressOf(f);
-  const attention = attentionCount(latest);
+  const attention = attentionCount(state.latest);
   const empty = nothingToRecord(f.task.judge);
   let moved = false;
   for (const tab of /** @type {NodeListOf<HTMLElement>} */ (f.el.tabs.querySelectorAll('[role="tab"]'))) {
@@ -2139,8 +1683,8 @@ async function judgeStep(f, title, done, work) {
 const SAVED = { accepted: '서명하고 저장했습니다', asked: '질문을 보냈습니다', returned: '되돌림으로 저장했습니다' };
 
 async function saveJudgment() {
-  if (!judge || judgeBlockers(judge).length) return;
-  const f = judge;
+  if (!state.judge || judgeBlockers(state.judge).length) return;
+  const f = state.judge;
   const j = f.task.judge;
   const outcome = outcomeOf(f);
   if (outcome === 'returned' && !(await confirmDialog({ title: '되돌림으로 저장할까요?', description: '되돌림이 있어 작업이 에이전트에게 돌아갑니다. PR은 열리지 않습니다.', confirm: '되돌림으로 저장', danger: true }))) return;
@@ -2248,23 +1792,6 @@ function judgmentSummaryCard(task) {
 // every other task, finished or not, fills the same frame with the tabs below, the selected tab
 // kept in the URL hash.
 
-/** ← 전체 목록, the repository and `branch → base`, and the state. @param {any} task @returns {Child[]} */
-function headRow(task) {
-  const input = task.input;
-  return [
-    h(
-      'div',
-      { class: 'hl-x-head-row' },
-      h('a', { href: '/', class: 'hl-back' }, '← 전체 목록'),
-      input ? h('span', { class: 'hl-muted hl-small hl-x-where' }, repoName(input.repo.root), ' · ', h('code', {}, input.branch ?? '(분리된 HEAD)'), ' → ', h('code', {}, input.base.ref)) : null,
-      h('span', { class: 'hl-x-head-state' }, stateBadge(task.state)),
-    ),
-  ];
-}
-
-/** The task's name on the left of the tab row: two lines at most, whole on hover. @param {string} title */
-const navTitle = (title) => h('h1', { class: 'hl-x-h1', title }, title);
-
 /** @typedef {'overview' | 'permit' | 'approval'} TabId */
 
 const tabList = h('div', { class: TABS.list, role: 'tablist', 'aria-label': '인계 검토 화면' });
@@ -2289,7 +1816,7 @@ let activeTabChosen = Boolean(window.location.hash.slice(1));
 /** @param {TabId} id @returns {Child} */
 function tabLabel(id) {
   if (id === 'overview') {
-    const n = attentionCount(latest);
+    const n = attentionCount(state.latest);
     return [h('span', {}, '개요'), n ? badge('warning', `확인 ${n}`) : null];
   }
   if (id === 'approval') return '판정 내용';
@@ -2297,7 +1824,7 @@ function tabLabel(id) {
 }
 window.addEventListener('resize', () => {
   positionIndicator(tabList, tabIndicator);
-  if (judge) positionIndicator(judge.el.tabs, judge.el.tabIndicator);
+  if (state.judge) positionIndicator(state.judge.el.tabs, state.judge.el.tabIndicator);
 });
 
 /** Tabs are picked with a pointer only; they take no keyboard focus. @param {TabId} id */
@@ -2338,17 +1865,12 @@ function refreshTabLabels() {
   window.requestAnimationFrame(() => positionIndicator(tabList, tabIndicator));
 }
 
-/** A task screen fills the window; the list and an error scroll as a page. @param {boolean} on */
-function taskScreenMode(on) {
-  document.body.classList.toggle('hl-task-screen', on);
-}
-
 /** @param {any} task */
 function drawStatic(task) {
-  if (judge) {
+  if (state.judge) {
     // The explanation screen: its 작업 정보 tab and badges read the latest task.
-    if (judge.tab === 'info') redraw(judge);
-    else refreshChrome(judge);
+    if (state.judge.tab === 'info') redraw(state.judge);
+    else refreshChrome(state.judge);
     return;
   }
   document.title = `${taskTitle(task)} · Heirloom`;
@@ -2389,14 +1911,14 @@ function drawForm(task) {
   if (task.judge?.ready && task.state === 'awaiting_approval' && task.input) {
     const f = newJudgeForm(task);
     restoreJudgment(f);
-    judge = f;
+    state.judge = f;
     taskScreenMode(true);
     replace(main, explainScreen(f));
     redraw(f);
     return;
   }
   // A judged task, a draft that cannot be judged here, or one waiting for probes.
-  judge = null;
+  state.judge = null;
   taskScreenMode(true);
   if (!main.contains(screenRoot)) replace(main, screenRoot);
   if (task.probePermit?.pending) {
@@ -2434,8 +1956,8 @@ async function loadTask(taskId, { force = false } = {}) {
   if (!task) return;
   force = forcing;
   forcing = false;
-  latest = task;
-  const active = judge;
+  state.latest = task;
+  const active = state.judge;
   const shown = active?.task;
   const changed = !shown || shown.draftSha256 !== task.draftSha256 || shown.state !== task.state || Boolean(shown.judge?.ready) !== Boolean(task.judge?.ready);
   if (force || !active || !active.dirty) {
@@ -2455,25 +1977,12 @@ async function loadTask(taskId, { force = false } = {}) {
   }
 }
 
-// ------------------------------------------------------------------ routing and live updates
-
-/** @param {unknown} err */
-function showError(err) {
-  judge = null;
-  taskScreenMode(false);
-  replace(main, h('p', {}, h('a', { href: '/', class: 'hl-back' }, '← 전체 목록')), callout('critical', '불러오지 못함', /** @type {Error} */ (err).message));
-}
-
-const route = /^\/r\/[^/]+\/w\/[^/]+\/t\/([^/]+)$/.exec(window.location.pathname);
-const currentTask = route ? decodeURIComponent(route[1]) : null;
-document.title = currentTask ? `인계 검토 · Heirloom` : '전체 목록 · Heirloom';
-
 /**
  * What the person chose or typed and has not sent: the judgment, or a denial reason. The browser
  * asks before the page goes with it, and this tab keeps it, so the next load of the same task
  * brings it back (after a reload or a restart of the server).
  */
-const unsaved = () => Boolean(judge?.dirty || permitReason.text.trim());
+const unsaved = () => Boolean(state.judge?.dirty || permitReason.text.trim());
 const UNSAVED_KEY = `heirloom:unsaved:${currentTask}`;
 const FORM_MAPS = /** @type {const} */ (['verdicts', 'reasons', 'specChoices', 'keeps', 'retires', 'discussions']);
 /** @type {any} */
@@ -2487,7 +1996,7 @@ window.addEventListener('beforeunload', (ev) => {
 });
 window.addEventListener('pagehide', () => {
   if (!currentTask || !unsaved()) return;
-  const f = judge?.dirty ? judge : null;
+  const f = state.judge?.dirty ? state.judge : null;
   const form = f && { draftSha256: f.task.draftSha256, afterMerge: f.afterMerge, owner: f.owner, ...Object.fromEntries(FORM_MAPS.map((n) => [n, [...f[n]]])) };
   sessionStorage.setItem(UNSAVED_KEY, JSON.stringify({ permit: permitReason, judge: form }));
 });
@@ -2500,6 +2009,8 @@ function restoreJudgment(f) {
   Object.assign(f, { afterMerge: k.afterMerge, owner: k.owner, dirty: true, ...Object.fromEntries(FORM_MAPS.map((n) => [n, new Map(k[n])])) });
 }
 
+// ------------------------------------------------------------------ routing and live updates
+
 /** @type {number | undefined} */
 let refreshTimer;
 function scheduleRefresh() {
@@ -2507,7 +2018,7 @@ function scheduleRefresh() {
   refreshTimer = window.setTimeout(() => {
     const work = currentTask ? loadTask(currentTask) : renderOverview();
     work.catch((err) => {
-      if (currentTask && latest) showBanner('critical', '갱신 실패', /** @type {Error} */ (err).message);
+      if (currentTask && state.latest) showBanner('critical', '갱신 실패', /** @type {Error} */ (err).message);
       else showError(err);
     });
   }, 200);
