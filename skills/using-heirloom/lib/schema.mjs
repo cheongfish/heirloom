@@ -589,6 +589,9 @@ export const probeSpecSchema = object(
   },
 );
 
+/** probes/head-tests.json: the head test results of a probe run (lib/test-results.mjs headTestsOf). */
+export const headTestsSchema = object({ schemaVersion: v1, ranAt: timestamp, results: recordOf(oneOf('pass', 'fail', 'skip')) });
+
 /** A command a probe run would start: a setup command, a probe, or the test command. */
 const probeCommand = object({ role: oneOf('setup', 'probe', 'tests'), run: argv }, { optional: { id: shortId, title: nonEmpty } });
 

@@ -37,7 +37,7 @@ The environment variable `HEIRLOOM_HOME` changes this location. Directories are 
 | `tasks/<taskId>/path-checks.json` | The lines you picked in 줄 짚기 this round, per step: `{ file, line, hit }`, `line: null` for 모르겠음. Written once per step; a new draft starts a new round. The judgment signs them. |
 | `tasks/<taskId>/approvals/ap-<id>.json` | Signed judgments, with the input, draft, explanation and probe run each was made on (`.input.json`, `.draft.json`, `.explain.json`, `.probes.json`). Approvals from before 0.4 and prediction judgments from before 0.6 may also be here; they are no longer applied. |
 | `tasks/<taskId>/events.jsonl` | Task event log |
-| `tasks/<taskId>/probes/` | The last probe run: the probes file it ran (`spec.json`), outputs and hashes on base and head (`result.json`, with the allowance it ran under in `permit`), the test command's output (`tests-base.log`, `tests-head.log`) |
+| `tasks/<taskId>/probes/` | The last probe run: the probes file it ran (`spec.json`), outputs and hashes on base and head (`result.json`, with the allowance it ran under in `permit`), the head test results alone for `recall-context` (`head-tests.json`, written after `result.json`), the test command's output (`tests-base.log`, `tests-head.log`) |
 | `tasks/<taskId>/probe-permit-request.json` | The probe commands last shown for your allowance, each marked as allowed before or new |
 | `tasks/<taskId>/probe-permits/` | Your signed answers to probe permit requests (allowed or denied, with the reason) |
 | `sessions/<hash>.json` | Per worktree: the transcript path, first and last hook time of recent sessions (kept for 7 days) |

@@ -22,7 +22,7 @@ import { ensureDir, taskPaths } from './paths.mjs';
 import { assertValid, probeSpecSchema } from './schema.mjs';
 import { currentSourceState, hashEntry } from './state.mjs';
 import { withTaskLock } from './task-lock.mjs';
-import { changedTests, parseTestOutput } from './test-results.mjs';
+import { HEAD_TESTS_FILE, changedTests, headTestsOf, parseTestOutput } from './test-results.mjs';
 
 /** Bytes kept per output stream of a probe or setup command. */
 const STREAM_LIMIT = 256 * 1024;
@@ -419,6 +419,8 @@ export async function runProbes({ home, taskId, spec: rawSpec, specLabel = 'prob
     for (const [name, text] of Object.entries(logs)) await writeFileAtomic(path.join(paths.probes, name), text);
     const resultPath = path.join(paths.probes, 'result.json');
     await writeJsonAtomic(resultPath, result);
+    // After the result it is taken from, so it never holds a run result.json lacks.
+    await writeJsonAtomic(path.join(paths.probes, HEAD_TESTS_FILE), headTestsOf(result));
 
     return {
       taskId,
