@@ -26,4 +26,30 @@ The work was judged before and changed since. Write a full draft for the current
 
 ## `openPr`
 
-The PR's judgment no longer covers the code. Before drafting, mark its paragraph: fetch the PR body into a file (`gh pr view <url> --json body -q .body`, or `glab api` for an MR), run `node <apply-approval skill>/scripts/pr-body.mjs --task <taskId> --body-file <file> --rechecking`, and update the PR body with it as `apply-approval` step 4 shows. This changes only Heirloom's paragraph.
+The PR's judgment no longer covers the code. Before drafting, mark its paragraph as rechecking. This changes only Heirloom's paragraph. The scripts below belong to the `apply-approval` skill, the sibling folder of this skill.
+
+1. Fetch the PR body into a file outside the repository:
+
+   ```sh
+   # GitHub: openPr.url is https://github.com/<owner>/<repo>/pull/<number>
+   gh pr view <openPr.url> --json body -q .body > <file>
+   # GitLab: openPr.url is https://<host>/<group>/<project>/-/merge_requests/<iid>
+   glab api --hostname <host> projects/<URL-encoded project path>/merge_requests/<iid>
+   ```
+
+   For GitLab, URL-encode the project path (`group/sub/project` becomes `group%2Fsub%2Fproject`). Write the `description` field of the printed JSON to the file.
+
+2. Mark the paragraph:
+
+   ```sh
+   node <this skill>/../apply-approval/scripts/pr-body.mjs --task <taskId> --body-file <file> --rechecking
+   ```
+
+3. Update the PR body from the file:
+
+   ```sh
+   # GitHub
+   gh api -X PATCH repos/<owner>/<repo>/pulls/<number> -F body=@<file>
+   # GitLab
+   node <this skill>/../apply-approval/scripts/open-mr.mjs --task <taskId> --iid <iid> --body-file <file>
+   ```
