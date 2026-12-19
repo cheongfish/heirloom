@@ -167,7 +167,7 @@ function covers(range, hunk, line) {
 /**
  * Changed lines no location of `locs` covers, grouped into runs within each hunk. Markdown files
  * are documents, not code, and are left out, and so is a run whose lines are all blank. A binary
- * file is one item.
+ * file is one item. Runs with the same lines in one file are told apart by their order.
  * @param {Map<string, FileDiff>} diffs
  * @param {Loc[]} locs
  * @returns {Unexplained[]}
@@ -175,13 +175,23 @@ function covers(range, hunk, line) {
 export function unexplainedChanges(diffs, locs) {
   /** @type {Unexplained[]} */
   const out = [];
+  /** @type {Map<string, number>} */
+  const seen = new Map();
+  /** @param {string} file @param {[number, number] | null} lines @param {CodeLine[]} code @param {string} [marker] */
+  const add = (file, lines, code, marker = '') => {
+    const key = `${file}\n${marker}\n${code.map((l) => `${l.kind} ${l.text}`).join('\n')}`;
+    const nth = (seen.get(key) ?? 0) + 1;
+    seen.set(key, nth);
+    // The first keeps the id it had before repeats were told apart, so earlier verdicts still match.
+    out.push({ id: `u-${sha256Hex(nth === 1 ? key : `${key}\n#${nth}`).slice(0, 10)}`, file, lines, code });
+  };
   for (const diff of diffs.values()) {
     if (isMarkdownCodePath(diff.path)) continue;
     const mine = locs.filter((l) => l.file === diff.path);
     if (mine.some((l) => !l.lines)) continue;
     const ranges = /** @type {[number, number][]} */ (mine.map((l) => l.lines));
     if (diff.binary) {
-      if (!mine.length) out.push(item(diff.path, null, [], 'binary'));
+      if (!mine.length) add(diff.path, null, [], 'binary');
       continue;
     }
     for (const h of diff.hunks) {
@@ -196,7 +206,7 @@ export function unexplainedChanges(diffs, locs) {
         const ns = run.filter((l) => l.kind === 'add').map((l) => /** @type {number} */ (l.n));
         const at = deletionAt(h);
         const lines = diff.status === 'D' ? null : /** @type {[number, number]} */ (ns.length ? [ns.reduce((a, b) => Math.min(a, b)), ns.reduce((a, b) => Math.max(a, b))] : [Math.max(1, at - 1), Math.max(1, at - 1)]);
-        out.push(item(diff.path, lines, run.map((l) => ({ kind: l.kind, text: l.text, ...(l.n ? { n: l.n } : {}) }))));
+        add(diff.path, lines, run.map((l) => ({ kind: l.kind, text: l.text, ...(l.n ? { n: l.n } : {}) })));
         run = [];
       };
       for (const line of h.lines) {
@@ -207,18 +217,6 @@ export function unexplainedChanges(diffs, locs) {
     }
   }
   return out;
-}
-
-/**
- * @param {string} file
- * @param {[number, number] | null} lines
- * @param {CodeLine[]} code
- * @param {string} [marker]
- * @returns {Unexplained}
- */
-function item(file, lines, code, marker = '') {
-  const id = `u-${sha256Hex(`${file}\n${marker}\n${code.map((l) => `${l.kind} ${l.text}`).join('\n')}`).slice(0, 10)}`;
-  return { id, file, lines, code };
 }
 
 /**
