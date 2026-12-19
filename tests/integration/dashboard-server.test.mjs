@@ -284,6 +284,24 @@ test('static assets: page links the vendored SEED CSS, app.css and app.js; only 
   assert.equal((await request(s.port, { path: '/assets/%2e%2e/server.mjs' })).status, 404);
 });
 
+test('static assets: every module app.js imports, directly or through another, is served as JavaScript', async (t) => {
+  const s = await start(await tempDir('home'));
+  t.after(() => s.close());
+  const seen = new Set();
+  const queue = ['app.js'];
+  while (queue.length) {
+    const name = /** @type {string} */ (queue.shift());
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const r = await request(s.port, { path: `/assets/${name}` });
+    assert.equal(r.status, 200, name);
+    assert.match(String(r.headers['content-type']), /text\/javascript/, name);
+    assert.equal(r.headers['x-content-type-options'], 'nosniff', name);
+    for (const [, spec] of r.text.matchAll(/\bfrom\s+'\.\/([^']+)'/g)) queue.push(spec);
+  }
+  assert.ok(seen.has('links.js') && seen.has('time.js'));
+});
+
 test('task list: stale flag and the overview sections', async (t) => {
   const { home, taskId } = await submittedTask();
   const s = await start(home, { now: () => Date.now() + 8 * 24 * 3600_000 });
