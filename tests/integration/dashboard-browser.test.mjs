@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { tempDir } from '../helpers/git-fixture.mjs';
 import { handIn, judge, judgedTask, SPEC } from '../helpers/judge-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
-import { appendEvent } from '../../skills/using-heirloom/lib/events.mjs';
+import { appendEvent, deriveState, readEvents } from '../../skills/using-heirloom/lib/events.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 
@@ -208,5 +208,20 @@ test('browser: a task answer that comes back late does not cover a newer one', {
   await newer;
   await late.release();
   assert.match(await page.locator('.hl-x-head').innerText(), /승인됨/, 'the newer state stays');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: a task that has not ended can be discarded from 개요, and an ended one cannot', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, home, signed } = await openList(t);
+  await page.goto(page.url().replace(/\/(\?.*)?$/, `/r/-/w/-/t/${signed}#overview`));
+  await page.locator('.hl-x-head', { hasText: '승인됨' }).waitFor();
+  const danger = page.locator('.hl-x-panel:visible summary', { hasText: '위험 영역' });
+  await danger.click({ timeout: 5000 });
+  await page.getByRole('button', { name: '작업 폐기' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '폐기', exact: true }).click();
+  await page.locator('.hl-x-head', { hasText: '폐기됨' }).waitFor();
+  assert.equal(await page.locator('.hl-snackbars').innerText(), '작업을 폐기했습니다');
+  assert.equal(deriveState(await readEvents(taskPaths(home, signed).events)), 'discarded');
+  assert.equal(await danger.count(), 0, 'a discarded task has nothing to discard');
   assert.deepEqual(errors, []);
 });
