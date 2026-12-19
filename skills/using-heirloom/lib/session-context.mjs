@@ -192,7 +192,8 @@ export async function buildSessionContext({ cwd, home, pluginRoot, budgetMs = 25
   } catch {
     convention = 'Heirloom 규약 파일(skills/using-heirloom/SKILL.md)을 읽지 못했다.';
   }
-  const parts = [`<heirloom-convention>\n${convention}\n</heirloom-convention>`];
+  const skillDir = `SKILL.md의 \`<this skill>\`은 ${path.join(pluginRoot, 'skills', '<스킬 이름>')} 폴더다.`;
+  const parts = [`<heirloom-convention>\n${convention}\n\n${skillDir}\n</heirloom-convention>`];
   const repo = repoInfo(cwd);
   repo.catch(() => {});
   try {
