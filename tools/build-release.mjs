@@ -12,9 +12,13 @@
 // `git fetch`) stops the build; only `--first-release` starts a release without a parent.
 //
 // Uses git plumbing only: the working tree, the index and HEAD are never touched. When the
-// released files did not change, it creates nothing.
+// released files did not change, it creates nothing. Before it creates the build commit, it runs
+// the layout and version tests (tests/layout/) of the source commit in a temporary worktree.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -36,6 +40,31 @@ function tryRev(cwd, ref) {
     return git(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
   } catch {
     return null;
+  }
+}
+
+/**
+ * Run tests/layout/*.test.mjs of `source` in a temporary worktree; throw with their output on failure.
+ * @param {string} cwd
+ * @param {string} source
+ */
+function checkLayout(cwd, source) {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'heirloom-release-'));
+  const dir = path.join(tmp, 'tree');
+  try {
+    git(cwd, ['worktree', 'add', '--detach', dir, source]);
+    const files = readdirSync(path.join(dir, 'tests', 'layout')).filter((f) => f.endsWith('.test.mjs')).map((f) => path.join('tests', 'layout', f));
+    // Without NODE_TEST_CONTEXT the child reports and exits on its own even when this runs under node --test.
+    const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+    const run = spawnSync(process.execPath, ['--test', '--test-reporter=spec', ...files], { cwd: dir, env, encoding: 'utf8' });
+    if (run.status !== 0) throw new Error(`${source.slice(0, 7)}의 레이아웃·버전 테스트가 실패함\n${run.stdout}${run.stderr}`);
+  } finally {
+    try {
+      git(cwd, ['worktree', 'remove', '--force', dir]);
+    } catch {
+      // the worktree was never added
+    }
+    rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -64,6 +93,7 @@ export async function buildRelease({ cwd, branch, from = 'main', base = 'origin/
   if (parent && git(cwd, ['rev-parse', `${parent}^{tree}`]) === tree) {
     return { branch, base: parent, source, commit: null, tree, updated: false };
   }
+  checkLayout(cwd, source);
   const subject = `release: ${from} ${source.slice(0, 7)}`;
   const commit = git(cwd, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', subject, '-m', `Source: ${source}`]);
   // Create only: fail if the branch appeared meanwhile.
