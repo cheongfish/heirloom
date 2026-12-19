@@ -15,7 +15,6 @@ import { recordView } from './record-status.mjs';
 import { serializeRecord } from './records.mjs';
 import { isMarkdownCodePath } from './schema.mjs';
 
-/** @typedef {import('./records.mjs').RecordMeta} RecordMeta */
 /** @typedef {import('./record-status.mjs').ViewRecord} ViewRecord */
 /** @typedef {import('./record-status.mjs').PendingChange} PendingChange */
 
@@ -64,7 +63,7 @@ export function pathMatches(query, codePaths) {
 }
 
 /**
- * @param {Pick<RecordMeta, 'id' | 'codePaths' | 'topics'>} meta
+ * @param {{ id: string, codePaths: string[], topics?: string[] }} meta `topics` only on records from before 0.4
  * @param {{ paths: string[], topics: string[], ids: string[] }} query
  * @returns {{ score: number, reasons: string[] }}
  */
@@ -81,7 +80,7 @@ export function scoreRecord(meta, query) {
     score += SCORE.path * paths.length;
     reasons.push(...paths.map((p) => `path:${p}`));
   }
-  const own = new Set(meta.topics.map((t) => t.toLowerCase()));
+  const own = new Set((meta.topics ?? []).map((t) => t.toLowerCase()));
   const topics = query.topics.filter((t) => own.has(t.toLowerCase()));
   if (topics.length) {
     score += SCORE.topic * topics.length;
@@ -93,13 +92,13 @@ export function scoreRecord(meta, query) {
 /**
  * Pick the most relevant records within the count and token limits. A record that does not
  * fit the remaining token budget is skipped and later, smaller ones may still fit.
- * @template {{ score: number, kind: string, id: string, tokens: number }} T
+ * @template {{ score: number, id: string, tokens: number }} T
  * @param {T[]} candidates
  * @param {{ maxRecords: number, maxTokens: number }} limits
  */
 export function selectWithinLimits(candidates, { maxRecords, maxTokens }) {
   const ordered = [...candidates].sort(
-    (a, b) => b.score - a.score || (a.kind === b.kind ? 0 : a.kind === 'axiom' ? -1 : 1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    (a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
   /** @type {T[]} */
   const chosen = [];
@@ -152,10 +151,10 @@ export async function recall({ cwd, home, paths = [], topics = [], ids = [], lim
 
   const candidates = [];
   for (const d of view.decisions) {
-    const { score, reasons } = scoreRecord({ id: d.id, codePaths: d.doc.meta.scope, topics: [] }, query);
+    const { score, reasons } = scoreRecord({ id: d.id, codePaths: d.doc.meta.scope }, query);
     if (!score) continue;
     const text = serializeRecord(/** @type {any} */ (d.doc));
-    candidates.push({ id: d.id, kind: 'decision', score, reasons, record: d, text, tokens: estimateTokens(text) });
+    candidates.push({ id: d.id, score, reasons, record: d, text, tokens: estimateTokens(text) });
   }
   const limits = { maxRecords: limit ?? config.recall.maxRecords, maxTokens: config.recall.maxTokens };
   const { chosen, excluded, tokens } = selectWithinLimits(candidates, limits);

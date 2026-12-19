@@ -38,12 +38,12 @@ test('scoreRecord: ids, paths and topics add up and are explained', () => {
   });
 });
 
-test('selectWithinLimits: score order, axioms first on ties, count and token limits', () => {
-  const c = (/** @type {string} */ id, /** @type {string} */ kind, /** @type {number} */ score, /** @type {number} */ tokens) => ({ id, kind, score, tokens });
-  const candidates = [c('d-1', 'decision', 10, 10), c('a-1', 'axiom', 10, 10), c('d-2', 'decision', 50, 100), c('d-3', 'decision', 5, 10), c('d-4', 'decision', 1, 10)];
+test('selectWithinLimits: score order, ids on ties, count and token limits', () => {
+  const c = (/** @type {string} */ id, /** @type {number} */ score, /** @type {number} */ tokens) => ({ id, score, tokens });
+  const candidates = [c('d-5', 10, 10), c('d-1', 10, 10), c('d-2', 50, 100), c('d-3', 5, 10), c('d-4', 1, 10)];
   const { chosen, excluded, tokens } = selectWithinLimits(candidates, { maxRecords: 3, maxTokens: 50 });
   // d-2 does not fit the token budget; smaller ones after it still do.
-  assert.deepEqual(chosen.map((x) => x.id), ['a-1', 'd-1', 'd-3']);
+  assert.deepEqual(chosen.map((x) => x.id), ['d-1', 'd-5', 'd-3']);
   assert.equal(tokens, 30);
   assert.deepEqual(excluded.map((x) => [x.id, x.reason]), [['d-2', 'tokens'], ['d-4', 'limit']]);
 });

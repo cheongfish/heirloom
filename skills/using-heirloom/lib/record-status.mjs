@@ -55,7 +55,7 @@ import { readIndex } from './store.mjs';
  * @property {string} title one-line summary
  * @property {string | null} by replacing record id
  * @property {'worktree' | 'task'} seenIn this worktree's files, or the local task store
- * @property {{ codePaths: string[], topics: string[] } | null} scope of an added record, for relevance
+ * @property {{ codePaths: string[] } | null} scope of an added record, for relevance
  */
 
 /**
@@ -252,7 +252,7 @@ async function judgmentChanges(home, taskId, judgment, decisions, checked) {
   const out = [];
   for (const w of writes) {
     if (checked && decisions.has(w.meta.id)) continue;
-    out.push({ id: w.meta.id, change: 'add', taskId, title: w.meta.choice, by: null, seenIn: 'task', scope: { codePaths: w.meta.scope, topics: [] } });
+    out.push({ id: w.meta.id, change: 'add', taskId, title: w.meta.choice, by: null, seenIn: 'task', scope: { codePaths: w.meta.scope } });
   }
   for (const id of removes) {
     if (checked && !decisions.has(id)) continue;
@@ -336,7 +336,7 @@ export async function recordView({ info, home, includeTaskStore = true }) {
         decisions.push({ id, doc: { meta: b.meta, body: b.body }, status: 'active', file: b.file });
       } else if (w) {
         if (scope.own.has(w.meta.taskId) && !abandoned(w.meta.taskId)) decisions.push({ id, doc: { meta: w.meta, body: w.body }, status: 'pending', file: rel(root, w.file) });
-        else if (!abandoned(w.meta.taskId)) pending.push({ id, change: 'add', taskId: w.meta.taskId, title: w.meta.choice, by: null, seenIn: 'worktree', scope: { codePaths: w.meta.scope, topics: [] } });
+        else if (!abandoned(w.meta.taskId)) pending.push({ id, change: 'add', taskId: w.meta.taskId, title: w.meta.choice, by: null, seenIn: 'worktree', scope: { codePaths: w.meta.scope } });
       }
     }
   }
