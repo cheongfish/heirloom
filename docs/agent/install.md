@@ -1,6 +1,6 @@
 # Install
 
-Install from the `release` branch. It contains `plugin.json`, the host manifests, `.gitattributes`, `hooks/`, `hooks.json`, `rules/`, `skills/`, and `examples/`. The `.cursor-plugin/` directory also contains Cursor's rule. Ask the user before installing. The user answers trust prompts.
+Install from the `release` branch. It contains `plugin.json`, the host manifests, `LICENSE`, `.gitattributes`, `hooks/`, `hooks.json`, `rules/`, `skills/`, and `examples/`. The `.cursor-plugin/` directory also contains Cursor's rule. Ask the user before installing. The user answers trust prompts.
 
 ## Agent Plugins 1.0
 
