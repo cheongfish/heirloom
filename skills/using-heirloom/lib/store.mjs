@@ -1,5 +1,7 @@
-// ~/.heirloom/index.json: worktree registry, task-key mapping, reminders, fetch times, and the
-// repositories told once how to require the judgment status for merge.
+// ~/.heirloom/index.json: worktree registry, task-key mapping, reminders, and the repositories
+// told once how to require the judgment status for merge. `lastFetch` is never filled; it stays
+// because every released version requires it, and one ~/.heirloom can be shared by host plugins
+// of different versions.
 
 import { readJson, withLock, writeJsonAtomic } from './fsx.mjs';
 import { newTaskId } from './ids.mjs';

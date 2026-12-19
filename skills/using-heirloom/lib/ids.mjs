@@ -30,15 +30,6 @@ export const newRepoId = () => `r-${randomBase32(10)}`;
 export const newWorktreeId = () => `w-${randomBase32(10)}`;
 export const newApprovalId = () => `ap-${randomBase32(12)}`;
 
-/**
- * Base32 text derived from a seed: the same seed always gives the same id.
- * @param {string} seed
- * @param {number} length at most 32
- */
-export function derivedBase32(seed, length) {
-  return Array.from(createHash('sha256').update(seed).digest().subarray(0, length), (b) => ALPHABET[b & 31]).join('');
-}
-
 /** @param {'decision' | 'axiom'} kind */
 export const newRecordId = (kind) => `${kind === 'axiom' ? 'a' : 'd'}-${randomBase32(8)}`;
 

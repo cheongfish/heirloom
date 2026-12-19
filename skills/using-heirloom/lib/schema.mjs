@@ -267,9 +267,6 @@ const anchorList = (anchor) => (v, at, errors) => {
 };
 const draftAnchors = anchorList(draftAnchor);
 
-/** What the agent proposes to keep when the person answers a fork question. */
-export const decisionProposal = object({ scope: arrayOf(codePath, { min: 1 }), anchors: draftAnchors }, { optional: { replaces: decisionId } });
-
 /** The narrow decision record since 0.4. */
 export const decisionSchema = object({
   schemaVersion: oneOf(2),
