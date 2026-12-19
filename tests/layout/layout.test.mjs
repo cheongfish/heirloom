@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -121,4 +121,48 @@ test('repository: the marketplace lists this plugin with the manifest name and v
   assert.equal(entry.name, manifest.name);
   assert.equal(entry.version, manifest.version);
   assert.equal(entry.source, './', 'the marketplace serves this repository itself');
+});
+
+test('repository: every hook a host runs is executable in git, so a checkout on any system keeps +x', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const commands = [];
+  for (const rel of ['hooks/hooks.json', 'hooks/hooks-cursor.json', 'hooks.json']) {
+    commands.push(...JSON.stringify(JSON.parse(await readFile(path.join(ROOT, rel), 'utf8'))).matchAll(/run-hook\.cmd\\?"? ([a-z-]+)/g));
+  }
+  const hooks = [...new Set(commands.map((m) => `hooks/${m[1]}`))].sort();
+  assert.deepEqual(hooks, ['hooks/pre-tool-use', 'hooks/session-start', 'hooks/stop']);
+  const modes = Object.fromEntries(
+    execFileSync('git', ['ls-files', '-s', '--', 'hooks/run-hook.cmd', ...hooks], { cwd: ROOT, encoding: 'utf8' })
+      .trim()
+      .split('\n')
+      .map((line) => [line.split('\t')[1], line.split(' ')[0]]),
+  );
+  for (const file of ['hooks/run-hook.cmd', ...hooks]) assert.equal(modes[file], '100755', file);
+});
+
+test('repository: the release holds every path a manifest points at, LICENSE, and no development files', async () => {
+  const { RELEASE_PATHS } = await import('../../tools/build-release.mjs');
+  for (const top of RELEASE_PATHS) await stat(path.join(ROOT, top));
+  /** @param {string} rel */
+  const released = (rel) => RELEASE_PATHS.includes(rel.replace(/^\.\//, '').split('/')[0]);
+  const codex = JSON.parse(await readFile(path.join(ROOT, '.codex-plugin', 'plugin.json'), 'utf8'));
+  const cursor = JSON.parse(await readFile(path.join(ROOT, '.cursor-plugin', 'plugin.json'), 'utf8'));
+  for (const rel of [codex.skills, codex.hooks, cursor.skills, cursor.hooks, cursor.rules, 'hooks/run-hook.cmd', 'hooks/node-env', 'hooks.json', 'rules/heirloom.md', 'LICENSE']) {
+    assert.ok(released(rel), `${rel} is released`);
+  }
+  for (const dev of ['tests', 'tools', 'evals', 'docs', 'package.json', 'package-lock.json', 'CHANGELOG.md', 'AGENTS.md']) {
+    assert.ok(!released(dev), `${dev} stays on main`);
+  }
+});
+
+test('repository: the root plugin.json and the host manifests name the same plugin under the same license', async () => {
+  const claude = JSON.parse(await readFile(path.join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+  const market = JSON.parse(await readFile(path.join(ROOT, '.claude-plugin', 'marketplace.json'), 'utf8'));
+  const manifests = { 'plugin.json': 'plugin.json', codex: '.codex-plugin/plugin.json', antigravity: '.antigravity-plugin/plugin.json', cursor: '.cursor-plugin/plugin.json' };
+  for (const [host, rel] of Object.entries(manifests)) {
+    const manifest = JSON.parse(await readFile(path.join(ROOT, rel), 'utf8'));
+    assert.deepEqual({ name: manifest.name, license: manifest.license }, { name: claude.name, license: claude.license }, host);
+  }
+  assert.equal(market.plugins[0].license, claude.license, 'marketplace');
+  assert.equal(claude.license, 'Apache-2.0', 'the license LICENSE holds');
 });
