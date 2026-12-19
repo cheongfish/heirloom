@@ -2767,6 +2767,7 @@ function missingExplanation() {
 function drawForm(task) {
   if (task.judge?.ready && task.state === 'awaiting_approval' && task.input) {
     const f = newJudgeForm(task);
+    restoreJudgment(f);
     judge = f;
     taskScreenMode(true);
     replace(main, explainScreen(f));
@@ -2839,6 +2840,38 @@ const route = /^\/r\/[^/]+\/w\/[^/]+\/t\/([^/]+)$/.exec(window.location.pathname
 const currentTask = route ? decodeURIComponent(route[1]) : null;
 document.title = currentTask ? `인계 검토 · Heirloom` : '전체 목록 · Heirloom';
 
+/**
+ * What the person chose or typed and has not sent: the judgment, or a denial reason. The browser
+ * asks before the page goes with it, and this tab keeps it, so the next load of the same task
+ * brings it back (after a reload or a restart of the server).
+ */
+const unsaved = () => Boolean(judge?.dirty || permitReason.text.trim());
+const UNSAVED_KEY = `heirloom:unsaved:${currentTask}`;
+const FORM_MAPS = /** @type {const} */ (['verdicts', 'reasons', 'specChoices', 'keeps', 'retires', 'discussions']);
+/** @type {any} */
+let kept = currentTask ? JSON.parse(sessionStorage.getItem(UNSAVED_KEY) ?? 'null') : null;
+sessionStorage.removeItem(UNSAVED_KEY);
+if (kept?.permit) permitReason = kept.permit;
+/** Set when the page reloads on purpose with the input kept. */
+let leaving = false;
+window.addEventListener('beforeunload', (ev) => {
+  if (!leaving && unsaved()) ev.preventDefault();
+});
+window.addEventListener('pagehide', () => {
+  if (!currentTask || !unsaved()) return;
+  const f = judge?.dirty ? judge : null;
+  const form = f && { draftSha256: f.task.draftSha256, afterMerge: f.afterMerge, owner: f.owner, ...Object.fromEntries(FORM_MAPS.map((n) => [n, [...f[n]]])) };
+  sessionStorage.setItem(UNSAVED_KEY, JSON.stringify({ permit: permitReason, judge: form }));
+});
+
+/** Put the judgment kept before a reload back into a new form of the same draft, once. @param {JudgeForm} f */
+function restoreJudgment(f) {
+  const k = kept?.judge;
+  if (!k || k.draftSha256 !== f.task.draftSha256) return;
+  kept = null;
+  Object.assign(f, { afterMerge: k.afterMerge, owner: k.owner, dirty: true, ...Object.fromEntries(FORM_MAPS.map((n) => [n, new Map(k[n])])) });
+}
+
 /** @type {number | undefined} */
 let refreshTimer;
 function scheduleRefresh() {
@@ -2866,14 +2899,17 @@ events.addEventListener('error', () => {
 events.addEventListener('open', () => {
   if (!disconnected) return;
   disconnected = false;
-  // A restarted server has a new session token: reload unless the human is editing.
-  if (!judge?.dirty) {
+  // A restarted server has a new session token: reload, but not under a person who is typing.
+  if (!unsaved()) {
     window.location.reload();
     return;
   }
-  showBanner('informative', '서버에 다시 연결됨', '서버가 다시 시작됐을 수 있습니다. 판정한 내용을 따로 적어 둔 뒤 화면을 새로 고치세요.', {
+  showBanner('informative', '서버에 다시 연결됨', '서버가 다시 시작됐을 수 있습니다. 화면을 새로 고쳐도 작성 중인 내용은 남습니다.', {
     label: '새로 고침',
-    onclick: () => window.location.reload(),
+    onclick: () => {
+      leaving = true;
+      window.location.reload();
+    },
   });
 });
 
