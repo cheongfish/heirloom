@@ -308,6 +308,15 @@ test('browser: the judgment screen\'s tabs control its panel, named after the ta
   assert.deepEqual(errors, []);
 });
 
+test('browser: a failure banner is announced as an alert', { skip, timeout: 120_000 }, async (t) => {
+  const { page, server } = await openTask(t);
+  await page.locator('.hl-x-nav').waitFor();
+  await server.close();
+  const alert = page.getByRole('alert');
+  await alert.filter({ hasText: '서버 연결 끊김' }).waitFor({ timeout: 10_000 });
+  assert.equal(await page.locator('#banner [role="status"]').count(), 0, 'not a polite status');
+});
+
 test('browser: the judgment bar stays in view while a step is taller than the panel, and covers none of it at the end', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t);
   await page.setViewportSize({ width: 1280, height: 500 });
