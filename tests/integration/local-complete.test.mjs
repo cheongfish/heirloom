@@ -151,3 +151,15 @@ test('local remote, squash merge of a branch whose file list is longer than the 
   t.repo.git('fetch', '-q', 'origin');
   assert.equal(await appliedTaskMerged({ home: t.home, taskId: t.taskId }), true);
 });
+
+test('local remote, squash merge of a branch that renames a file: the task is finished', async () => {
+  const t = await appliedLocalTask();
+  t.repo.git('mv', 'src/cart.mjs', 'src/basket.mjs');
+  t.repo.commitAll('rename');
+  // A later commit to the renamed file, so only the whole branch diff matches the squash.
+  const file = path.join(t.repo.dir, 'src', 'basket.mjs');
+  await writeFile(file, `${await readFile(file, 'utf8')}export const BASKET = true;\n`);
+  t.repo.commitAll('basket');
+  await hostMerge(t, 'squash');
+  assert.equal(await appliedTaskMerged({ home: t.home, taskId: t.taskId }), true);
+});

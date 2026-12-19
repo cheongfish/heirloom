@@ -186,18 +186,24 @@ export async function appliedTaskMerged({ home, taskId }) {
 async function reachedBase(root, tip, base) {
   if ((await tryGit(['merge-base', '--is-ancestor', tip, base], { cwd: root })) !== null) return true;
   const fork = (await git(['merge-base', tip, base], { cwd: root })).trim();
-  const files = (await git(['diff', '--name-only', '-z', fork, tip], { cwd: root })).split('\0').filter(Boolean);
+  // Without renames, so a renamed file's old path is in the list too and both sides match.
+  const files = (await git(['diff', '--name-only', '--no-renames', '-z', fork, tip], { cwd: root })).split('\0').filter(Boolean);
   if (!files.length) return false;
   // Find the branch's change among the base commits, as one squashed commit or commit by commit.
-  // Patch ids ignore line numbers, so later base commits to the same files do not hide it.
-  /** @param {string[]} args */
-  const patchIds = async (args) => {
-    const patches = await git([...args, '--no-color', '--', ...files], { cwd: root });
+  // Patch ids ignore line numbers, so later base commits to the same files do not hide it. git log
+  // reads the paths from stdin, as a long list overflows the argument limit; git diff cannot, and
+  // needs no paths, as they are every path it changes.
+  const paths = `--\n${files.join('\n')}\n`;
+  /** @param {string[]} args @param {string} [input] */
+  const patchIds = async (args, input) => {
+    const patches = await git([...args, '--no-color', '--no-ext-diff', '--no-renames'], { cwd: root, input });
     return (await git(['patch-id', '--stable'], { cwd: root, input: patches })).split('\n').filter(Boolean).map((l) => l.split(' ')[0]);
   };
-  const onBase = new Set(await patchIds(['log', '-p', '--no-merges', '--format=commit %H', `${fork}..${base}`]));
+  /** @param {string} range */
+  const commitPatchIds = (range) => patchIds(['log', '-p', '--no-merges', '--format=commit %H', '--stdin', range], paths);
+  const onBase = new Set(await commitPatchIds(`${fork}..${base}`));
   const all = (/** @type {string[]} */ ids) => ids.length > 0 && ids.every((id) => onBase.has(id));
-  return all(await patchIds(['diff', fork, tip])) || all(await patchIds(['log', '-p', '--no-merges', '--format=commit %H', `${fork}..${tip}`]));
+  return all(await patchIds(['diff', fork, tip])) || all(await commitPatchIds(`${fork}..${tip}`));
 }
 
 /**
