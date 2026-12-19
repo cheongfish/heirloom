@@ -183,6 +183,16 @@ test('discard rejects a reason longer than 2000 characters', async (t) => {
   assert.equal((await post(s, `/api/tasks/${taskId}/discard`, { reason: 'x'.repeat(2000) })).status, 200);
 });
 
+test('a body over 1 MB gets a JSON error instead of a dropped connection', async (t) => {
+  const { home, taskId } = await submittedTask();
+  const s = await start(home);
+  t.after(() => s.close());
+  const r = await post(s, `/api/tasks/${taskId}/discard`, { reason: 'x'.repeat(2 * 1024 * 1024) });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error.code, 'E_INPUT');
+  assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'awaiting_approval');
+});
+
 test('discard is refused (409) while another request holds the task lock', async (t) => {
   const { home, taskId } = await submittedTask();
   const s = await start(home);
