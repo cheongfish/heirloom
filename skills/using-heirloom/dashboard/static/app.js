@@ -2438,8 +2438,13 @@ function refreshChrome(f) {
  */
 function showSaveHelp(f, open) {
   const on = open && f.el.save.disabled && f.el.saveWhy.textContent !== '';
-  f.el.saveHelp.hidden = !on;
-  f.el.saveHelp.querySelector('.seed-help-bubble__content')?.toggleAttribute('data-open', on);
+  const help = f.el.saveHelp;
+  help.hidden = !on;
+  help.querySelector('.seed-help-bubble__content')?.toggleAttribute('data-open', on);
+  // On a narrow window the button can sit at the left edge: the bubble moves right into the window.
+  help.style.removeProperty('--hl-help-shift');
+  const over = on ? 8 - help.getBoundingClientRect().left : 0;
+  if (over > 0) help.style.setProperty('--hl-help-shift', `${over}px`);
 }
 
 /** Redraw the panel and everything around it, keeping focus on the control that had it. @param {JudgeForm} f */
