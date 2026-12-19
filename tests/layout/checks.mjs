@@ -129,6 +129,35 @@ export async function checkSkillFrontmatter(root) {
   return errors;
 }
 
+/** A SKILL.md is read whole each time its skill runs; detail read only now and then goes to references/. */
+export const SKILL_MD_MAX_BYTES = 16 * 1024;
+
+/**
+ * Every SKILL.md stays within SKILL_MD_MAX_BYTES, and every `references/<file>` a skill's
+ * Markdown names exists in that skill.
+ * @param {string} root
+ * @returns {Promise<string[]>}
+ */
+export async function checkSkillDocs(root) {
+  /** @type {string[]} */
+  const errors = [];
+  for (const dir of await skillDirs(root)) {
+    const skillRoot = path.join(root, 'skills', dir);
+    const skill = path.join(skillRoot, 'SKILL.md');
+    if (await exists(skill)) {
+      const size = (await stat(skill)).size;
+      if (size > SKILL_MD_MAX_BYTES) errors.push(`${dir}: SKILL.md is ${size} bytes, over ${SKILL_MD_MAX_BYTES}; move rarely needed detail to references/`);
+    }
+    const docs = (await walk(skillRoot)).files.filter((f) => f.endsWith('.md')).sort();
+    for (const doc of docs) {
+      for (const [ref] of (await readFile(doc, 'utf8')).matchAll(/\breferences\/[\w.-]+\.md\b/g)) {
+        if (!(await exists(path.join(skillRoot, ref)))) errors.push(`${rel(root, doc)}: names ${ref}, which is not in skills/${dir}`);
+      }
+    }
+  }
+  return errors;
+}
+
 const IMPORT_PATTERNS = [
   // static import / export ... from '...'
   /\b(?:import|export)\s+(?:[^'"`;]*?\s+from\s+)?['"]([^'"]+)['"]/g,
