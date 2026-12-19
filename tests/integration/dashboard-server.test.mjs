@@ -3,15 +3,17 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { submittedTask } from '../helpers/handoff-fixture.mjs';
+import { approvedTask, submittedTask } from '../helpers/handoff-fixture.mjs';
 import { judge, twoHunkTask } from '../helpers/judge-fixture.mjs';
 import { tempDir } from '../helpers/git-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
+import { applyApproval } from '../../skills/using-heirloom/lib/apply.mjs';
 import { readEvents, deriveState, appendEvent } from '../../skills/using-heirloom/lib/events.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { withTaskLock } from '../../skills/using-heirloom/lib/task-lock.mjs';
@@ -152,6 +154,18 @@ test('task list and detail', async (t) => {
   assert.equal((await request(s.port, { path: '/api/tasks/..%2F..%2Fetc' })).status, 400);
 });
 
+test('a task id with a broken percent escape is a 400, not a server error', async (t) => {
+  const { home } = await submittedTask();
+  const s = await start(home);
+  t.after(() => s.close());
+  const detail = await request(s.port, { path: '/api/tasks/%E0%A4%A' });
+  assert.equal(detail.status, 400);
+  assert.equal(detail.body.error.code, 'E_INPUT');
+  const action = await post(s, '/api/tasks/%E0%A4%A/discard', {});
+  assert.equal(action.status, 400);
+  assert.equal(action.body.error.code, 'E_INPUT');
+});
+
 test('item approval (before the pivot) is gone: /approve is not a route', async (t) => {
   const { home, taskId } = await submittedTask();
   const s = await start(home);
@@ -179,6 +193,16 @@ test('discard rejects a reason longer than 2000 characters', async (t) => {
   assert.equal(r.body.error.code, 'E_INPUT');
   assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'awaiting_approval');
   assert.equal((await post(s, `/api/tasks/${taskId}/discard`, { reason: 'x'.repeat(2000) })).status, 200);
+});
+
+test('a body over 1 MB gets a JSON error instead of a dropped connection', async (t) => {
+  const { home, taskId } = await submittedTask();
+  const s = await start(home);
+  t.after(() => s.close());
+  const r = await post(s, `/api/tasks/${taskId}/discard`, { reason: 'x'.repeat(2 * 1024 * 1024) });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error.code, 'E_INPUT');
+  assert.equal(deriveState(await readEvents(taskPaths(home, taskId).events)), 'awaiting_approval');
 });
 
 test('discard is refused (409) while another request holds the task lock', async (t) => {
@@ -271,6 +295,49 @@ test('task list: stale flag and the overview sections', async (t) => {
   assert.equal(list.body.tasks[0].stale, true);
   assert.deepEqual(list.body.unhanded, []);
   assert.deepEqual(list.body.unchecked, []);
+});
+
+test('one task with a corrupt file does not break the task list', async (t) => {
+  const { home, taskId } = await submittedTask();
+  const broken = 't-20261112-badbad99';
+  await cp(taskPaths(home, taskId).dir, taskPaths(home, broken).dir, { recursive: true });
+  await writeFile(taskPaths(home, broken).input, '{ not json');
+  const s = await start(home);
+  t.after(() => s.close());
+  const list = await request(s.port, { path: '/api/tasks' });
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body.tasks.map((/** @type {any} */ x) => x.taskId), [taskId]);
+});
+
+test('the task list checks applied tasks side by side, not one after another', async (t) => {
+  const task = await approvedTask();
+  await applyApproval({ home: task.home, taskId: task.taskId });
+  task.repo.commitAll('chore: spec 정리');
+  // Every git call takes 50 ms more, so the time the merge checks take shows.
+  const bin = await tempDir('slow-git');
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  await writeFile(path.join(bin, 'git'), `#!/bin/sh\nsleep 0.05\nexec "${real}" "$@"\n`);
+  await chmod(path.join(bin, 'git'), 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${saved}`;
+  t.after(() => void (process.env.PATH = saved));
+  const s = await start(task.home);
+  t.after(() => s.close());
+  const timed = async () => {
+    const at = performance.now();
+    const list = await request(s.port, { path: '/api/tasks' });
+    assert.equal(list.status, 200);
+    return { ms: performance.now() - at, tasks: list.body.tasks };
+  };
+
+  const one = await timed();
+  assert.deepEqual(one.tasks.map((/** @type {any} */ x) => [x.state, x.merged]), [['applied', false]]);
+  for (const id of ['t-20261112-cpy00001', 't-20261112-cpy00002', 't-20261112-cpy00003', 't-20261112-cpy00004', 't-20261112-cpy00005']) {
+    await cp(taskPaths(task.home, task.taskId).dir, taskPaths(task.home, id).dir, { recursive: true });
+  }
+  const six = await timed();
+  assert.equal(six.tasks.length, 6);
+  assert.ok(six.ms - one.ms < one.ms, `five more applied tasks added ${Math.round(six.ms - one.ms)} ms to a ${Math.round(one.ms)} ms list`);
 });
 
 test('task detail: the latest judgment', async (t) => {

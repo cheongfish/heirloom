@@ -251,6 +251,94 @@ test('browser: a step shows its code beside the explanation, stacked on a narrow
 });
 
 
+test('browser: on a 320px wide window the tab row scrolls instead of cutting off 작업 정보', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const list = page.locator('.hl-x-nav [role="tablist"]');
+  await list.waitFor();
+  const box = /** @type {{ x: number, width: number }} */ (await list.boundingBox());
+  assert.ok(box.x + box.width <= 320, `the tab row ends inside the window (${box.x + box.width}px)`);
+  await list.evaluate((/** @type {any} */ el) => void (el.scrollLeft = el.scrollWidth));
+  const info = /** @type {{ x: number, width: number }} */ (await tab(page, '작업 정보').boundingBox());
+  assert.ok(info.x >= 0 && info.x + info.width <= 320, '작업 정보 scrolls into view');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: on a 320px wide window what is left to save shows inside the window', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await tab(page, '이해 점검').click();
+  await pill(page, '질문 있음').click();
+  await page.locator('.hl-x-save').hover();
+  const help = page.locator('.hl-x-save-help');
+  await help.waitFor();
+  assert.match(await help.innerText(), /내용을 적지 않은 질문·되돌림 1개/);
+  const box = /** @type {{ x: number, width: number }} */ (await help.boundingBox());
+  assert.ok(box.x >= 0 && box.x + box.width <= 320, `the bubble stays inside the window (${box.x}px to ${box.x + box.width}px)`);
+  const save = /** @type {{ x: number, width: number }} */ (await page.locator('#judge-submit').boundingBox());
+  const arrow = /** @type {{ x: number, width: number }} */ (await help.locator('.seed-help-bubble__arrow').boundingBox());
+  assert.ok(arrow.x >= save.x && arrow.x + arrow.width <= save.x + save.width, 'the arrow still points at the save button');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: typing a question leaves the tab row and the step buttons in place', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '이해 점검').click();
+  await pill(page, '질문 있음').click();
+  const field = page.getByLabel('에이전트에게 물어볼 내용', { exact: true });
+  await field.click();
+  await page.keyboard.type('왜');
+  assert.match(await tab(page, '이해 점검').innerText(), /1\/2/, 'the first letter completes the step');
+  const kept = [await tab(page, '작업 정보').elementHandle(), await page.getByRole('button', { name: /^2단계/ }).elementHandle()];
+  await page.keyboard.type(' 그런가요?');
+  for (const el of kept) assert.equal(await el.evaluate((/** @type {any} */ e) => e.isConnected), true, 'not drawn again on a keystroke');
+  assert.equal(await field.inputValue(), '왜 그런가요?');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: the judgment screen\'s tabs control its panel, named after the tab chosen', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await page.locator('.hl-x-nav').waitFor();
+  const panel = page.getByRole('tabpanel');
+  assert.equal(await panel.count(), 1);
+  const id = await panel.getAttribute('id');
+  for (const name of ['수정 전·후', '이해 점검', '결정 기록', '작업 정보']) assert.equal(await tab(page, name).getAttribute('aria-controls'), id, name);
+  await tab(page, '이해 점검').click();
+  assert.equal(await page.getByRole('tabpanel', { name: '이해 점검' }).count(), 1);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: a failure banner is announced as an alert', { skip, timeout: 120_000 }, async (t) => {
+  const { page, server } = await openTask(t);
+  await page.locator('.hl-x-nav').waitFor();
+  await server.close();
+  const alert = page.getByRole('alert');
+  await alert.filter({ hasText: '서버 연결 끊김' }).waitFor({ timeout: 10_000 });
+  assert.equal(await page.locator('#banner [role="status"]').count(), 0, 'not a polite status');
+});
+
+test('browser: a long state name wraps inside its box in the state diagram', { skip, timeout: 120_000 }, async (t) => {
+  const states = [
+    { id: 'cart', label: '장바구니' },
+    { id: 'wait', label: '결제 대기 중인 장바구니 주문 확인 단계' },
+    { id: 'bank', label: 'waiting for the payment confirmation from the bank' },
+    { id: 'done', label: 'awaiting_approval', end: true },
+  ];
+  const transitions = [{ from: 'cart', to: 'wait', change: 'same' }, { from: 'wait', to: 'bank', change: 'same' }, { from: 'bank', to: 'done', change: 'same' }];
+  const { page, errors } = await openTask(t, { editDraft: (d) => void (d.compare = { type: 'states', node: 'total', states, transitions }) });
+  await page.locator('.hl-x-states').waitFor();
+  const boxes = await page.locator('.hl-x-states g').evaluateAll((/** @type {any[]} */ gs) =>
+    gs.map((g) => {
+      const r = g.querySelector('rect').getBBox();
+      const x = g.querySelector('text').getBBox();
+      return { name: g.querySelector('text').textContent, inside: x.x >= r.x && x.x + x.width <= r.x + r.width && x.y >= r.y && x.y + x.height <= r.y + r.height };
+    }),
+  );
+  for (const b of boxes) assert.ok(b.inside, `${b.name} stays inside its box`);
+  assert.equal(await page.locator('.hl-x-states text', { hasText: 'awaiting_approval' }).locator('tspan').count(), 0, 'a name that fits stays on one line');
+  assert.deepEqual(errors, []);
+});
+
 test('browser: the judgment bar stays in view while a step is taller than the panel, and covers none of it at the end', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t);
   await page.setViewportSize({ width: 1280, height: 500 });
@@ -351,6 +439,30 @@ test('browser: an unexplained change can be asked about; questions go back witho
   assert.equal(record.specAfterMerge, undefined);
   const asked = record.items.find((/** @type {any} */ i) => i.kind === 'unexplained');
   assert.deepEqual([asked.verdict, asked.reason], ['ask', '이 줄은 왜 바뀌었나?']);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: leaving with an unsaved judgment asks first, and a reload brings the judgment back', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '이해 점검').click();
+  await pill(page, '이해함').click();
+  await page.getByRole('button', { name: '2단계', exact: true }).click();
+  await pill(page, '질문 있음').click();
+  await page.getByLabel('에이전트에게 물어볼 내용', { exact: true }).fill('합계는 왜 그대로인가?');
+  page.removeAllListeners('dialog');
+  /** @type {string[]} */
+  const asked = [];
+  page.on('dialog', (/** @type {any} */ d) => {
+    asked.push(d.type());
+    void d.accept();
+  });
+  await page.reload();
+  await tab(page, '이해 점검').waitFor();
+  assert.deepEqual(asked, ['beforeunload'], 'the browser asks before the judgment is lost');
+  assert.match(await tab(page, '이해 점검').innerText(), /2\/2/, 'the verdicts come back');
+  await page.getByRole('button', { name: /^2단계/ }).click();
+  assert.equal(await pill(page, '질문 있음').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.getByLabel('에이전트에게 물어볼 내용', { exact: true }).inputValue(), '합계는 왜 그대로인가?');
   assert.deepEqual(errors, []);
 });
 

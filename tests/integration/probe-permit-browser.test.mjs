@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 
 import { cloneRepo, makeRepo, tempDir } from '../helpers/git-fixture.mjs';
 import { createDashboardServer } from '../../skills/using-heirloom/dashboard/server.mjs';
+import { appendEvent } from '../../skills/using-heirloom/lib/events.mjs';
+import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 import { runPermittedProbes } from '../../skills/using-heirloom/lib/probe-permit.mjs';
 
@@ -17,7 +19,13 @@ process.env.HEIRLOOM_KEYSTORE = 'file';
 const { PLAYWRIGHT_CORE, CHROMIUM } = process.env;
 const skip = PLAYWRIGHT_CORE && CHROMIUM ? false : 'PLAYWRIGHT_CORE와 CHROMIUM이 없음';
 
-test('browser: allow probe commands before they run', { skip, timeout: 120_000 }, async (t) => {
+/**
+ * A task whose probe commands wait for the person's allowance, and a browser page. `waiting` is
+ * the probe run, which waits `timeoutMs` for the answer.
+ * @param {import('node:test').TestContext} t
+ * @param {number} timeoutMs
+ */
+async function openPermit(t, timeoutMs) {
   const pw = await import(pathToFileURL(path.join(/** @type {string} */ (PLAYWRIGHT_CORE), 'index.mjs')).href);
   const { chromium } = pw.default ?? pw;
   const upstream = await makeRepo({ 'package.json': '{ "type": "module" }\n', 'src/a.mjs': 'export const a = 1;\n' });
@@ -32,7 +40,7 @@ test('browser: allow probe commands before they run', { skip, timeout: 120_000 }
     home,
     taskId,
     spec: { probes: [{ id: 'p1', title: 'a의 값', run: ['node', '-e', "import('./src/a.mjs').then((m) => console.log(m.a))"] }] },
-    timeoutMs: 60_000,
+    timeoutMs,
     pollMs: 50,
     ...quiet,
   });
@@ -46,7 +54,11 @@ test('browser: allow probe commands before they run', { skip, timeout: 120_000 }
   const errors = [];
   page.on('pageerror', (/** @type {Error} */ err) => errors.push(err.message));
   page.on('dialog', (/** @type {any} */ d) => void d.dismiss().then(() => errors.push(`native dialog: ${d.message()}`)));
+  return { page, errors, home, taskId, server, waiting };
+}
 
+test('browser: allow probe commands before they run', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, taskId, server, waiting } = await openPermit(t, 60_000);
   await page.goto(`http://127.0.0.1:${server.port}/`);
   await page.getByText('탐침 실행 허락 대기').waitFor();
   await page.goto(`http://127.0.0.1:${server.port}/r/-/w/-/t/${taskId}`);
@@ -65,5 +77,60 @@ test('browser: allow probe commands before they run', { skip, timeout: 120_000 }
   assert.equal(out.permission.state, 'allowed');
   assert.equal(out.probes[0].head.stdout, '2\n');
   await page.getByRole('heading', { name: '탐침 실행 허락' }).waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+});
+
+test('browser: an update of the task keeps the denial reason being typed, and its focus', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, home, taskId, server, waiting } = await openPermit(t, 0);
+  assert.equal(/** @type {any} */ (await waiting).permission.state, 'pending');
+  await page.goto(`http://127.0.0.1:${server.port}/r/-/w/-/t/${taskId}`);
+  const reason = page.getByLabel('거절 이유', { exact: true });
+  await reason.click();
+  await page.keyboard.type('네트워크');
+  await reason.evaluate((/** @type {any} */ el) => void (el.typedHere = true));
+  // Something else about the task changes; the request stays the same.
+  const reloaded = page.waitForResponse((/** @type {any} */ r) => r.url().endsWith(`/api/tasks/${taskId}`));
+  await appendEvent(taskPaths(home, taskId).events, { type: 'dashboard_opened' });
+  await reloaded;
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => /** @type {any} */ (globalThis).document.activeElement?.typedHere), true, 'the same field keeps the focus');
+  await page.keyboard.type(' 접근');
+  assert.equal(await reason.inputValue(), '네트워크 접근');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: an update of the task keeps the tab the person chose', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, home, taskId, server, waiting } = await openPermit(t, 0);
+  assert.equal(/** @type {any} */ (await waiting).permission.state, 'pending');
+  // No tab in the URL: the screen opens on the pending request.
+  await page.goto(`http://127.0.0.1:${server.port}/r/-/w/-/t/${taskId}`);
+  const overview = page.getByRole('tab', { name: /개요/ });
+  await page.getByRole('heading', { name: '탐침 실행 허락' }).waitFor();
+  await overview.click();
+  assert.equal(await overview.getAttribute('aria-selected'), 'true');
+  const reloaded = page.waitForResponse((/** @type {any} */ r) => r.url().endsWith(`/api/tasks/${taskId}`));
+  await appendEvent(taskPaths(home, taskId).events, { type: 'dashboard_opened' });
+  await reloaded;
+  await page.waitForTimeout(300);
+  assert.equal(await overview.getAttribute('aria-selected'), 'true', '개요 stays chosen');
+  assert.equal(new URL(page.url()).hash, '#overview');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: a denial reason being typed survives a restart of the server', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, home, taskId, server, waiting } = await openPermit(t, 0);
+  await waiting;
+  await page.goto(`http://127.0.0.1:${server.port}/r/-/w/-/t/${taskId}`);
+  await page.getByLabel('거절 이유', { exact: true }).fill('네트워크 접근');
+  // A new server on the same port has a new session token: the page must load again.
+  await server.close();
+  const again = await createDashboardServer({ home, port: server.port, version: '0.0.0-test', codeHash: 'test', keystore: 'file' });
+  t.after(() => again.close());
+  await page.getByText('서버에 다시 연결됨').waitFor({ timeout: 15_000 });
+  assert.equal(await page.getByLabel('거절 이유', { exact: true }).inputValue(), '네트워크 접근', 'the page did not reload under the person');
+  await page.getByRole('button', { name: '새로 고침' }).click();
+  await page.waitForURL(/.*/, { waitUntil: 'load' });
+  await page.getByRole('heading', { name: '탐침 실행 허락' }).waitFor();
+  assert.equal(await page.getByLabel('거절 이유', { exact: true }).inputValue(), '네트워크 접근', 'the reason comes back after the reload');
   assert.deepEqual(errors, []);
 });

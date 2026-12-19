@@ -225,7 +225,7 @@ export async function recordPathCheck({ home, taskId, request }) {
   const line = request.line ?? null;
   const file = line === null ? null : request.file;
   if (line !== null && (!Number.isInteger(line) || typeof file !== 'string')) throw bad('file과 줄 번호(line)가 필요함. 모르겠음이면 line을 null로 보냄');
-  const check = await withTaskLock(home, taskId, async () => {
+  return withTaskLock(home, taskId, async () => {
     const { paths, input, draft, explanation: stored, events, state } = await loadTask(home, taskId);
     if (state !== 'awaiting_approval') throw new HeirloomError('E_CONFLICT', `판정 대기 상태가 아님 (현재: ${state})`);
     const explanation = isJudgedDraft(draft) ? explanationFor(stored, draft, input) : null;
@@ -238,10 +238,10 @@ export async function recordPathCheck({ home, taskId, request }) {
     /** @type {import('../lib/path-check.mjs').PathCheck} */
     const picked = { file, line, hit: isHit(round.anchors.get(stepId) ?? [], file, line) };
     await writeJsonAtomic(paths.pathChecks, { draftSha256: explanation.draftSha256, checks: { ...round.checks, [stepId]: picked } });
-    return picked;
+    // Read the step back under the same lock: a new hand-in cannot replace the draft in between.
+    const view = /** @type {any} */ (await judgeView({ home, taskId }));
+    return { check: picked, step: view.steps.find((/** @type {any} */ s) => s.id === stepId) };
   });
-  const view = /** @type {any} */ (await judgeView({ home, taskId }));
-  return { check, step: view.steps.find((/** @type {any} */ s) => s.id === stepId) };
 }
 
 /**

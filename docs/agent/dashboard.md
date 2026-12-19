@@ -36,7 +36,7 @@ When the overview is shown, tasks whose PR or MR was created are checked with `g
 
 Every task screen fits the window and does not scroll; only the panel in the middle scrolls. Details that are not always needed (변경 파일, 자세히, 위험 영역, a probe run) sit in folds: a bordered row with a chevron that opens it. At the top are ← 전체 목록, the repository and `branch → base`, and the state. Below them, the work summary (`summary`, or the branch without one) is the title on the left of the tab row, on up to two lines (a longer one is cut and shown whole on hover), and the tabs are on the right.
 
-A task that does not wait for judgment (signed, sent back, applied, merged, expired, discarded, or waiting for a probe permit) has two tabs in this frame: **개요** (overview: notices and 작업 경계) and **판정 내용** (the judgment card, then the next step while it waits to be applied, and the PR link) once it was judged or has a PR, or **탐침 실행 허락** while probe commands wait. It opens on 탐침 실행 허락 while commands wait, and on 판정 내용 when there is a judgment.
+A task that does not wait for judgment (signed, sent back, applied, merged, expired, discarded, or waiting for a probe permit) has two tabs in this frame: **개요** (overview: notices, 작업 경계 and, while the task has not ended, the discard button folded under **위험 영역**) and **판정 내용** (the judgment card, then the next step while it waits to be applied, and the PR link) once it was judged or has a PR, or **탐침 실행 허락** while probe commands wait. It opens on 탐침 실행 허락 while commands wait, and on 판정 내용 when there is a judgment.
 
 While a task waits for judgment, the tabs are the ones below. Each panel's head has its title on the left and on the right **← / →** buttons that name the tab they go to (they move between tabs only; 작업 정보 is outside that order, and so is an empty 결정 기록) and the save button.
 
@@ -98,7 +98,8 @@ The browser opens once per new request, as after a submit (`dashboard.openBrowse
 
 ### Other
 
-- **Discard.** "작업 폐기" (discard), under 위험 영역 in 작업 정보, ends the handoff after a confirmation. A discarded task cannot be judged or applied.
+- **Discard.** "작업 폐기" (discard), under 위험 영역 in 작업 정보 (or in 개요 for a task that does not wait for judgment), ends the handoff after a confirmation. Every task that is not discarded, expired or merged can be discarded. A discarded task cannot be judged or applied.
+- **Unsaved input.** While a judgment or a denial reason is not saved, the browser asks before you reload or leave the page. If you leave anyway, the tab keeps what you chose and typed, and opening the same task again in that tab brings it back, as long as the draft and the probe request are the same. When the server restarts while you are typing, a banner offers to reload instead of reloading under you.
 - **Missing explanation data.** If the computed explanation does not match the draft, a banner asks you to have the agent submit the draft again.
 - **Older tasks.** A task whose draft is not schema 3 (prediction drafts from before 0.6, item approvals from before 0.4) shows only its task info; hand it off again to judge it.
 

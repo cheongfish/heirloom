@@ -142,9 +142,10 @@ export async function createDashboardServer(options) {
       const chunks = [];
       req.on('data', (c) => {
         size += c.length;
+        // Past the limit the rest is read and dropped, so the error response still reaches the page.
         if (size > MAX_BODY) {
+          chunks.length = 0;
           reject(new HeirloomError('E_INPUT', '요청 본문이 너무 큼'));
-          req.destroy();
         } else chunks.push(c);
       });
       req.on('end', () => {
@@ -181,6 +182,32 @@ export async function createDashboardServer(options) {
       });
   }
 
+  /** @param {string} taskId */
+  async function taskRow(taskId) {
+    const paths = taskPaths(home, taskId);
+    const events = await readEvents(paths.events);
+    if (!events.length) return null;
+    const input = /** @type {any} */ (await readJson(paths.input));
+    const draft = /** @type {any} */ (await readJson(paths.draft));
+    const state = deriveState(events);
+    return {
+      taskId,
+      state,
+      // An applied task without a PR is finished once it reaches its target branch.
+      merged: state === 'applied' ? await appliedTaskMerged({ home, taskId }) : null,
+      // Probe commands wait for the person's allowance before they run.
+      permitPending: permitPending(events),
+      branch: input?.branch ?? null,
+      // What the work did, in the agent's words: the row's title when the draft has one.
+      summary: typeof draft?.summary === 'string' ? draft.summary : null,
+      repoRoot: input?.repo.root ?? null,
+      repoId: input?.repo.id ?? null,
+      worktreeId: input?.worktree.id ?? null,
+      createdAt: input?.createdAt ?? events[0].at,
+      updatedAt: events[events.length - 1].at,
+    };
+  }
+
   async function listTasks() {
     let ids = [];
     try {
@@ -188,31 +215,23 @@ export async function createDashboardServer(options) {
     } catch {
       return [];
     }
-    const tasks = [];
-    for (const taskId of ids) {
-      const paths = taskPaths(home, taskId);
-      const events = await readEvents(paths.events);
-      if (!events.length) continue;
-      const input = /** @type {any} */ (await readJson(paths.input));
-      const draft = /** @type {any} */ (await readJson(paths.draft));
-      const state = deriveState(events);
-      tasks.push({
-        taskId,
-        state,
-        // An applied task without a PR is finished once it reaches its target branch.
-        merged: state === 'applied' ? await appliedTaskMerged({ home, taskId }) : null,
-        // Probe commands wait for the person's allowance before they run.
-        permitPending: permitPending(events),
-        branch: input?.branch ?? null,
-        // What the work did, in the agent's words: the row's title when the draft has one.
-        summary: typeof draft?.summary === 'string' ? draft.summary : null,
-        repoRoot: input?.repo.root ?? null,
-        repoId: input?.repo.id ?? null,
-        worktreeId: input?.worktree.id ?? null,
-        createdAt: input?.createdAt ?? events[0].at,
-        updatedAt: events[events.length - 1].at,
-      });
-    }
+    /** @type {Awaited<ReturnType<typeof taskRow>>[]} */
+    const rows = [];
+    let next = 0;
+    // Eight tasks at a time: the merge check of an applied task runs several git commands.
+    const worker = async () => {
+      while (next < ids.length) {
+        const taskId = ids[next++];
+        // A task whose files cannot be read is left out, so the rest of the list still shows.
+        try {
+          rows.push(await taskRow(taskId));
+        } catch (err) {
+          log(`작업 목록에서 뺌 ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker));
+    const tasks = rows.filter((row) => row !== null);
     tasks.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     return tasks;
   }
@@ -301,7 +320,8 @@ export async function createDashboardServer(options) {
       }
       const detail = /^\/api\/tasks\/([^/]+)$/.exec(pathname);
       if (detail) {
-        const taskId = decodeURIComponent(detail[1]);
+        // Task ids hold only characters that are never escaped, so the segment is used as is.
+        const taskId = detail[1];
         if (!(await exists(taskPaths(home, taskId).dir))) return fail(res, 404, 'E_NOT_FOUND', '작업이 없음');
         return json(res, 200, { ok: true, ...(await taskDetail(taskId)) });
       }
@@ -315,7 +335,7 @@ export async function createDashboardServer(options) {
       }
       const action = /^\/api\/tasks\/([^/]+)\/(discard|judge|path-check|probe-permit)$/.exec(pathname);
       if (!action) return fail(res, 404, 'E_NOT_FOUND', '경로가 없음');
-      const taskId = decodeURIComponent(action[1]);
+      const taskId = action[1];
       if (!(await exists(taskPaths(home, taskId).dir))) return fail(res, 404, 'E_NOT_FOUND', '작업이 없음');
       const body = /** @type {any} */ (await readBody(req));
       if (action[2] === 'probe-permit') {

@@ -415,6 +415,19 @@ async function api(path, init) {
   return body;
 }
 
+/** Requests that draw the page, numbered: only the answer to the latest one draws. */
+let draws = 0;
+/**
+ * GET what the page draws from; null when a later request started meanwhile, so an older answer
+ * that arrives late never covers a newer one.
+ * @param {string} path
+ */
+async function latestOnly(path) {
+  const n = ++draws;
+  const body = await api(path);
+  return n === draws ? body : null;
+}
+
 /** @param {string} path @param {unknown} body */
 const post = (path, body) =>
   api(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-heirloom-token': TOKEN }, body: JSON.stringify(body) });
@@ -468,7 +481,7 @@ function showBanner(tone, title, description, action) {
     bannerSlot,
     h(
       'div',
-      { class: c.root, role: 'status' },
+      { class: c.root, role: tone === 'critical' ? 'alert' : 'status' },
       h(
         'div',
         { class: 'seed-page-banner__content' },
@@ -633,7 +646,8 @@ const taskRow = (t, worktree, folder = true) =>
 const isDone = (t) => FINISHED.has(t.state) || t.merged === true;
 
 async function renderOverview() {
-  const data = await api('/api/tasks');
+  const data = await latestOnly('/api/tasks');
+  if (!data) return;
   // With more than one repository: a filter, and while it shows them all, rows under their repository.
   const repos = listRepos([...data.tasks.map((/** @type {any} */ t) => ({ repoId: t.repoId, root: t.repoRoot })), ...data.unhanded.map((/** @type {any} */ c) => ({ repoId: c.repoId, root: c.path }))]);
   const many = repos.size > 1;
@@ -856,18 +870,39 @@ function redesignCallout(repeated) {
   );
 }
 
+/** States in which a task has ended; the server takes a discard in every other one. */
+const ENDED = new Set(['discarded', 'expired', 'merged']);
+
 const discardButton = button(BUTTON.critical, '작업 폐기', () => void discardTask());
-/** Discard is rare and cannot be undone: folded under 위험 영역 at the end of 작업 정보, away from the judgment. */
+/**
+ * Discard is rare and cannot be undone: folded under 위험 영역 at the end of 작업 정보 on the
+ * judgment screen, of 개요 on any other screen of a task that has not ended.
+ */
 const discardSection = fold(
   { title: '위험 영역', class: 'hl-x-danger' },
   h('div', { class: 'hl-stack-tight' }, h('div', { class: 'hl-row' }, discardButton), h('p', { class: 'hl-muted hl-small' }, '이 인계를 끝냅니다. 폐기한 작업은 판정하거나 반영할 수 없습니다.')),
 );
 
 async function discardTask() {
-  if (!judge) return;
   const j = judge;
+  const taskId = (j?.task ?? latest)?.taskId;
+  if (!taskId) return;
   if (!(await confirmDialog({ title: '이 인계를 폐기할까요?', description: '폐기한 작업은 판정하거나 반영할 수 없습니다.', confirm: '폐기', danger: true }))) return;
-  await judgeStep(j, '폐기 실패', '작업을 폐기했습니다', () => post(`/api/tasks/${encodeURIComponent(j.task.taskId)}/discard`, { reason: 'user' }));
+  const work = () => post(`/api/tasks/${encodeURIComponent(taskId)}/discard`, { reason: 'user' });
+  if (j) {
+    await judgeStep(j, '폐기 실패', '작업을 폐기했습니다', work);
+    return;
+  }
+  discardButton.disabled = true;
+  clearBanner();
+  try {
+    await work();
+    notify('작업을 폐기했습니다');
+    await loadTask(taskId, { force: true });
+  } catch (err) {
+    showBanner('critical', '폐기 실패', /** @type {Error} */ (err).message);
+  }
+  discardButton.disabled = false;
 }
 
 /** @param {any} task */
@@ -1031,6 +1066,9 @@ const EXPLAIN_TABS = [
 
 /** Sections that became part of another tab, for links made before they were merged. @type {Record<string, ExplainTab>} */
 const MERGED_TABS = { flow: 'compare', lanes: 'compare', extra: 'steps' };
+
+/** Every tab's label: the sections, then 작업 정보 outside their order. */
+const TAB_LABEL = /** @type {Record<ExplainTab, string>} */ ({ ...Object.fromEntries(EXPLAIN_TABS), info: '작업 정보' });
 
 /** Verdicts per item kind as the server takes them, with their label and pill tone. @type {Record<'step' | 'unexplained', [string, string, string][]>} */
 const VERDICT_OPTIONS = {
@@ -1516,6 +1554,36 @@ const TRANSITION_LABEL = {
   after: { same: '그대로인 전이', added: '새로 생긴 전이' },
 };
 
+const measure = /** @type {CanvasRenderingContext2D} */ (document.createElement('canvas').getContext('2d'));
+/**
+ * A state's name in lines no wider than `width` as the diagram draws it: broken at spaces, and a
+ * word wider than that cut where it stops fitting.
+ * @param {string} label @param {number} width
+ */
+function stateLines(label, width) {
+  measure.font = `600 14px ${getComputedStyle(main).fontFamily}`;
+  const fits = (/** @type {string} */ text) => measure.measureText(text).width <= width;
+  /** @type {string[]} */
+  const lines = [];
+  for (const word of label.trim().split(/\s+/)) {
+    const last = lines.at(-1);
+    if (last !== undefined && fits(`${last} ${word}`)) {
+      lines[lines.length - 1] = `${last} ${word}`;
+      continue;
+    }
+    let line = '';
+    for (const ch of word) {
+      if (line && !fits(line + ch)) {
+        lines.push(line);
+        line = '';
+      }
+      line += ch;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
 /** States in a row, in the given order; adjacent forward transitions straight, others as arcs. @param {JudgeForm} f @param {any} c */
 function compareStates(f, c) {
   const side = f.side;
@@ -1526,7 +1594,10 @@ function compareStates(f, c) {
   /** @type {any[]} */
   const ts = c.transitions.filter((/** @type {any} */ t) => idx.has(t.from) && idx.has(t.to) && shown.includes(t.change));
   const W = Math.min(220, Math.max(112, ...states.map((s) => [...s.label].length * 15 + 28)));
-  const H = 48;
+  // A name wider than the widest box goes on more lines, and every box grows to the most lines.
+  const lines = states.map((s) => stateLines(s.label, W - 28));
+  const LINE = 18;
+  const H = 48 + (Math.max(...lines.map((l) => l.length)) - 1) * LINE;
   const GAP = 60;
   const PAD = 16;
   /** @param {any} t */
@@ -1598,7 +1669,11 @@ function compareStates(f, c) {
         'g',
         {},
         svgEl('rect', { x: left(i), y, width: W, height: H, rx: 10, class: `hl-x-st${s.end ? ' hl-x-st--end' : ''}` }),
-        svgEl('text', { x: left(i) + W / 2, y: y + H / 2 + 5, 'text-anchor': 'middle', class: 'hl-x-st-label' }, s.label),
+        svgEl(
+          'text',
+          { x: left(i) + W / 2, y: y + H / 2 + 5 - ((lines[i].length - 1) * LINE) / 2, 'text-anchor': 'middle', class: 'hl-x-st-label' },
+          ...(lines[i].length === 1 ? [s.label] : lines[i].map((line, k) => svgEl('tspan', { x: left(i) + W / 2, dy: k ? LINE : 0 }, line))),
+        ),
       ),
     ),
   );
@@ -1915,6 +1990,9 @@ function drawStepNav(f) {
   /** @type {Record<string, string>} */
   const tone = { understood: 'ok', question: 'ask', revert: 'back', checked: 'ok', ask: 'ask' };
   const items = allItems(f);
+  const shown = JSON.stringify([f.step, items.map((item) => [verdictOf(f, item), !itemMissing(f, item)])]);
+  if (nav.dataset.shown === shown) return;
+  nav.dataset.shown = shown;
   const steps = f.task.judge.steps.length;
   /** @param {JudgedItem} item @param {number} i */
   const button = (item, i) => {
@@ -1940,6 +2018,7 @@ function drawStepNav(f) {
     items.slice(0, steps).map(button),
     items.length > steps ? [h('span', { class: 'hl-x-stepnav-sep', 'aria-hidden': 'true' }), h('span', { class: 'hl-x-stepnav-label' }, '설명 안 된 줄'), items.slice(steps).map((item, k) => button(item, steps + k))] : null,
   );
+  noKeyboard(nav);
 }
 
 /** A step's before and after, as the agent wrote them. @param {any} s */
@@ -2279,7 +2358,7 @@ function newJudgeForm(task) {
       nav: h('nav', { class: 'hl-x-nav', 'aria-label': '인계 섹션' }),
       tabs: h('div', { class: TABS.list, role: 'tablist', 'aria-label': '인계 섹션' }),
       tabIndicator: h('div', { class: TABS.indicator, 'aria-hidden': 'true' }),
-      panel: h('section', { class: 'hl-x-panel', id: 'explain-panel' }),
+      panel: h('section', { class: 'hl-x-panel', role: 'tabpanel', id: 'explain-panel' }),
       scroller: h('div', { class: 'hl-x-scroller' }),
       prev: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'prev' })),
       next: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'next' })),
@@ -2373,8 +2452,8 @@ const panelHead = (f, title, under) =>
   );
 
 /**
- * The judgment screen is used with a pointer only: its controls take no keyboard focus. Text
- * fields keep it, since typing needs it, and so do the lines of 줄 짚기.
+ * The judgment screen is used with a pointer only: its controls, the lines of 줄 짚기 among them,
+ * take no keyboard focus. Text fields keep it, since typing needs it.
  * @param {ParentNode} root
  */
 function noKeyboard(root) {
@@ -2390,23 +2469,28 @@ function goTab(f, tab) {
   f.el.tabs.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-/** Tab badges, progress, prev/next and the save button: everything that follows the form. @param {JudgeForm} f */
+/**
+ * Tab badges, progress, prev/next and the save button: everything that follows the form. It runs
+ * on every keystroke, so it changes only what changed.
+ * @param {JudgeForm} f
+ */
 function refreshChrome(f) {
   const all = progressOf(f);
-  const count = progressRing(all);
   const attention = attentionCount(latest);
   const empty = nothingToRecord(f.task.judge);
-  /** @param {ExplainTab} id @param {string} label */
-  const tabButton = (id, label) =>
-    h(
-      'button',
-      { type: 'button', role: 'tab', class: TABS.trigger, 'aria-selected': String(f.tab === id), 'data-key': `tab:${id}`, 'data-tab': id, 'data-empty': id === 'decision' && empty, onclick: () => goTab(f, id) },
-      label,
-      id === 'steps' ? count : id === 'decision' && empty ? badge('neutral', '0') : id === 'info' && attention ? badge('warning', `확인 ${attention}`) : null,
-    );
-  replace(f.el.tabs, EXPLAIN_TABS.map(([id, label]) => tabButton(id, label)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info', '작업 정보'), f.el.tabIndicator);
-  replace(f.el.nav, navTitle(f.task.judge.summary), f.el.tabs);
-  window.requestAnimationFrame(() => positionIndicator(f.el.tabs, f.el.tabIndicator));
+  let moved = false;
+  for (const tab of /** @type {NodeListOf<HTMLElement>} */ (f.el.tabs.querySelectorAll('[role="tab"]'))) {
+    const id = /** @type {ExplainTab} */ (tab.dataset.tab);
+    const selected = String(f.tab === id);
+    const mark = id === 'steps' ? `${all.done}/${all.total}` : id === 'decision' && empty ? '0' : id === 'info' && attention ? `확인 ${attention}` : '';
+    tab.toggleAttribute('data-empty', id === 'decision' && empty);
+    if (tab.getAttribute('aria-selected') === selected && tab.dataset.mark === mark) continue;
+    moved = true;
+    tab.setAttribute('aria-selected', selected);
+    tab.dataset.mark = mark;
+    replace(tab, TAB_LABEL[id], id === 'steps' ? progressRing(all) : mark ? badge(id === 'info' ? 'warning' : 'neutral', mark) : null);
+  }
+  if (moved) window.requestAnimationFrame(() => positionIndicator(f.el.tabs, f.el.tabIndicator));
   drawStepNav(f);
   const why = judgeBlockers(f);
   const outcome = outcomeOf(f);
@@ -2427,8 +2511,6 @@ function refreshChrome(f) {
   f.el.next.textContent = next ? `${next.label} →` : '다음';
   f.el.next.disabled = !next;
   discardButton.disabled = f.busy;
-  noKeyboard(f.el.nav);
-  noKeyboard(f.el.panel);
 }
 
 /**
@@ -2438,8 +2520,13 @@ function refreshChrome(f) {
  */
 function showSaveHelp(f, open) {
   const on = open && f.el.save.disabled && f.el.saveWhy.textContent !== '';
-  f.el.saveHelp.hidden = !on;
-  f.el.saveHelp.querySelector('.seed-help-bubble__content')?.toggleAttribute('data-open', on);
+  const help = f.el.saveHelp;
+  help.hidden = !on;
+  help.querySelector('.seed-help-bubble__content')?.toggleAttribute('data-open', on);
+  // On a narrow window the button can sit at the left edge: the bubble moves right into the window.
+  help.style.removeProperty('--hl-help-shift');
+  const over = on ? 8 - help.getBoundingClientRect().left : 0;
+  if (over > 0) help.style.setProperty('--hl-help-shift', `${over}px`);
 }
 
 /** Redraw the panel and everything around it, keeping focus on the control that had it. @param {JudgeForm} f */
@@ -2449,6 +2536,7 @@ function redraw(f) {
   replace(f.el.panel, PANELS[f.tab](f));
   f.el.panel.setAttribute('aria-label', f.tab === 'info' ? '작업 정보' : EXPLAIN_TABS[tabPosition(f)][1]);
   refreshChrome(f);
+  noKeyboard(f.el.panel);
   if (focused) /** @type {HTMLElement | null} */ (document.querySelector(`[data-key="${CSS.escape(focused)}"]`))?.focus();
 }
 
@@ -2464,6 +2552,11 @@ function explainScreen(f) {
   f.el.prev.addEventListener('click', () => move(-1));
   f.el.next.addEventListener('click', () => move(1));
   f.el.save.addEventListener('click', () => void saveJudgment());
+  /** @param {ExplainTab} id */
+  const tabButton = (id) => h('button', { type: 'button', role: 'tab', class: TABS.trigger, 'aria-controls': f.el.panel.id, 'data-key': `tab:${id}`, 'data-tab': id, onclick: () => goTab(f, id) });
+  replace(f.el.tabs, EXPLAIN_TABS.map(([id]) => tabButton(id)), h('span', { class: 'hl-x-tabs-sep', 'aria-hidden': 'true' }), tabButton('info'), f.el.tabIndicator);
+  replace(f.el.nav, navTitle(j.summary), f.el.tabs);
+  noKeyboard(f.el.nav);
   const arrow = document.createElementNS(SVG_NS, 'svg');
   arrow.setAttribute('class', 'seed-help-bubble__arrowTip');
   arrow.setAttribute('viewBox', '0 0 12 8');
@@ -2657,8 +2750,8 @@ const screenRoot = h('div', { class: 'hl-x' }, screen.head, screen.nav, screen.s
 let tabIds = [];
 /** @type {TabId} */
 let activeTab = /** @type {TabId} */ (window.location.hash.slice(1) || 'overview');
-/** Whether the URL named a tab, so the screen does not jump away from it. */
-const activeTabChosen = Boolean(window.location.hash.slice(1));
+/** Whether the URL named a tab or the person picked one, so the screen does not jump away from it. */
+let activeTabChosen = Boolean(window.location.hash.slice(1));
 
 /** @param {TabId} id @returns {Child} */
 function tabLabel(id) {
@@ -2702,7 +2795,10 @@ function drawTabs(ids) {
   tabIds = ids;
   const triggers = ids.map((id) => {
     const trigger = h('button', { type: 'button', role: 'tab', class: TABS.trigger, id: `tab-${id}`, 'aria-controls': `panel-${id}`, 'data-tab': id }, tabLabel(id));
-    trigger.addEventListener('click', () => selectTab(id));
+    trigger.addEventListener('click', () => {
+      activeTabChosen = true;
+      selectTab(id);
+    });
     return trigger;
   });
   replace(tabList, triggers, tabIndicator);
@@ -2740,6 +2836,7 @@ function drawStatic(task) {
     task.judge?.ready === false && task.state === 'awaiting_approval' ? missingExplanation() : null,
     noticesBlock(task, { notes: true }),
     boundaryCard(task),
+    ENDED.has(task.state) ? null : discardSection,
   );
   refreshTabLabels();
 }
@@ -2767,6 +2864,7 @@ function missingExplanation() {
 function drawForm(task) {
   if (task.judge?.ready && task.state === 'awaiting_approval' && task.input) {
     const f = newJudgeForm(task);
+    restoreJudgment(f);
     judge = f;
     taskScreenMode(true);
     replace(main, explainScreen(f));
@@ -2779,18 +2877,26 @@ function drawForm(task) {
   if (!main.contains(screenRoot)) replace(main, screenRoot);
   if (task.probePermit?.pending) {
     replace(panels.approval);
-    replace(panels.permit, permitPanel(task));
+    // The same request stays as drawn, so a reason being typed keeps its focus.
+    if (panels.permit.dataset.request !== task.probePermit.request.sha256) {
+      replace(panels.permit, permitPanel(task));
+      panels.permit.dataset.request = task.probePermit.request.sha256;
+    }
     drawTabs(['overview', 'permit']);
     if (!activeTabChosen) selectTab('permit');
     return;
   }
   replace(panels.permit);
+  delete panels.permit.dataset.request;
   const card = judgmentSummaryCard(task);
   const pr = prLink(task);
   replace(panels.approval, card, APPLYING.has(task.state) ? callout('informative', '다음 단계: 반영 요청', APPLY_HINT) : null, pr);
   drawTabs(card || pr ? ['overview', 'approval'] : ['overview']);
   if (card && !activeTabChosen) selectTab('approval');
 }
+
+/** Whether a load that a later one overtook was forced: the later one is forced in its place. */
+let forcing = false;
 
 /**
  * Fetch the task and redraw. The judgment form is rebuilt only when nothing is being
@@ -2799,7 +2905,11 @@ function drawForm(task) {
  * @param {{ force?: boolean }} [options]
  */
 async function loadTask(taskId, { force = false } = {}) {
-  const task = await api(`/api/tasks/${encodeURIComponent(taskId)}`);
+  forcing ||= force;
+  const task = await latestOnly(`/api/tasks/${encodeURIComponent(taskId)}`);
+  if (!task) return;
+  force = forcing;
+  forcing = false;
   latest = task;
   const active = judge;
   const shown = active?.task;
@@ -2834,6 +2944,38 @@ const route = /^\/r\/[^/]+\/w\/[^/]+\/t\/([^/]+)$/.exec(window.location.pathname
 const currentTask = route ? decodeURIComponent(route[1]) : null;
 document.title = currentTask ? `인계 검토 · Heirloom` : '전체 목록 · Heirloom';
 
+/**
+ * What the person chose or typed and has not sent: the judgment, or a denial reason. The browser
+ * asks before the page goes with it, and this tab keeps it, so the next load of the same task
+ * brings it back (after a reload or a restart of the server).
+ */
+const unsaved = () => Boolean(judge?.dirty || permitReason.text.trim());
+const UNSAVED_KEY = `heirloom:unsaved:${currentTask}`;
+const FORM_MAPS = /** @type {const} */ (['verdicts', 'reasons', 'specChoices', 'keeps', 'retires', 'discussions']);
+/** @type {any} */
+let kept = currentTask ? JSON.parse(sessionStorage.getItem(UNSAVED_KEY) ?? 'null') : null;
+sessionStorage.removeItem(UNSAVED_KEY);
+if (kept?.permit) permitReason = kept.permit;
+/** Set when the page reloads on purpose with the input kept. */
+let leaving = false;
+window.addEventListener('beforeunload', (ev) => {
+  if (!leaving && unsaved()) ev.preventDefault();
+});
+window.addEventListener('pagehide', () => {
+  if (!currentTask || !unsaved()) return;
+  const f = judge?.dirty ? judge : null;
+  const form = f && { draftSha256: f.task.draftSha256, afterMerge: f.afterMerge, owner: f.owner, ...Object.fromEntries(FORM_MAPS.map((n) => [n, [...f[n]]])) };
+  sessionStorage.setItem(UNSAVED_KEY, JSON.stringify({ permit: permitReason, judge: form }));
+});
+
+/** Put the judgment kept before a reload back into a new form of the same draft, once. @param {JudgeForm} f */
+function restoreJudgment(f) {
+  const k = kept?.judge;
+  if (!k || k.draftSha256 !== f.task.draftSha256) return;
+  kept = null;
+  Object.assign(f, { afterMerge: k.afterMerge, owner: k.owner, dirty: true, ...Object.fromEntries(FORM_MAPS.map((n) => [n, new Map(k[n])])) });
+}
+
 /** @type {number | undefined} */
 let refreshTimer;
 function scheduleRefresh() {
@@ -2861,14 +3003,17 @@ events.addEventListener('error', () => {
 events.addEventListener('open', () => {
   if (!disconnected) return;
   disconnected = false;
-  // A restarted server has a new session token: reload unless the human is editing.
-  if (!judge?.dirty) {
+  // A restarted server has a new session token: reload, but not under a person who is typing.
+  if (!unsaved()) {
     window.location.reload();
     return;
   }
-  showBanner('informative', '서버에 다시 연결됨', '서버가 다시 시작됐을 수 있습니다. 판정한 내용을 따로 적어 둔 뒤 화면을 새로 고치세요.', {
+  showBanner('informative', '서버에 다시 연결됨', '서버가 다시 시작됐을 수 있습니다. 화면을 새로 고쳐도 작성 중인 내용은 남습니다.', {
     label: '새로 고침',
-    onclick: () => window.location.reload(),
+    onclick: () => {
+      leaving = true;
+      window.location.reload();
+    },
   });
 });
 
