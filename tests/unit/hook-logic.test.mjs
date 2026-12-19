@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { access } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +12,7 @@ import { repoInfo } from '../../skills/using-heirloom/lib/git.mjs';
 import { resolveIds, taskIdFor } from '../../skills/using-heirloom/lib/ids.mjs';
 import { appendEvent } from '../../skills/using-heirloom/lib/events.mjs';
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
+import { taskKey, updateIndex } from '../../skills/using-heirloom/lib/store.mjs';
 import { computeSourceState } from '../../skills/using-heirloom/lib/state.mjs';
 import { writeRecord } from '../../skills/using-heirloom/lib/records.mjs';
 import { approvedTask } from '../helpers/handoff-fixture.mjs';
@@ -247,4 +249,33 @@ test('session context: lists commit message guides', async () => {
   const context = await buildSessionContext({ cwd: repo.dir, home, pluginRoot: PLUGIN_ROOT });
   assert.match(context, /\.gitmessage/);
   assert.match(context, /CONTRIBUTING\.md/);
+});
+
+test('session context: hundreds of tasks in one worktree do not hit the open-file limit (256 on macOS)', { skip: process.platform === 'win32' && 'no ulimit' }, async () => {
+  const { repo, home } = await workRepo();
+  const { worktreeId } = await resolveIds(home, await repoInfo(repo.dir));
+  const at = '2026-11-12T00:00:00.000Z';
+  const prefix = [
+    { type: 'prepared', sourceHash: `sha256:${'b'.repeat(64)}`, attempt: 1, at },
+    { type: 'draft_checked', ok: true, at },
+    { type: 'awaiting_approval', at },
+  ];
+  /** @type {Record<string, string>} */
+  const tasks = {};
+  for (let i = 0; i < 400; i += 1) {
+    const taskId = `t-20261101-${String(i).padStart(8, '0')}`;
+    const last = i % 4 ? { type: 'returned', outcome: 'reverted', items: [{ id: 's1', title: `단계${i}`, verdict: 'revert', reason: '이유' }], at } : { type: 'discarded', at };
+    const file = taskPaths(home, taskId).events;
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, [...prefix, last].map((e) => `${JSON.stringify(e)}\n`).join(''));
+    tasks[taskKey({ worktreeId, branch: `b${i}`, specRef: null })] = taskId;
+  }
+  await updateIndex(home, (index) => void Object.assign(index.tasks, tasks));
+
+  const script = `import { buildSessionContext } from ${JSON.stringify(path.join(PLUGIN_ROOT, 'skills/using-heirloom/lib/session-context.mjs'))};
+process.stdout.write(await buildSessionContext({ cwd: ${JSON.stringify(repo.dir)}, home: ${JSON.stringify(home)}, pluginRoot: ${JSON.stringify(PLUGIN_ROOT)}, budgetMs: 60000 }));`;
+  const context = execFileSync('sh', ['-c', 'ulimit -n 256 && exec "$0" --input-type=module -e "$1"', process.execPath, script], { encoding: 'utf8' });
+  const project = context.slice(context.lastIndexOf('<heirloom-project>'));
+  assert.doesNotMatch(project, /프로젝트 맥락을 읽지 못했다/);
+  assert.equal(project.match(/: 사람이 판정에서 되돌림\(단계\d+ 되돌림: 이유\)/g)?.length, 300);
 });
