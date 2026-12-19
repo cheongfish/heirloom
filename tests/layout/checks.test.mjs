@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import {
+  SKILL_MD_MAX_BYTES,
+  checkSkillDocs,
   checkSkillFrontmatter,
   checkImports,
   checkNoDevFiles,
@@ -40,6 +42,20 @@ test('frontmatter: valid skills pass', async (t) => {
   });
   t.after(() => rm(root, { recursive: true, force: true }));
   assert.deepEqual(await checkSkillFrontmatter(root), []);
+});
+
+test('skill docs: an oversized SKILL.md and a reference that is not in the skill are reported', async (t) => {
+  const root = await fixture({
+    'skills/prepare-handoff/SKILL.md': `${skillMd('prepare-handoff')}Read references/compare.md and references/missing.md.\n`,
+    'skills/prepare-handoff/references/compare.md': 'See references/compare.md.\n',
+    'skills/apply-approval/SKILL.md': `${skillMd('apply-approval')}${'x'.repeat(SKILL_MD_MAX_BYTES)}\n`,
+    'skills/recall-context/SKILL.md': skillMd('recall-context'),
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const errors = await checkSkillDocs(root);
+  assert.equal(errors.length, 2, errors.join('\n'));
+  assert.match(errors[0], /^apply-approval: SKILL\.md is \d+ bytes, over 16384/);
+  assert.equal(errors[1], 'skills/prepare-handoff/SKILL.md: names references/missing.md, which is not in skills/prepare-handoff');
 });
 
 test('frontmatter: missing SKILL.md, name mismatch, empty description, heirloom prefix', async (t) => {

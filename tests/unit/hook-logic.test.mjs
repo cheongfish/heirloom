@@ -167,6 +167,15 @@ test('session context: convention only outside a git repository', async () => {
   assert.doesNotMatch(context, /^<heirloom-project>$/m);
 });
 
+test('session context: names the skills folder, so `<this skill>` in a SKILL.md resolves without a search', async () => {
+  const dir = await tempDir('plain');
+  const context = await buildSessionContext({ cwd: dir, home: dir, pluginRoot: PLUGIN_ROOT });
+  const convention = /** @type {string} */ (/<heirloom-convention>([\s\S]*)<\/heirloom-convention>/.exec(context)?.[1]);
+  const lines = convention.split('\n').filter((l) => l.includes(path.join(PLUGIN_ROOT, 'skills')));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /<this skill>/);
+});
+
 test('session context: rules, no scope from records before the pivot, pending tasks', async () => {
   const { upstream, repo, home } = await workRepo();
   // Schema 1 records are past records since the pivot: they give no scope (pivot 7).

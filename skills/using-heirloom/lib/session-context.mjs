@@ -148,7 +148,7 @@ async function projectSection(repo, home) {
           continue;
         }
         if (await prImpossible(home, taskId)) pending.push(`- ${taskId}: 기록 파일을 썼고 PR·MR은 만들 수 없음(지원하지 않는 원격) → 사용자가 직접 머지한다. 대상 브랜치에 머지되면 이 목록에서 빠진다.`);
-        else pending.push(`- ${taskId}: 기록 파일을 썼지만 PR이 아직 없음 → apply-approval 스킬로 이어서 처리한다.`);
+        else pending.push(`- ${taskId}: 기록 파일을 썼지만 PR이 아직 없음 → 사용자에게 알리고, 요청하면 apply-approval 스킬로 이어서 처리한다.`);
       }
       else if (state === 'stale') pending.push(`- ${taskId}: 판정 이후 코드가 바뀜(재확인 필요) → prepare-handoff를 다시 실행하면 설명이나 가리키는 코드가 달라진 단계만 다시 판정받는다. 기존 판정은 보존된다.`);
       else if (state === 'awaiting_approval') pending.push(`- ${taskId}: 대시보드에서 사람의 승인을 기다리는 중.`);
@@ -168,8 +168,8 @@ async function projectSection(repo, home) {
       else if (state === 'returned') {
         const returned = /** @type {any} */ (events.filter((e) => e.type === 'returned').at(-1));
         const why = (returned?.items ?? []).map((/** @type {any} */ i) => `${i.title ?? i.id} ${VERDICT_LABEL[i.verdict] ?? i.verdict}${i.spec ? `(spec: ${SPEC_LABEL[i.spec] ?? i.spec})` : ''}${i.reason ? `: ${i.reason}` : ''}`).join('; ');
-        if (returned?.outcome === 'asked') pending.push(`- ${taskId}: 사람이 설명에 질문을 남김(${why}) → 설명 초안을 고쳐 답한 뒤 prepare-handoff를 다시 실행한다.`);
-        else pending.push(`- ${taskId}: 사람이 판정에서 되돌림(${why}) → 코드와 spec을 고친 뒤 prepare-handoff를 다시 실행한다.`);
+        if (returned?.outcome === 'asked') pending.push(`- ${taskId}: 사람이 설명에 질문을 남김(${why}) → 사용자에게 알리고, 요청하면 설명 초안을 고쳐 답한 뒤 prepare-handoff를 다시 실행한다.`);
+        else pending.push(`- ${taskId}: 사람이 판정에서 되돌림(${why}) → 사용자에게 알리고, 요청하면 코드와 spec을 고친 뒤 prepare-handoff를 다시 실행한다.`);
       }
     }
     if (pending.length) lines.push('', '## 이 작업 트리의 미처리 인계', ...pending);
@@ -192,7 +192,8 @@ export async function buildSessionContext({ cwd, home, pluginRoot, budgetMs = 25
   } catch {
     convention = 'Heirloom 규약 파일(skills/using-heirloom/SKILL.md)을 읽지 못했다.';
   }
-  const parts = [`<heirloom-convention>\n${convention}\n</heirloom-convention>`];
+  const skillDir = `SKILL.md의 \`<this skill>\`은 ${path.join(pluginRoot, 'skills', '<스킬 이름>')} 폴더다.`;
+  const parts = [`<heirloom-convention>\n${convention}\n\n${skillDir}\n</heirloom-convention>`];
   const repo = repoInfo(cwd);
   repo.catch(() => {});
   try {

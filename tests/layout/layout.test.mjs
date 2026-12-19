@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { checkSkillFrontmatter, checkImports, checkNoDevFiles, checkSignUsage, checkVendoredSeed } from './checks.mjs';
+import { checkSkillDocs, checkSkillFrontmatter, checkImports, checkNoDevFiles, checkSignUsage, checkVendoredSeed } from './checks.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -12,6 +12,10 @@ const MVP_SKILLS = ['apply-approval', 'prepare-handoff', 'recall-context', 'usin
 
 test('repository: SKILL.md frontmatter is valid', async () => {
   assert.deepEqual(await checkSkillFrontmatter(ROOT), []);
+});
+
+test('repository: SKILL.md files stay small and the references they name exist', async () => {
+  assert.deepEqual(await checkSkillDocs(ROOT), []);
 });
 
 test('repository: imports under skills/ are relative and resolvable, or node: builtins', async () => {

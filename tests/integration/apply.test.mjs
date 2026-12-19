@@ -140,7 +140,7 @@ test('a missed approval event is recovered: the pending list and the session sta
 
   await applyAny({ home: t.home, taskId: t.taskId });
   assert.deepEqual((await listPendingApprovals({ home: t.home, cwd: t.repo.dir })).map((p) => p.state), ['applied']);
-  assert.match(await buildSessionContext({ cwd: t.repo.dir, home: t.home, pluginRoot: ROOT }), /PR이 아직 없음/);
+  assert.match(await buildSessionContext({ cwd: t.repo.dir, home: t.home, pluginRoot: ROOT }), /PR이 아직 없음 → 사용자에게 알리고, 요청하면 apply-approval/, 'a new session waits for the user before it opens the PR');
 
   await completePr({ home: t.home, taskId: t.taskId, prUrl: 'https://github.com/acme/widgets/pull/7' });
   assert.deepEqual(await listPendingApprovals({ home: t.home, cwd: t.repo.dir }), []);

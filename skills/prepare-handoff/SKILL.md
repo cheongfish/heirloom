@@ -22,34 +22,20 @@ Read the result:
 
 - `alreadyPrepared: true`, `state` `awaiting_approval` or later: report the existing handoff and stop without drafting.
 - `alreadyPrepared: true`, `state` `returned`: nothing changed since the person reverted a step. Fix what `previousJudgment` lists first, then run this skill again.
-- Non-null `previousJudgment`: the last judgment sent the work back (`outcome: "returned"`) or asked about the explanation (`outcome: "asked"`). Each entry of `returned` is a step (`kind: "step"`) or an unexplained change (`kind: "unexplained"`, with `loc`), with the person's `reason`:
-  - `verdict: "revert"`: the step describes code that is wrong. Change the code, then explain the new code in a step with the same `id`. `timesReturned` counts how often that step has been reverted; at 2 or more, the fixes are not converging: before another round, report it to the user and recommend agreeing on the design of that behavior first, and continue only when the user says how.
-  - `verdict: "question"`: the person did not follow the step. The code may stay. Rewrite the step so it answers the question, keep its `id`, and put a direct answer in `reply`. After an `asked` judgment, `prepare` starts a new round for the same code.
-  - `verdict: "ask"` (unexplained change): the person wants these lines explained. Add a step whose `locs` cover them, or extend an existing step.
-  - When a reverted step cited the spec, `spec.choice` says what the spec becomes, and `spec.parts` lists the cited lines:
-    - `spec-wrong`: the behavior should never have been there. Fix or remove the cited lines and leave one line `거절: <reason>` in their place.
-    - `defer`: right, but not in this change. Mark the cited lines themselves with `보류: <follow-up issue, or the reason>`.
-    - `snapshot`: leave the spec alone; the PR paragraph will say the cited part is not implemented.
-
-    For `spec-wrong` and `defer`, submit refuses the draft while the cited lines are still there word for word: change text inside the cited lines, not only next to them. Cite the edited lines (not the old quote) if a step still rests on that spec part.
-
-  - `pathMiss` lists the ids of steps judged in that round whose line the person missed in 줄 짚기 (picking the line where the step's behavior is decided, before the step's body and code open). The outcome stays as judged; you may rewrite such a step so its title and `before`/`after` point more clearly at the code that decides the behavior (name the function or condition), or narrow its `locs` to that code. Do not change the code for it.
-
-  Steps the person understood keep their verdict and are not asked again as long as the step and the code at its locations stay exactly the same: change only what the judgment asks about.
+- Non-null `previousJudgment`: the last judgment sent the work back (`outcome: "returned"`) or asked about the explanation (`outcome: "asked"`). Read `<this skill>/references/rework.md` and handle every entry before drafting.
 - `ok: false`: report `error.message` and `error.hint`; stop. `E_INPUT` (exit 2) requires clarification, not guessing; `E_CONFLICT` (3) means concurrent processing; `E_TRANSIENT` (75) already retried, so do not rerun.
 - Otherwise use `taskId`, `draftPath`, `source.files`, `materials`, `unknowns`, `relatedRecords`, and `reviewMatchesSource`.
-- Non-null `recheck` (`kind: "explanation"`): the work was judged before and changed since. Write a full draft for the current state. Keep the `id` and exact wording of each step that still holds; a step whose words and code did not change keeps its verdict. `recheck.unlinked` lists changed code files no step of the last round pointed at: explain them.
-- Non-null `openPr` with a `recheck`: the PR's judgment no longer covers the code. Before drafting, mark its paragraph: fetch the PR body into a file (`gh pr view <url> --json body -q .body`, or `glab api` for an MR), run `node <apply-approval skill>/scripts/pr-body.mjs --task <taskId> --body-file <file> --rechecking`, and update the PR body with it as `apply-approval` step 4 shows. This changes only Heirloom's paragraph.
+- Non-null `recheck` (`kind: "explanation"`): the work was judged before and changed since. Read `<this skill>/references/rework.md` before drafting. With `openPr` also set, mark the open PR's paragraph first, as that file says.
 - `relatedRecords`: decision records (`id`, `choice`, `scope`) whose `scope` covers a changed file. Read them with `recall-context`. If the change contradicts one, say so in the step that explains that code and in the report, and propose a replacing decision (see "Decision records").
 - `conversation.path` freezes the user's typed messages. If `available: false`, continue with document sources and report `reason`: `no_session` (no recorded session), `ambiguous` (concurrent sessions), `unreadable`, or `empty`.
 
-Only hooks record sessions. Never manufacture conversation input, write `~/.heirloom/` files or call library modules directly. If conversation evidence is needed, the user starts a new session or ends the competing one; then rerun `prepare`.
+Only hooks record sessions. Never manufacture conversation input, write `~/.heirloom/` files other than the draft and the probes file, or call library modules directly. If conversation evidence is needed, the user starts a new session or ends the competing one; then rerun `prepare`.
 
 ## 2. Run probes (optional)
 
 A probe is a command whose output shows what this change does. Heirloom runs every probe on the base (the frozen merge-base) and on the head (the handed-off state, uncommitted changes included), each in a temporary worktree, and records the outputs. A step or the before-and-after view can cite a probe as evidence ("실행 확인"). Probes are optional: a handoff without them is complete. Run them when an observed value makes a step easier to believe, for example a boundary value or a status code.
 
-Write a probes file outside the repository (for example next to `draftPath`):
+Write a probes file next to `draftPath`, outside the repository:
 
 ```json
 {
@@ -68,7 +54,7 @@ Write a probes file outside the repository (for example next to `draftPath`):
 node <this skill>/scripts/probe.mjs --task <taskId> --file <probes file> [--timeout-minutes <n>]
 ```
 
-Nothing runs until the person allows the commands. Commands they allowed before in this repository (exactly the same argument list) run right away. Otherwise the script shows every command in the dashboard and waits for the answer, 8 minutes by default; give the Bash call a longer timeout, or run it in the background if the host wakes you on completion.
+Nothing runs until the person allows the commands. Commands they allowed before in this repository (exactly the same argument list) run right away. Otherwise the script shows every command in the dashboard and waits for the answer, 8 minutes by default. Give the shell call a longer timeout, or run it in the background if the host wakes you on completion. If the host cannot give a shell call more than 8 minutes, pass `--timeout-minutes` below its limit, and handle a `pending` result as the list below says.
 
 - `permission.state: "allowed"`: the probes ran; read `probes` (outputs per side, `sameOutput`), `tests.changed`, `warnings` and `probeSetHash`.
 - `permission.state: "pending"` (`timedOut: true`): no answer yet. Tell the user the dashboard (`permission.dashboardUrl`) waits for their allowance of `permission.commands`, then run the same command again. Do not change the probes file meanwhile: changed commands make a new request.
@@ -130,19 +116,7 @@ Read the diff (`git diff <base.mergeBase>`, plus untracked files in `source.file
 Write the texts in the project's language, for a reader who knows the product but not this code.
 
 - `summary`: one line saying what this work did, in plain words. It titles the task in the dashboard.
-- `compare`: the change seen from outside, before and after, in the form that shows it best. The person reads it one side at a time (수정 전, then 수정 후) next to the code of a flow node, so the changed values must stand out on each side. Pick one `type`:
-
-  | `type` | For | Fields |
-  | --- | --- | --- |
-  | `numberline` | a range on a number that moves (an inclusive or exclusive boundary at the same value does not show; use `table` or `cases` at the boundary values) | `min`, `max`, `unit`?, `before` / `after` (segments `{ to, label }` from `min`, increasing, the last ending at `max`), `marks`? `{ at, label }`, `highlight`? `{ label, before, after }` |
-  | `matrix` | who may do what (roles × actions) | `cols`, `rows` `{ label, cells: [[before, after], …] }` with one cell per column; a cell is `true`/`false` or a short string |
-  | `states` | allowed state transitions | `states` `{ id, label, end? }` in display order, `transitions` `{ from, to, change: "same" \| "added" \| "removed" }` |
-  | `cases` | a few inputs and their results | `cases` `{ title, before, after }` |
-  | `record` | fields of a stored or returned object | `fields` `{ name, before, after }` (`null` = absent) |
-  | `ranking` | an order that changed | `before`, `after` (lists) |
-  | `timeline` | a sequence of steps that changed | `before`, `after` (lists) |
-  | `text` | one message or value | `before`, `after` |
-  | `table` | anything else | `rows` `{ situation, before, after }` |
+- `compare`: the change seen from outside, before and after, in the form that shows it best. The person reads it one side at a time (수정 전, then 수정 후) next to the code of a flow node, so the changed values must stand out on each side. Pick one `type`: `numberline`, `matrix`, `states`, `cases`, `record`, `ranking`, `timeline`, `text` or `table` (anything else). Read `<this skill>/references/compare-types.md` for when each fits and its fields.
 
   `node` (required) names the `flow` node whose code makes the behavior: on the view, and on every row of `table` rows, `cases`, `record` fields and `matrix` rows. Selecting a row shows its node's code before and after the change. A missing `node`, or one that is not in `flow`, is refused.
 
@@ -165,53 +139,7 @@ Sources: documents `{"ref": "<path>", "lines": [from, to], "quote": "<exact text
 
 ### Decision records
 
-A decision later work on this code must keep can be proposed for the person to keep in the repository. Most changes need none; a record every few PRs at most is normal.
-
-```json
-"decisions": [
-  {
-    "id": "k1",
-    "choice": "정확히 5만 원인 주문도 무료 배송이다",
-    "question": "무료 배송 기준에 5만 원을 포함하는가",
-    "scope": ["src/shipping.mjs"],
-    "anchors": [
-      { "file": "src/shipping.mjs", "symbol": "isFreeShipping" },
-      { "file": "test/shipping.test.mjs", "test": "50000 ships free", "plain": "5만 원 주문은 배송비가 0원이다" }
-    ],
-    "replaces": "d-…"
-  }
-]
-```
-
-- `choice`: the decision in one line; `question`: the choice that was open.
-- `anchors` say where the code holds the choice now: a `symbol` in a file, and at least one `test` that locks it, named as the probe run's test results name it and passing on head. So a proposal needs a probe run with `tests`. If no test locks the choice yet, write that test first.
-- Every `test` anchor carries `plain`: what the test asserts, in plain words. The screen shows only how many tests lock the decision, never their paths.
-- `scope`: code globs whose changes must respect the decision. Never Markdown.
-- `replaces`: an existing decision record (`d-…`, schema 2) this choice replaces; it is removed in the same PR.
-- `sources`?: where the choice was stated, as for steps.
-- To propose removing a `possibly-stale` record (see `recall-context`), add `"retires": [{ "id": "d-…", "reason": "<why it no longer holds>" }]`.
-- Records written before 0.4 (schema 1 decisions, axioms) cannot be replaced or retired this way.
-
-The person keeps or drops each proposal, and only when every step is understood.
-
-A decision settled in a PR review or issue discussion, with no trace in code, tests or commits, can be offered as a top-level `discussions` entry:
-
-```json
-"discussions": [
-  {
-    "id": "x1",
-    "url": "https://github.com/<owner>/<repo>/pull/42#discussion_r123",
-    "quote": "<exact sentence from that comment>",
-    "choice": "<the decision in one line>",
-    "scope": ["src/cart/**"],
-    "anchors": [{ "file": "test/cart.test.mjs", "test": "small orders pay full price", "plain": "5개 구매는 정가로 결제된다" }]
-  }
-]
-```
-
-- Only a decision the discussion actually settled, quoted from a human comment. Never your own inference, and never a bare agreement to a proposal.
-- `url`: a comment (`#issuecomment-…`, `#discussion_r…`, `#pullrequestreview-…`, GitLab `#note_…`) or the PR, MR or issue description, in this repository. Submit fetches it with `gh` or `glab` and refuses a quote it does not contain, so those CLIs must be logged in.
-- `anchors`, `scope`, `replaces` follow the same rules as a decision proposal. The person confirms each entry; an unconfirmed one is dropped.
+A decision later work on this code must keep can be proposed for the person to keep in the repository. Most changes need none; a record every few PRs at most is normal. Before you propose one, or offer a decision settled in a PR review or issue discussion, read `<this skill>/references/decision-records.md`.
 
 ## 4. Submit
 
@@ -219,7 +147,7 @@ A decision settled in a PR review or issue discussion, with no trace in code, te
 node <this skill>/scripts/submit-draft.mjs --task <taskId>
 ```
 
-- `E_VERIFY` (exit 4): fix errors at the reported JSON paths and resubmit; stop after two fix rounds and report remaining errors.
+- `E_VERIFY` (exit 4): fix errors at the reported JSON paths and resubmit; stop after two fix rounds and report remaining errors. The task stays `prepared` and needs no cleanup: running this skill again on the same code returns the same `taskId` and `draftPath`, with the draft still in it.
 - `E_CONFLICT` "소스가 바뀜": repeat step 1 (and step 2 if you used probes) and rewrite from the new inputs.
 - Success: `awaiting_approval`; starts the dashboard and attempts browser opening once per task. Use `dashboardUrl`; `browserOpened: false` and `browserNote` explain skipped/failed opening.
 - `dashboardError`: handoff is saved and awaiting approval despite startup failure. Report its message and hint.
@@ -242,7 +170,7 @@ On completion, handle `data.state`:
 | `applied`, `pr_created`, `merged` | Report already applied elsewhere. |
 | `discarded`, `expired` | Report; do not apply. |
 | `stale` | Report code changed during review. After changes finish, rerun this skill for a recheck. |
-| `returned`, `outcome: "returned"` | The person reverted a step; `data.returned` lists the steps and unexplained changes with reasons. Report them, change the code, then rerun this skill. Do not open a PR. If an item's `timesReturned` is 2 or more, stop after reporting and recommend agreeing on the design first, as in step 1. |
+| `returned`, `outcome: "returned"` | The person reverted a step; `data.returned` lists the steps and unexplained changes with reasons. Report them, change the code, then rerun this skill. Do not open a PR. If an item's `timesReturned` is 2 or more, stop after reporting and recommend agreeing on the design first, as `references/rework.md` says. |
 | `returned`, `outcome: "asked"` | The person asked about the explanation; `data.returned` lists the questions. Rerun this skill right away for the same code and answer them in the new draft (step 1, `previousJudgment`). |
 | `timedOut: true`, still `awaiting_approval` | Report no approval yet; it remains applicable later. |
 

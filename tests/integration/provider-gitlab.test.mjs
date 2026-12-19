@@ -10,7 +10,8 @@ import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { approvedTask as judgedAndAccepted } from '../helpers/handoff-fixture.mjs';
+import { SPEC, approvedTask as judgedAndAccepted } from '../helpers/handoff-fixture.mjs';
+import { CART_HEAD, judge, judgedTask } from '../helpers/judge-fixture.mjs';
 import { providerTask } from '../helpers/provider-fixture.mjs';
 import { tempDir } from '../helpers/git-fixture.mjs';
 import { applyApproval, completePr, prTemplateChoice } from '../../skills/using-heirloom/lib/apply.mjs';
@@ -19,6 +20,7 @@ import { deriveState, readEvents } from '../../skills/using-heirloom/lib/events.
 import { taskPaths } from '../../skills/using-heirloom/lib/paths.mjs';
 import { openMergeRequest } from '../../skills/using-heirloom/lib/merge-request.mjs';
 import { checkPrExpiry } from '../../skills/using-heirloom/lib/pr-expiry.mjs';
+import { prepareHandoff } from '../../skills/using-heirloom/lib/prepare.mjs';
 import { buildSessionContext } from '../../skills/using-heirloom/lib/session-context.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -35,12 +37,13 @@ const MR_URL = 'https://gitlab.com/group/sub/widgets/-/merge_requests/7';
 /**
  * A task on a GitLab-looking remote, judged in the dashboard with every question accepted,
  * with a fake glab.
- * @param {{ remote?: string, glab?: { hosts?: string[], mrs?: any[], fail?: string } | null }} [options]
+ * @param {{ remote?: string, glab?: { hosts?: string[], mrs?: any[], fail?: string } | null, keepSpec?: boolean }} [options]
+ *   keepSpec: the judgment keeps the spec, so a later round can hand off the same spec again
  */
-async function approvedTask({ remote = 'git@gitlab.com:group/sub/widgets.git', glab = {} } = {}) {
+async function approvedTask({ remote = 'git@gitlab.com:group/sub/widgets.git', glab = {}, keepSpec = false } = {}) {
   // The probes run node: the PATH of an earlier task in the same test may lack it.
   process.env.PATH = PATH0;
-  const t = await judgedAndAccepted();
+  const t = keepSpec ? await judgedTask().then(async (j) => ({ ...j, judgment: await judge({ home: j.home, taskId: j.taskId, sourceHash: j.sourceHash }) })) : await judgedAndAccepted();
   t.repo.git('remote', 'set-url', 'origin', remote);
   const dir = await tempDir('glab');
   const log = path.join(dir, 'log.jsonl');
@@ -241,6 +244,26 @@ test('open-mr: creates the MR from a body file without a shell; a second run fin
   // After the MR is recorded its body can still be updated, but no new MR is created.
   await completePr({ home: t.home, taskId: t.taskId, prUrl: first.url });
   assert.equal((await openMergeRequest({ home: t.home, taskId: t.taskId, bodyFile, iid: 1 })).action, 'updated');
+  await rejectsWith(openMergeRequest({ home: t.home, taskId: t.taskId, title: 't', bodyFile }), 'E_CONFLICT');
+});
+
+test('open-mr: a recheck round updates the body of the MR the task already opened', async () => {
+  const t = await approvedTask({ keepSpec: true });
+  await applyAny({ home: t.home, taskId: t.taskId });
+  const dir = await tempDir('body');
+  const bodyFile = path.join(dir, 'body.md');
+  await writeFile(bodyFile, '- 요약\n');
+  const mr = await openMergeRequest({ home: t.home, taskId: t.taskId, title: 'feat: a 변경', bodyFile });
+  await completePr({ home: t.home, taskId: t.taskId, prUrl: mr.url });
+
+  await t.repo.write('src/cart.mjs', `${CART_HEAD}export const extra = 1;\n`);
+  const prepared = /** @type {any} */ (await prepareHandoff({ cwd: t.repo.dir, home: t.home, specs: [SPEC] }));
+  assert.equal(prepared.openPr.url, mr.url);
+  assert.equal(prepared.recheck.kind, 'explanation');
+
+  await writeFile(bodyFile, '- 요약\n\n재확인 중\n');
+  assert.deepEqual(await openMergeRequest({ home: t.home, taskId: t.taskId, bodyFile, iid: mr.iid }), { action: 'updated', iid: mr.iid, url: mr.url });
+  assert.equal(JSON.parse(await readFile(t.glabState, 'utf8')).mrs[0].description, '- 요약\n\n재확인 중\n');
   await rejectsWith(openMergeRequest({ home: t.home, taskId: t.taskId, title: 't', bodyFile }), 'E_CONFLICT');
 });
 

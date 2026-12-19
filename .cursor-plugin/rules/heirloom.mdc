@@ -11,6 +11,6 @@ Do not request a handoff for intermediate progress reports, while you wait for t
 
 Work without a spec is handed off too, before any `git push` or pull/merge request: run `prepare-handoff` without `--spec`. Push and open pull/merge requests only through `apply-approval`, after the person's judgment; a guard hook stops a push or PR whose code nobody judged.
 
-Run Heirloom only through the scripts its skills name. Never call its library modules yourself or edit files under `~/.heirloom/`; when a script reports something unavailable, tell the user instead of working around it.
+Run Heirloom only through the scripts its skills name. Never call its library modules yourself. Never create or edit files under `~/.heirloom/`, except the draft at `draftPath` and the probes file that `prepare-handoff` tells you to write. When a script reports something unavailable, tell the user instead of working around it.
 
 The `using-heirloom` skill has the full convention: unknown values, project context and the approval boundary.
