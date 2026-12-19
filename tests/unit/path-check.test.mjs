@@ -101,3 +101,10 @@ test('pickTargets: ties fall to the draft, the same every time', () => {
 test('pickTargets: fewer than two hunks to choose from asks nothing', () => {
   assert.deepEqual(pickTargets({ pool: POOL.slice(0, 1), steps: [step('s1', true, 1)], draftSha256: SHA }), []);
 });
+
+test('changePool: a new file of 300,000 lines is offered as one hunk', () => {
+  const head = Array.from({ length: 300_000 }, (_, i) => `export const v${i} = ${i};`);
+  const huge = new Map([['src/huge.mjs', { path: 'src/huge.mjs', status: /** @type {const} */ ('A'), binary: false, head, hunks: [{ newStart: 1, newCount: head.length, lines: head.map((text, i) => ({ kind: /** @type {const} */ ('add'), text, n: i + 1 })) }] }]]);
+  const pool = changePool(huge);
+  assert.deepEqual(pool.map((p) => [p.file, p.lines[0].n, p.lines.length]), [['src/huge.mjs', 1, 300_000]]);
+});

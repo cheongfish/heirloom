@@ -122,3 +122,10 @@ test('unexplainedChanges: blank lines between or beside step ranges are not unex
   const indent = { path: 'src/x.py', status: 'M', head: ['if a:', 'x = 1', ''], ...parseUnifiedDiff('@@ -2 +2 @@\n-    x = 1\n+x = 1\n@@ -2,0 +3 @@\n+\n') };
   assert.deepEqual(unexplainedChanges(new Map([[indent.path, indent]]), []).map((u) => u.lines), [[2, 2]]);
 });
+
+test('unexplainedChanges: a new file of 300,000 lines is one item spanning the whole file', () => {
+  const text = Array.from({ length: 300_000 }, (_, i) => `export const v${i} = ${i};`);
+  /** @type {any} */
+  const added = { path: 'src/huge.mjs', status: 'A', head: text, hunks: [{ newStart: 1, newCount: text.length, lines: text.map((t, i) => ({ kind: 'add', text: t, n: i + 1 })) }] };
+  assert.deepEqual(unexplainedChanges(new Map([[added.path, added]]), []).map((u) => u.lines), [[1, 300_000]]);
+});
