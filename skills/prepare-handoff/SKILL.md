@@ -43,13 +43,13 @@ Read the result:
 - `relatedRecords`: decision records (`id`, `choice`, `scope`) whose `scope` covers a changed file. Read them with `recall-context`. If the change contradicts one, say so in the step that explains that code and in the report, and propose a replacing decision (see "Decision records").
 - `conversation.path` freezes the user's typed messages. If `available: false`, continue with document sources and report `reason`: `no_session` (no recorded session), `ambiguous` (concurrent sessions), `unreadable`, or `empty`.
 
-Only hooks record sessions. Never manufacture conversation input, write `~/.heirloom/` files or call library modules directly. If conversation evidence is needed, the user starts a new session or ends the competing one; then rerun `prepare`.
+Only hooks record sessions. Never manufacture conversation input, write `~/.heirloom/` files other than the draft and the probes file, or call library modules directly. If conversation evidence is needed, the user starts a new session or ends the competing one; then rerun `prepare`.
 
 ## 2. Run probes (optional)
 
 A probe is a command whose output shows what this change does. Heirloom runs every probe on the base (the frozen merge-base) and on the head (the handed-off state, uncommitted changes included), each in a temporary worktree, and records the outputs. A step or the before-and-after view can cite a probe as evidence ("실행 확인"). Probes are optional: a handoff without them is complete. Run them when an observed value makes a step easier to believe, for example a boundary value or a status code.
 
-Write a probes file outside the repository (for example next to `draftPath`):
+Write a probes file next to `draftPath`, outside the repository:
 
 ```json
 {

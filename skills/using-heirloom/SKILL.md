@@ -55,7 +55,7 @@ When the user asks for Heirloom usage numbers, run `node <this skill>/scripts/re
 
 Read session-start commit guide files and follow them for every commit.
 
-Use only the scripts named by skills. Never call library modules directly (including via `node -e`) or create/edit `~/.heirloom/` files. Report missing inputs instead of working around them.
+Use only the scripts named by skills. Never call library modules directly (including via `node -e`). Never create or edit `~/.heirloom/` files, except the draft at `draftPath` and the probes file that `prepare-handoff` tells you to write. Report missing inputs instead of working around them.
 
 Each script prints one JSON object: `{"ok": true, "data": ...}` or `{"ok": false, "error": {"code", "message", "retryable", "hint"}}`.
 
