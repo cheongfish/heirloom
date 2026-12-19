@@ -1554,6 +1554,36 @@ const TRANSITION_LABEL = {
   after: { same: '그대로인 전이', added: '새로 생긴 전이' },
 };
 
+const measure = /** @type {CanvasRenderingContext2D} */ (document.createElement('canvas').getContext('2d'));
+/**
+ * A state's name in lines no wider than `width` as the diagram draws it: broken at spaces, and a
+ * word wider than that cut where it stops fitting.
+ * @param {string} label @param {number} width
+ */
+function stateLines(label, width) {
+  measure.font = `600 14px ${getComputedStyle(main).fontFamily}`;
+  const fits = (/** @type {string} */ text) => measure.measureText(text).width <= width;
+  /** @type {string[]} */
+  const lines = [];
+  for (const word of label.trim().split(/\s+/)) {
+    const last = lines.at(-1);
+    if (last !== undefined && fits(`${last} ${word}`)) {
+      lines[lines.length - 1] = `${last} ${word}`;
+      continue;
+    }
+    let line = '';
+    for (const ch of word) {
+      if (line && !fits(line + ch)) {
+        lines.push(line);
+        line = '';
+      }
+      line += ch;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
 /** States in a row, in the given order; adjacent forward transitions straight, others as arcs. @param {JudgeForm} f @param {any} c */
 function compareStates(f, c) {
   const side = f.side;
@@ -1564,7 +1594,10 @@ function compareStates(f, c) {
   /** @type {any[]} */
   const ts = c.transitions.filter((/** @type {any} */ t) => idx.has(t.from) && idx.has(t.to) && shown.includes(t.change));
   const W = Math.min(220, Math.max(112, ...states.map((s) => [...s.label].length * 15 + 28)));
-  const H = 48;
+  // A name wider than the widest box goes on more lines, and every box grows to the most lines.
+  const lines = states.map((s) => stateLines(s.label, W - 28));
+  const LINE = 18;
+  const H = 48 + (Math.max(...lines.map((l) => l.length)) - 1) * LINE;
   const GAP = 60;
   const PAD = 16;
   /** @param {any} t */
@@ -1636,7 +1669,11 @@ function compareStates(f, c) {
         'g',
         {},
         svgEl('rect', { x: left(i), y, width: W, height: H, rx: 10, class: `hl-x-st${s.end ? ' hl-x-st--end' : ''}` }),
-        svgEl('text', { x: left(i) + W / 2, y: y + H / 2 + 5, 'text-anchor': 'middle', class: 'hl-x-st-label' }, s.label),
+        svgEl(
+          'text',
+          { x: left(i) + W / 2, y: y + H / 2 + 5 - ((lines[i].length - 1) * LINE) / 2, 'text-anchor': 'middle', class: 'hl-x-st-label' },
+          ...(lines[i].length === 1 ? [s.label] : lines[i].map((line, k) => svgEl('tspan', { x: left(i) + W / 2, dy: k ? LINE : 0 }, line))),
+        ),
       ),
     ),
   );
