@@ -354,6 +354,30 @@ test('browser: an unexplained change can be asked about; questions go back witho
   assert.deepEqual(errors, []);
 });
 
+test('browser: leaving with an unsaved judgment asks first, and a reload brings the judgment back', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '이해 점검').click();
+  await pill(page, '이해함').click();
+  await page.getByRole('button', { name: '2단계', exact: true }).click();
+  await pill(page, '질문 있음').click();
+  await page.getByLabel('에이전트에게 물어볼 내용', { exact: true }).fill('합계는 왜 그대로인가?');
+  page.removeAllListeners('dialog');
+  /** @type {string[]} */
+  const asked = [];
+  page.on('dialog', (/** @type {any} */ d) => {
+    asked.push(d.type());
+    void d.accept();
+  });
+  await page.reload();
+  await tab(page, '이해 점검').waitFor();
+  assert.deepEqual(asked, ['beforeunload'], 'the browser asks before the judgment is lost');
+  assert.match(await tab(page, '이해 점검').innerText(), /2\/2/, 'the verdicts come back');
+  await page.getByRole('button', { name: /^2단계/ }).click();
+  assert.equal(await pill(page, '질문 있음').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.getByLabel('에이전트에게 물어볼 내용', { exact: true }).inputValue(), '합계는 왜 그대로인가?');
+  assert.deepEqual(errors, []);
+});
+
 test('browser: a row of the behavior shows the code behind it, before and after the change', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t, {
     editDraft: (d) => {

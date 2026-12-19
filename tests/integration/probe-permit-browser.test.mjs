@@ -98,3 +98,21 @@ test('browser: an update of the task keeps the denial reason being typed, and it
   assert.equal(await reason.inputValue(), '네트워크 접근');
   assert.deepEqual(errors, []);
 });
+
+test('browser: a denial reason being typed survives a restart of the server', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, home, taskId, server, waiting } = await openPermit(t, 0);
+  await waiting;
+  await page.goto(`http://127.0.0.1:${server.port}/r/-/w/-/t/${taskId}`);
+  await page.getByLabel('거절 이유', { exact: true }).fill('네트워크 접근');
+  // A new server on the same port has a new session token: the page must load again.
+  await server.close();
+  const again = await createDashboardServer({ home, port: server.port, version: '0.0.0-test', codeHash: 'test', keystore: 'file' });
+  t.after(() => again.close());
+  await page.getByText('서버에 다시 연결됨').waitFor({ timeout: 15_000 });
+  assert.equal(await page.getByLabel('거절 이유', { exact: true }).inputValue(), '네트워크 접근', 'the page did not reload under the person');
+  await page.getByRole('button', { name: '새로 고침' }).click();
+  await page.waitForURL(/.*/, { waitUntil: 'load' });
+  await page.getByRole('heading', { name: '탐침 실행 허락' }).waitFor();
+  assert.equal(await page.getByLabel('거절 이유', { exact: true }).inputValue(), '네트워크 접근', 'the reason comes back after the reload');
+  assert.deepEqual(errors, []);
+});
