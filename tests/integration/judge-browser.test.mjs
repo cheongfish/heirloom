@@ -296,6 +296,18 @@ test('browser: typing a question leaves the tab row and the step buttons in plac
   assert.deepEqual(errors, []);
 });
 
+test('browser: the judgment screen\'s tabs control its panel, named after the tab chosen', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await page.locator('.hl-x-nav').waitFor();
+  const panel = page.getByRole('tabpanel');
+  assert.equal(await panel.count(), 1);
+  const id = await panel.getAttribute('id');
+  for (const name of ['수정 전·후', '이해 점검', '결정 기록', '작업 정보']) assert.equal(await tab(page, name).getAttribute('aria-controls'), id, name);
+  await tab(page, '이해 점검').click();
+  assert.equal(await page.getByRole('tabpanel', { name: '이해 점검' }).count(), 1);
+  assert.deepEqual(errors, []);
+});
+
 test('browser: the judgment bar stays in view while a step is taller than the panel, and covers none of it at the end', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t);
   await page.setViewportSize({ width: 1280, height: 500 });
