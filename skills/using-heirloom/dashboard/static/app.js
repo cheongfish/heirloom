@@ -2779,12 +2779,17 @@ function drawForm(task) {
   if (!main.contains(screenRoot)) replace(main, screenRoot);
   if (task.probePermit?.pending) {
     replace(panels.approval);
-    replace(panels.permit, permitPanel(task));
+    // The same request stays as drawn, so a reason being typed keeps its focus.
+    if (panels.permit.dataset.request !== task.probePermit.request.sha256) {
+      replace(panels.permit, permitPanel(task));
+      panels.permit.dataset.request = task.probePermit.request.sha256;
+    }
     drawTabs(['overview', 'permit']);
     if (!activeTabChosen) selectTab('permit');
     return;
   }
   replace(panels.permit);
+  delete panels.permit.dataset.request;
   const card = judgmentSummaryCard(task);
   const pr = prLink(task);
   replace(panels.approval, card, APPLYING.has(task.state) ? callout('informative', '다음 단계: 반영 요청', APPLY_HINT) : null, pr);
