@@ -25,6 +25,7 @@ const FILES = {
   'skills/a/scripts/x.mjs': 'export {};\n',
   'examples/user-config.example.json': '{}\n',
   'tests/unit/a.test.mjs': '',
+  'tests/layout/ok.test.mjs': "import { test } from 'node:test';\ntest('ok', () => {});\n",
   'evals/README.md': '',
   'tools/t.mjs': '',
   'docs/agent/x.md': '',
@@ -94,6 +95,17 @@ test('a base that does not resolve stops the build; only an explicit first relea
   assert.equal(first.updated, true);
   assert.equal(first.base, null);
   assert.equal(repo.git('rev-list', '--count', 'release-build/2'), '1', 'a root commit');
+});
+
+test('the layout and version tests of the source commit run first; a failure creates no build branch', async () => {
+  const repo = await makeRepo(FILES);
+  repo.git('switch', '-c', 'broken');
+  await repo.write('tests/layout/version.test.mjs', "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('versions match', () => assert.equal('0.5.7', '0.5.8'));\n");
+  repo.commitAll('version mismatch');
+  repo.git('switch', 'main');
+  await assert.rejects(buildRelease({ cwd: repo.dir, from: 'broken', base: 'release', branch: 'release-build/1', firstRelease: true }), /versions match/);
+  assert.equal(repo.git('branch', '--list', 'release-build/1'), '');
+  assert.equal(repo.git('status', '--porcelain'), '');
 });
 
 test('errors: missing plugin directory, unknown source, existing build branch, no branch name', async () => {
