@@ -261,6 +261,13 @@ async function main() {
         shots = planShots(manifest.tasks, stepCounts);
       }
       const page = await browser.newPage({ viewport: { width, height: HEIGHT } });
+      // Every shot starts fresh: the dashboard keeps unsaved choices for the tab, which would carry
+      // one shot's verdicts into the next shot of the same task.
+      await page.addInitScript(() => {
+        try {
+          /** @type {any} */ (globalThis).sessionStorage.clear();
+        } catch {}
+      });
       /** @type {string[]} */
       let errors = [];
       page.on('pageerror', (/** @type {Error} */ err) => errors.push(err.message));
