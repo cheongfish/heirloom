@@ -22,6 +22,11 @@ test('pathMatches: file against literal and glob code paths, and a directory que
   assert.equal(pathMatches('sr', ['src/a.mjs']), false, 'not a path prefix match');
   assert.equal(pathMatches('src', ['**/*.mjs']), false, 'no literal directory to compare');
   assert.equal(pathMatches('', ['**']), false);
+  assert.equal(pathMatches('src/auth', ['src/**/*.ts']), true, 'directory inside the part a glob matches');
+  assert.equal(pathMatches('src/auth', ['src/*/login.ts']), true);
+  assert.equal(pathMatches('src/auth/deep', ['src/**']), true);
+  assert.equal(pathMatches('src/auth', ['src/*.ts']), false, 'the glob matches files right in src only');
+  assert.equal(pathMatches('lib/auth', ['src/**/*.ts']), false);
 });
 
 test('scoreRecord: ids, paths and topics add up and are explained', () => {
