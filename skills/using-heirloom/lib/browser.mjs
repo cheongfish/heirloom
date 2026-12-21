@@ -5,6 +5,8 @@ import { spawn } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import os from 'node:os';
 
+const LAUNCHABLE = /^https?:\/\/[\w.~:/?#=-]+$/;
+
 /**
  * @param {{ platform?: NodeJS.Platform, env?: Record<string, string | undefined>, release?: string }} [options]
  */
@@ -20,10 +22,9 @@ export function isWsl({ platform = process.platform, env = process.env, release 
  * @returns {string[][]}
  */
 export function browserCommands(url, { platform = process.platform, wsl = isWsl() } = {}) {
-  // `start` treats its first quoted argument as the window title, hence the empty "".
-  if (platform === 'win32') return [['cmd', '/c', 'start', '""', url]];
+  if (platform === 'win32') return [['rundll32', 'url.dll,FileProtocolHandler', url]];
   if (platform === 'darwin') return [['open', url]];
-  if (wsl) return [['wslview', url], ['cmd.exe', '/c', 'start', '""', url]];
+  if (wsl) return [['rundll32.exe', 'url.dll,FileProtocolHandler', url], ['wslview', url]];
   return [['xdg-open', url]];
 }
 
@@ -35,13 +36,13 @@ export function browserCommands(url, { platform = process.platform, wsl = isWsl(
  * @returns {Promise<{ ok: boolean, reason?: string }>}
  */
 export async function runCommand([file, ...args], { timeoutMs = 5000 } = {}) {
-  // cmd.exe warns about UNC working directories when started from a WSL path.
-  const cwd = file === 'cmd.exe' && (await access('/mnt/c').then(() => true, () => false)) ? '/mnt/c' : undefined;
+  // A Windows program started from a WSL path gets a UNC working directory.
+  const cwd = file === 'rundll32.exe' && (await access('/mnt/c').then(() => true, () => false)) ? '/mnt/c' : undefined;
   return new Promise((resolve) => {
     /** @type {import('node:child_process').ChildProcess} */
     let child;
     try {
-      child = spawn(file, args, { cwd, stdio: 'ignore', detached: process.platform !== 'win32', windowsVerbatimArguments: file === 'cmd' });
+      child = spawn(file, args, { cwd, stdio: 'ignore', detached: process.platform !== 'win32' });
     } catch (err) {
       resolve({ ok: false, reason: err instanceof Error ? err.message : String(err) });
       return;
@@ -67,6 +68,7 @@ export async function runCommand([file, ...args], { timeoutMs = 5000 } = {}) {
  * @returns {Promise<{ opened: true, command: string } | { opened: false, reason: string }>}
  */
 export async function openBrowser(url, { commands = browserCommands(url), run = runCommand } = {}) {
+  if (!LAUNCHABLE.test(url)) return { opened: false, reason: 'unsafe_url' };
   /** @type {string[]} */
   const failures = [];
   for (const command of commands) {

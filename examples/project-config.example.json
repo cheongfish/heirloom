@@ -23,5 +23,8 @@
   },
   "pr": {
     "diagrams": true
+  },
+  "judge": {
+    "pathCheck": "record"
   }
 }

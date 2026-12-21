@@ -1,9 +1,10 @@
 // The person's allowance of probe commands. A probe run starts commands the agent wrote (setup,
 // probes, tests) with the user's permissions, so before anything runs the person reads every
 // command in the dashboard and allows or denies them. The answer is signed. An allowance
-// covers the exact argument vectors in it: the same command in the same repository later runs
-// without asking again. It does not cover what a command does with the repository's code; a
-// test command that was allowed once runs whatever the tests are at that time.
+// covers the exact argument vectors in it, each in its role: the same command in the same role
+// and repository later runs without asking again. It does not cover what a command does with
+// the repository's code; a test command that was allowed once runs whatever the tests are at
+// that time.
 
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -37,8 +38,8 @@ const PROBING = new Set(['prepared', 'drafted']);
  * @property {string[]} run
  */
 
-/** @param {string[]} run */
-const commandKey = (run) => canonicalJson(run);
+/** @param {ProbeCommand['role']} role @param {string[]} run */
+const commandKey = (role, run) => canonicalJson([role, run]);
 
 /**
  * Every command a probe run of this spec starts, in run order. `setup` is already resolved
@@ -58,25 +59,43 @@ export function probeCommands(spec) {
  * @param {string} taskId
  * @param {ProbeCommand[]} commands
  */
-const requestDigest = (taskId, commands) => sha256Hex(canonicalJson({ taskId, commands: commands.map(({ role, id, run }) => ({ role, id: id ?? null, run })) }));
+const requestDigest = (taskId, commands) => sha256Hex(canonicalJson({ taskId, commands: [...new Set(commands.map((c) => commandKey(c.role, c.run)))].sort() }));
 
 /**
- * A signed permit, or null when the file is not one (unsigned, tampered, another key).
+ * The task's waiting request, or null when there is none or the file does not match its own
+ * digest, the task or the repository.
+ * @param {ReturnType<typeof taskPaths>} paths
+ * @param {string} taskId
+ * @param {string | undefined} repoId
+ */
+async function readRequest(paths, taskId, repoId) {
+  const request = /** @type {any} */ (await readJson(paths.probePermitRequest));
+  if (request === undefined || validate(probePermitRequestSchema, request).length) return null;
+  return request.taskId === taskId && request.repoId === repoId && request.sha256 === requestDigest(taskId, request.commands) ? request : null;
+}
+
+/**
+ * A signed permit, or null when the file is not one (unsigned, tampered, another key) or is of
+ * another repository than `repoId`, when given.
  * @param {string} home
  * @param {string} file
+ * @param {string} [repoId]
  */
-async function readPermit(home, file) {
+async function readPermit(home, file, repoId) {
   const record = /** @type {any} */ (await readJson(file).catch(() => undefined));
   if (record === undefined || validate(probePermitSchema, record).length) return null;
+  // The signature check costs a key read and a verify; a permit of another repository needs neither.
+  if (repoId !== undefined && record.repoId !== repoId) return null;
   return (await verify(home, record)).ok ? record : null;
 }
 
 /**
- * Signed permits of one task.
+ * Signed permits of one task, only those of repository `repoId` when given.
  * @param {string} home
  * @param {string} taskId
+ * @param {string} [repoId]
  */
-async function taskPermits(home, taskId) {
+async function taskPermits(home, taskId, repoId) {
   const dir = taskPaths(home, taskId).probePermits;
   let names = [];
   try {
@@ -87,7 +106,7 @@ async function taskPermits(home, taskId) {
   /** @type {any[]} */
   const out = [];
   for (const n of names) {
-    const p = await readPermit(home, path.join(dir, n));
+    const p = await readPermit(home, path.join(dir, n), repoId);
     if (p) out.push(p);
   }
   return out;
@@ -109,8 +128,8 @@ async function allowedCommands(home, repoId) {
     return allowed;
   }
   for (const id of ids) {
-    for (const p of await taskPermits(home, id)) {
-      if (p.decision === 'allowed' && p.repoId === repoId) for (const c of p.commands) allowed.add(commandKey(c.run));
+    for (const p of await taskPermits(home, id, repoId)) {
+      if (p.decision === 'allowed') for (const c of p.commands) allowed.add(commandKey(c.role, c.run));
     }
   }
   return allowed;
@@ -154,14 +173,13 @@ async function prepareRequest({ home, taskId, spec: rawSpec, specLabel, now }) {
     const commands = probeCommands(spec);
     const allowed = await allowedCommands(home, input.repo.id);
     const sha256 = requestDigest(taskId, commands);
-    if (commands.every((c) => allowed.has(commandKey(c.run)))) return { spec, sha256, ready: /** @type {const} */ ('remembered') };
     const answer = await answerTo(home, taskId, sha256);
     if (answer?.decision === 'denied') throw denied(answer);
+    if (commands.every((c) => allowed.has(commandKey(c.role, c.run)))) return { spec, sha256, ready: /** @type {const} */ ('remembered') };
     if (answer) return { spec, sha256, ready: /** @type {const} */ ('allowed'), permitId: /** @type {string} */ (answer.id) };
 
-    const known = commands.map((c) => ({ ...c, known: allowed.has(commandKey(c.run)) }));
-    const current = /** @type {any} */ (await readJson(paths.probePermitRequest));
-    const fresh = current?.sha256 !== sha256;
+    const known = commands.map((c) => ({ ...c, known: allowed.has(commandKey(c.role, c.run)) }));
+    const fresh = (await readRequest(paths, taskId, input.repo.id))?.sha256 !== sha256;
     if (fresh) {
       const request = { schemaVersion: 1, taskId, repoId: input.repo.id, sha256, requestedAt: now.toISOString(), commands: known };
       assertValid(probePermitRequestSchema, request, 'probe permit request');
@@ -237,8 +255,8 @@ export async function runPermittedProbes({ home, taskId, spec: rawSpec, specLabe
  */
 export async function probePermitView({ home, taskId }) {
   const paths = taskPaths(home, taskId);
-  const request = /** @type {any} */ (await readJson(paths.probePermitRequest));
-  if (request === undefined || validate(probePermitRequestSchema, request).length) return null;
+  const request = await readRequest(paths, taskId, (/** @type {any} */ (await readJson(paths.input)))?.repo.id);
+  if (request === null) return null;
   const answer = await answerTo(home, taskId, request.sha256);
   const state = deriveState(await readEvents(paths.events));
   return {
@@ -276,11 +294,12 @@ export async function decideProbePermit({ home, taskId, request: body, keystore,
     if (b.decision === 'denied' && !reason) throw new HeirloomError('E_INPUT', '거절할 때는 이유가 필요함');
     const state = deriveState(await readEvents(paths.events));
     if (!PROBING.has(state ?? '')) throw new HeirloomError('E_CONFLICT', `탐침 실행을 허락할 수 있는 상태가 아님 (현재: ${state ?? '없음'})`);
-    const request = /** @type {any} */ (await readJson(paths.probePermitRequest));
-    if (request === undefined) throw new HeirloomError('E_CONFLICT', '허락을 기다리는 탐침 명령이 없음');
+    const input = /** @type {any} */ (await readJson(paths.input));
+    const request = await readRequest(paths, taskId, input?.repo.id);
+    if (request === null) throw new HeirloomError('E_CONFLICT', '허락을 기다리는 탐침 명령이 없음');
     if (request.sha256 !== b.requestSha256) throw new HeirloomError('E_CONFLICT', '화면이 보던 탐침 명령이 현재 요청과 다름. 화면을 새로 고친다.');
     if (await answerTo(home, taskId, request.sha256)) throw new HeirloomError('E_CONFLICT', '이 탐침 명령에는 이미 답함');
-    const ident = await tryGit(['var', 'GIT_AUTHOR_IDENT'], { cwd: (/** @type {any} */ (await readJson(paths.input)))?.repo.root ?? process.cwd() });
+    const ident = await tryGit(['var', 'GIT_AUTHOR_IDENT'], { cwd: input?.repo.root ?? process.cwd() });
     const record = {
       schemaVersion: 1,
       id: newApprovalId(),

@@ -116,7 +116,8 @@ export function parsePytest(text) {
 const JEST_STATUS = /** @type {Record<string, TestStatus>} */ ({ passed: 'pass', failed: 'fail', pending: 'skip', skipped: 'skip', todo: 'skip', disabled: 'skip' });
 
 /**
- * `jest --json` (add `--testLocationInResults` for line numbers). Names are "file > full name".
+ * `jest --json` (add `--testLocationInResults` for line numbers). Names are "file > describe >
+ * test", each title as the test file spells it.
  * @param {string} text
  * @param {string[]} roots
  * @returns {TestResults | null}
@@ -139,7 +140,8 @@ export function parseJestJson(text, roots) {
       const status = JEST_STATUS[a.status];
       if (!status) continue;
       const line = a.location?.line;
-      add(results, `${rel} > ${a.fullName ?? a.title}`, { status, location: Number.isInteger(line) ? `${rel}:${line}` : rel || null });
+      const titles = Array.isArray(a.ancestorTitles) && typeof a.title === 'string' ? [...a.ancestorTitles, a.title] : [a.fullName ?? a.title];
+      add(results, [rel, ...titles].join(' > '), { status, location: Number.isInteger(line) ? `${rel}:${line}` : rel || null });
     }
   }
   return Object.keys(results).length ? results : null;
@@ -174,4 +176,31 @@ export function changedTests(base, head) {
       location: head[name]?.location ?? base[name]?.location ?? null,
     }))
     .filter((t) => t.base !== t.head);
+}
+
+/** Beside probes/result.json: the head results of the same run, so recall need not parse the whole result. */
+export const HEAD_TESTS_FILE = 'head-tests.json';
+
+/**
+ * @typedef {object} HeadTests what recall holds a test anchor to
+ * @property {1} schemaVersion
+ * @property {string} ranAt when the probe run ran
+ * @property {Record<string, TestStatus>} results name → head status; empty when the head output was not read
+ */
+
+/**
+ * The head test results of a probe run, from its probes/result.json.
+ * @param {any} result
+ * @param {Iterable<string>} [names] only these tests (default all)
+ * @returns {HeadTests}
+ */
+export function headTestsOf(result, names) {
+  const head = result.tests?.head;
+  /** @type {Record<string, TestStatus>} */
+  const results = {};
+  if (head?.parsed) {
+    const all = /** @type {TestResults} */ (head.results);
+    for (const name of names ?? Object.keys(all)) if (Object.hasOwn(all, name)) results[name] = all[name].status;
+  }
+  return { schemaVersion: 1, ranAt: result.ranAt, results };
 }

@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { canonicalJson, draftDigest, sha256Hex } from './canonical.mjs';
-import { excerpt, touchesChange, unexplainedChanges } from './diff.mjs';
+import { EXCERPT_MAX, excerpt, touchesChange, unexplainedChanges } from './diff.mjs';
 import { globToRegExp } from './glob.mjs';
 import { changePool, stepAnchors } from './path-check.mjs';
 
@@ -68,7 +68,9 @@ export const stepFingerprint = (step, code) => sha256Hex(canonicalJson({ step, c
  * @property {{ changed: boolean }[]} lanes
  * @property {{ id: string, fingerprint: string, code: { file: string, lines: [number, number] | null, code: CodeLine[] }[], anchors?: import('./path-check.mjs').StepAnchor[] }[]} steps
  *   anchors: the changed lines each location covers (absent before 줄 짚기)
- * @property {(import('./diff.mjs').Unexplained & { fingerprint: string })[]} unexplained
+ * @property {(import('./diff.mjs').Unexplained & { fingerprint: string, omitted?: number })[]} unexplained
+ *   code: the first EXCERPT_MAX lines of the group; omitted: how many lines follow them. The id
+ *   and fingerprint are of the whole group.
  * @property {import('./path-check.mjs').PoolHunk[]} [pool] the changed hunks 줄 짚기 offers (absent before it)
  */
 
@@ -99,6 +101,8 @@ export async function buildExplanation({ root, draft, input, diffs }) {
   const lanes = draft.lanes.modules.map((/** @type {any} */ m) => ({ changed: m.files.some((/** @type {string} */ g) => matchesSome(g, changed)) }));
   const unexplained = unexplainedChanges(diffs, draft.steps.flatMap((/** @type {any} */ s) => s.locs)).map((u) => ({
     ...u,
+    code: u.code.slice(0, EXCERPT_MAX),
+    ...(u.code.length > EXCERPT_MAX ? { omitted: u.code.length - EXCERPT_MAX } : {}),
     fingerprint: sha256Hex(canonicalJson({ file: u.file, code: u.code })),
   }));
   return { schemaVersion: 1, draftSha256: draftDigest(draft), sourceHash: input.source.hash, flow, lanes, steps, unexplained, pool: changePool(diffs) };

@@ -14,14 +14,13 @@ import { readJson, writeJsonAtomic } from './fsx.mjs';
 import { matchesAny } from './glob.mjs';
 import { filesChangedBetween, repoInfo, resolveBase, tryGit } from './git.mjs';
 import { reviewMatchesSource } from './handoff.mjs';
-import { resolveIds } from './ids.mjs';
+import { replaceTaskId, resolveIds, taskIdFor } from './ids.mjs';
 import { approvalFiles, taskPaths } from './paths.mjs';
 import { ACCEPTING, isMarkdownCodePath } from './schema.mjs';
 import { findProjectRules } from './project-rules.mjs';
 import { diffStates } from './recheck.mjs';
 import { readRecords } from './records.mjs';
 import { computeCommitState, computeSourceState, hashMaterial } from './state.mjs';
-import { replaceTaskId, taskIdFor } from './store.mjs';
 import { withTaskLock } from './task-lock.mjs';
 
 export const MATERIAL_ROLES = /** @type {const} */ (['spec', 'design', 'plan', 'review', 'verification', 'other']);
@@ -263,13 +262,13 @@ async function judgmentRecheck({ root, approved, base, source, materials }) {
     baseChanged: await filesChangedBetween({ cwd: root, from: approved.input.base.mergeBase, to: base.mergeBase }),
   });
   const draft = approved.draft;
-  const linked = draft.steps.flatMap((/** @type {any} */ s) => s.locs.map((/** @type {any} */ l) => l.file));
+  const linked = new Set(draft.steps.flatMap((/** @type {any} */ s) => s.locs.map((/** @type {any} */ l) => l.file)));
   const code = diff.changes.map((c) => c.path).filter((p) => !isMarkdownCodePath(p));
   return {
     kind: 'explanation',
     basedOn: approved.approval.id,
     mergeBaseChanged: diff.mergeBaseChanged,
     changes: diff.changes.map((c) => ({ path: c.path, reason: c.reason })),
-    unlinked: code.filter((p) => !matchesAny(p, linked)),
+    unlinked: code.filter((p) => !linked.has(p)),
   };
 }

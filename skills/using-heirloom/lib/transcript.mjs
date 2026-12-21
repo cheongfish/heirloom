@@ -62,7 +62,7 @@ export async function specsReadInTranscript({ transcriptPath, root, globs, maxBy
     }
     for (const call of transcriptCalls(entry)) {
       if (call.read !== undefined) {
-        const rel = relativeTo(roots, call.read);
+        const rel = relativeTo(roots, path.resolve(root, call.read));
         if (rel && matchesAny(rel, globs)) found.add(rel);
         continue;
       }
@@ -111,8 +111,8 @@ async function readTail(file, maxBytes) {
     const handle = await open(file, 'r');
     try {
       const buffer = Buffer.alloc(size - start);
-      await handle.read(buffer, 0, buffer.length, start);
-      return buffer.toString('utf8');
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+      return buffer.subarray(0, bytesRead).toString('utf8');
     } finally {
       await handle.close();
     }

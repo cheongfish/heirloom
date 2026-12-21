@@ -2,7 +2,8 @@
 // handed-off files and the diff against the merge-base, never copied from what the agent wrote,
 // and changed lines no explanation step points at are listed as unexplained.
 
-import { readFile } from 'node:fs/promises';
+import { constants } from 'node:buffer';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { sha256Hex } from './canonical.mjs';
@@ -56,14 +57,38 @@ export function parseUnifiedDiff(out) {
   return { binary, hunks };
 }
 
+/** @param {string} mergeBase @param {string[]} paths @returns {string[]} */
+const diffArgs = (mergeBase, paths) => ['-c', 'core.quotepath=off', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--', ...paths];
+
+/**
+ * `git diff` output of many files split per file. A file whose header names it in quotes (a path
+ * git escapes) is left out.
+ * @param {string} out
+ * @returns {Map<string, string>}
+ */
+function splitByFile(out) {
+  /** @type {Map<string, string>} */
+  const files = new Map();
+  for (const section of out.split(/^(?=diff --git )/m)) {
+    const header = section.slice('diff --git '.length, section.indexOf('\n') >>> 0);
+    const file = header.slice(2, 2 + (header.length - 5) / 2);
+    if (header === `a/${file} b/${file}`) files.set(file, section);
+  }
+  return files;
+}
+
 /**
  * The diff of every changed file against the merge-base, with the head text of the files that
- * still exist. Untracked files count as wholly added.
+ * still exist. Untracked files count as wholly added. A file too long to hold as a string is
+ * binary, as git takes a file past its big-file threshold.
  * @param {{ root: string, mergeBase: string, files: { path: string, status: 'A' | 'M' | 'D' }[] }} options
  * @returns {Promise<Map<string, FileDiff>>}
  */
 export async function readFileDiffs({ root, mergeBase, files }) {
   const untracked = new Set((await git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: root })).split('\0').filter(Boolean));
+  // One git run for the whole tree, as one per file costs a process each. A file missing from it
+  // (no change left, or a path git quotes) gets its own run.
+  const whole = splitByFile(await git(diffArgs(mergeBase, []), { cwd: root }));
   /** @type {Map<string, FileDiff>} */
   const out = new Map();
   for (const f of files) {
@@ -71,10 +96,14 @@ export async function readFileDiffs({ root, mergeBase, files }) {
     let head = null;
     let headBinary = false;
     if (f.status !== 'D') {
-      const bytes = await readFile(path.join(root, f.path)).catch(() => null);
-      if (bytes) {
-        headBinary = bytes.subarray(0, 8000).includes(0);
-        head = headBinary ? null : splitLines(bytes.toString('utf8'));
+      const abs = path.join(root, f.path);
+      if (((await stat(abs).catch(() => null))?.size ?? 0) > constants.MAX_STRING_LENGTH) headBinary = true;
+      else {
+        const bytes = await readFile(abs).catch(() => null);
+        if (bytes) {
+          headBinary = bytes.subarray(0, 8000).includes(0);
+          head = headBinary ? null : splitLines(bytes.toString('utf8'));
+        }
       }
     }
     if (untracked.has(f.path)) {
@@ -87,7 +116,7 @@ export async function readFileDiffs({ root, mergeBase, files }) {
       });
       continue;
     }
-    const diff = await git(['-c', 'core.quotepath=off', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', mergeBase, '--', f.path], { cwd: root });
+    const diff = whole.get(f.path) ?? (await git(diffArgs(mergeBase, [f.path]), { cwd: root }));
     const parsed = parseUnifiedDiff(diff);
     out.set(f.path, { path: f.path, status: f.status, binary: parsed.binary || headBinary, hunks: parsed.binary ? [] : parsed.hunks, head });
   }
@@ -167,7 +196,7 @@ function covers(range, hunk, line) {
 /**
  * Changed lines no location of `locs` covers, grouped into runs within each hunk. Markdown files
  * are documents, not code, and are left out, and so is a run whose lines are all blank. A binary
- * file is one item.
+ * file is one item. Runs with the same lines in one file are told apart by their order.
  * @param {Map<string, FileDiff>} diffs
  * @param {Loc[]} locs
  * @returns {Unexplained[]}
@@ -175,13 +204,23 @@ function covers(range, hunk, line) {
 export function unexplainedChanges(diffs, locs) {
   /** @type {Unexplained[]} */
   const out = [];
+  /** @type {Map<string, number>} */
+  const seen = new Map();
+  /** @param {string} file @param {[number, number] | null} lines @param {CodeLine[]} code @param {string} [marker] */
+  const add = (file, lines, code, marker = '') => {
+    const key = `${file}\n${marker}\n${code.map((l) => `${l.kind} ${l.text}`).join('\n')}`;
+    const nth = (seen.get(key) ?? 0) + 1;
+    seen.set(key, nth);
+    // The first keeps the id it had before repeats were told apart, so earlier verdicts still match.
+    out.push({ id: `u-${sha256Hex(nth === 1 ? key : `${key}\n#${nth}`).slice(0, 10)}`, file, lines, code });
+  };
   for (const diff of diffs.values()) {
     if (isMarkdownCodePath(diff.path)) continue;
     const mine = locs.filter((l) => l.file === diff.path);
     if (mine.some((l) => !l.lines)) continue;
     const ranges = /** @type {[number, number][]} */ (mine.map((l) => l.lines));
     if (diff.binary) {
-      if (!mine.length) out.push(item(diff.path, null, [], 'binary'));
+      if (!mine.length) add(diff.path, null, [], 'binary');
       continue;
     }
     for (const h of diff.hunks) {
@@ -195,8 +234,8 @@ export function unexplainedChanges(diffs, locs) {
         }
         const ns = run.filter((l) => l.kind === 'add').map((l) => /** @type {number} */ (l.n));
         const at = deletionAt(h);
-        const lines = diff.status === 'D' ? null : /** @type {[number, number]} */ (ns.length ? [Math.min(...ns), Math.max(...ns)] : [Math.max(1, at - 1), Math.max(1, at - 1)]);
-        out.push(item(diff.path, lines, run.map((l) => ({ kind: l.kind, text: l.text, ...(l.n ? { n: l.n } : {}) }))));
+        const lines = diff.status === 'D' ? null : /** @type {[number, number]} */ (ns.length ? [ns.reduce((a, b) => Math.min(a, b)), ns.reduce((a, b) => Math.max(a, b))] : [Math.max(1, at - 1), Math.max(1, at - 1)]);
+        add(diff.path, lines, run.map((l) => ({ kind: l.kind, text: l.text, ...(l.n ? { n: l.n } : {}) })));
         run = [];
       };
       for (const line of h.lines) {
@@ -207,18 +246,6 @@ export function unexplainedChanges(diffs, locs) {
     }
   }
   return out;
-}
-
-/**
- * @param {string} file
- * @param {[number, number] | null} lines
- * @param {CodeLine[]} code
- * @param {string} [marker]
- * @returns {Unexplained}
- */
-function item(file, lines, code, marker = '') {
-  const id = `u-${sha256Hex(`${file}\n${marker}\n${code.map((l) => `${l.kind} ${l.text}`).join('\n')}`).slice(0, 10)}`;
-  return { id, file, lines, code };
 }
 
 /**

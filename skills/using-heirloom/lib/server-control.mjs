@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { loadUserConfig } from './config.mjs';
@@ -92,9 +93,6 @@ export function probeHealth(port, timeoutMs = 1000) {
     req.on('error', (err) => resolve(/** @type {NodeJS.ErrnoException} */ (err).code === 'ECONNREFUSED' ? { kind: 'none' } : { kind: 'foreign' }));
   });
 }
-
-/** @param {number} ms */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * @param {{ home: string, port?: number, pluginRoot: string, env?: Record<string, string>, startTimeoutMs?: number }} options

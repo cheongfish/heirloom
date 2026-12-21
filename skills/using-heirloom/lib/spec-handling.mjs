@@ -9,12 +9,12 @@
 // When every step is understood, the person chooses the spec's lifetime: delete it, move it
 // to the archive or keep it. `apply` carries that choice out in the repository.
 
-import { mkdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { verifiedApprovalRecord } from './baseline.mjs';
 import { sha256Hex } from './canonical.mjs';
-import { readJson } from './fsx.mjs';
+import { exists, readJson } from './fsx.mjs';
 import { git, tryGit } from './git.mjs';
 import { approvalFiles, taskPaths } from './paths.mjs';
 import { isMarkdownCodePath } from './schema.mjs';
@@ -161,16 +161,6 @@ export async function specDecisions({ home, taskId, events }) {
     }
   }
   return out;
-}
-
-/** @param {string} p */
-async function exists(p) {
-  try {
-    await stat(p);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

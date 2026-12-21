@@ -4,6 +4,7 @@
 // missed wait is recovered at the next session start.
 
 import { access } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { HeirloomError } from './errors.mjs';
 import { deriveState, readEvents, returnsByQuestion } from './events.mjs';
@@ -44,6 +45,6 @@ export async function waitForApproval({ home, taskId, timeoutMs, pollMs = 2000 }
       });
     }
     if (Date.now() >= deadline) return { taskId, state, approvalId: null, timedOut: true };
-    await new Promise((r) => setTimeout(r, Math.min(pollMs, Math.max(0, deadline - Date.now()))));
+    await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())));
   }
 }

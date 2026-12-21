@@ -24,7 +24,7 @@ import { AFTER_MERGE, SPEC_CHOICES, citedSpecParts, specRefs, specSourcesOf } fr
 import { currentSourceState, hashMaterial } from '../lib/state.mjs';
 import { withTaskLock } from '../lib/task-lock.mjs';
 
-const MAX_TEXT = 2000;
+export const MAX_TEXT = 2000;
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -196,7 +196,7 @@ export async function judgeView({ home, taskId }) {
     }),
     // 줄 짚기: the steps asked first and the changed lines offered to click.
     pathCheck: round.targets.length ? { mode: round.mode, pool: round.pool, targets: round.targets } : null,
-    unexplained: explanation.unexplained.map((u) => ({ id: u.id, file: u.file, lines: u.lines, code: u.code, title: unexplainedTitle(u), carried: kept(u.id), previous: previous(u.id) })),
+    unexplained: explanation.unexplained.map((u) => ({ id: u.id, file: u.file, lines: u.lines, code: u.code, omitted: u.omitted, title: unexplainedTitle(u), carried: kept(u.id), previous: previous(u.id) })),
     decisions: draft.decisions ?? [],
     retires: (draft.retires ?? []).map((/** @type {any} */ r) => {
       const rec = recalled?.records.find((/** @type {any} */ x) => x.id === r.id);
@@ -225,7 +225,7 @@ export async function recordPathCheck({ home, taskId, request }) {
   const line = request.line ?? null;
   const file = line === null ? null : request.file;
   if (line !== null && (!Number.isInteger(line) || typeof file !== 'string')) throw bad('file과 줄 번호(line)가 필요함. 모르겠음이면 line을 null로 보냄');
-  const check = await withTaskLock(home, taskId, async () => {
+  return withTaskLock(home, taskId, async () => {
     const { paths, input, draft, explanation: stored, events, state } = await loadTask(home, taskId);
     if (state !== 'awaiting_approval') throw new HeirloomError('E_CONFLICT', `판정 대기 상태가 아님 (현재: ${state})`);
     const explanation = isJudgedDraft(draft) ? explanationFor(stored, draft, input) : null;
@@ -238,10 +238,10 @@ export async function recordPathCheck({ home, taskId, request }) {
     /** @type {import('../lib/path-check.mjs').PathCheck} */
     const picked = { file, line, hit: isHit(round.anchors.get(stepId) ?? [], file, line) };
     await writeJsonAtomic(paths.pathChecks, { draftSha256: explanation.draftSha256, checks: { ...round.checks, [stepId]: picked } });
-    return picked;
+    // Read the step back under the same lock: a new hand-in cannot replace the draft in between.
+    const view = /** @type {any} */ (await judgeView({ home, taskId }));
+    return { check: picked, step: view.steps.find((/** @type {any} */ s) => s.id === stepId) };
   });
-  const view = /** @type {any} */ (await judgeView({ home, taskId }));
-  return { check, step: view.steps.find((/** @type {any} */ s) => s.id === stepId) };
 }
 
 /**
