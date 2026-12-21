@@ -69,7 +69,7 @@ export const NEEDS_TEXT = new Set(['question', 'revert']);
  * @property {string} afterMerge the spec's lifetime when everything is accepted
  * @property {string} owner who owns a kept spec
  * @property {Set<string>} openProbes evidence opened on the screen
- * @property {{ nav: HTMLElement, tabs: HTMLElement, tabIndicator: HTMLElement, panels: Record<ExplainTab, HTMLElement>, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, save: HTMLButtonElement, saveWrap: HTMLElement, saveHelp: HTMLElement, saveWhy: HTMLElement, stepnav: HTMLElement | null }} el
+ * @property {{ nav: HTMLElement, tabs: HTMLElement, tabIndicator: HTMLElement, panels: Record<ExplainTab, HTMLElement>, scroller: HTMLElement, prev: HTMLButtonElement, next: HTMLButtonElement, jump: HTMLButtonElement, save: HTMLButtonElement, saveWrap: HTMLElement, saveHelp: HTMLElement, saveWhy: HTMLElement, stepnav: HTMLElement | null }} el
  * @property {boolean} dirty
  * @property {boolean} busy
  */
@@ -188,6 +188,7 @@ export function newJudgeForm(task) {
       scroller: h('div', { class: 'hl-x-scroller' }),
       prev: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'prev' })),
       next: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.outline, 'data-key': 'next' })),
+      jump: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.smallOutline, 'data-key': 'jump' })),
       save: /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: BUTTON.primary, id: 'judge-submit', 'data-key': 'save' })),
       saveWrap: h('span', { class: 'hl-x-save' }),
       saveHelp: h('div', { class: 'seed-help-bubble__positioner hl-x-save-help', hidden: true }),
@@ -255,6 +256,25 @@ function judgeBlockers(f) {
 
 /** Whether 결정 기록 has nothing to answer: no decision, removal, discussion or spec. @param {any} j */
 const nothingToRecord = (j) => !(j.decisions.length || j.retires.length || j.discussions.length || j.specs.length);
+
+/**
+ * Where the jump button in the judgment bar goes: the next item still missing something, else
+ * 결정 기록. Whether it shows depends only on the other items, so choosing a verdict never adds
+ * or removes it and moves the pills under the pointer.
+ * @param {JudgeForm} f
+ * @returns {{ to: number, label: string } | { tab: 'decision', label: string, disabled: boolean } | null}
+ */
+function jumpTarget(f) {
+  const items = allItems(f);
+  // The step can be past the last item; the panel clamps it.
+  const at = Math.min(f.step, items.length - 1);
+  if (at < 0) return null;
+  const open = items.map((item, i) => (i !== at && itemMissing(f, item) ? i : -1)).filter((i) => i >= 0);
+  const to = open.find((i) => i > at) ?? open[0];
+  if (to !== undefined) return { to, label: items[to].kind === 'unexplained' && items[at].kind === 'step' ? '설명 안 된 줄로 →' : '다음 미판정 →' };
+  if (nothingToRecord(f.task.judge)) return null;
+  return { tab: 'decision', label: '결정 기록 →', disabled: Boolean(itemMissing(f, items[at])) };
+}
 
 /**
  * Where prev and next go: the neighbouring tab. 작업 정보 is outside the order, and an empty
@@ -340,6 +360,14 @@ export function refreshChrome(f) {
   f.el.prev.disabled = !prev;
   f.el.next.textContent = next ? `${next.label} →` : '다음';
   f.el.next.disabled = !next;
+  // 작업 정보 is outside the order, so the two could never be used there.
+  f.el.prev.hidden = f.el.next.hidden = f.tab === 'info';
+  const jump = jumpTarget(f);
+  f.el.jump.hidden = !jump;
+  if (jump) {
+    f.el.jump.textContent = jump.label;
+    f.el.jump.disabled = 'disabled' in jump && jump.disabled;
+  }
   discardButton.disabled = f.busy;
 }
 
@@ -382,6 +410,17 @@ export function explainScreen(f) {
   };
   f.el.prev.addEventListener('click', () => move(-1));
   f.el.next.addEventListener('click', () => move(1));
+  f.el.jump.addEventListener('click', () => {
+    const to = jumpTarget(f);
+    if (!to) return;
+    if ('tab' in to) {
+      goTab(f, to.tab);
+      return;
+    }
+    f.step = to.to;
+    redraw(f);
+    f.el.scroller.scrollTop = 0;
+  });
   f.el.save.addEventListener('click', () => void saveJudgment());
   /** @param {ExplainTab} id */
   const tabButton = (id) => tabTrigger(id, () => goTab(f, id));

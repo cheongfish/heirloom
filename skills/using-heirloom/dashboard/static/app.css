@@ -433,6 +433,9 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-judge textarea.seed-text-input__value { max-height: 8em; }
 .hl-x-pills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x2); }
 .hl-x-pill {
+.hl-x-judge-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x2) var(--seed-dimension-x3); }
+.hl-x-jump { padding-left: var(--seed-dimension-x3); border-left: 1px solid var(--seed-color-stroke-neutral-weak); }
+.hl-x-jump:has(> [hidden]) { display: none; }
   min-height: 44px; padding: 0 var(--seed-dimension-x4_5); border-radius: var(--seed-radius-r2); cursor: pointer;
   font-family: inherit; font-size: var(--seed-font-size-t4); font-weight: var(--seed-font-weight-medium);
   border: 1px solid var(--seed-color-stroke-neutral-weak); background: var(--seed-color-bg-layer-default); color: var(--seed-color-fg-neutral);

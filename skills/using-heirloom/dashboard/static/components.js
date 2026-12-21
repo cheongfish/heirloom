@@ -330,7 +330,7 @@ export function judgmentBar({ f, item }) {
     carried ? badge('neutral', '이전 판정 유지') : null,
   );
   /** @param {Child} [fields] */
-  const bar = (fields) => h('div', { class: 'hl-x-judge' }, h('div', { class: 'hl-x-judge-row' }, what, pills), fields);
+  const bar = (fields) => h('div', { class: 'hl-x-judge' }, h('div', { class: 'hl-x-judge-row' }, what, h('div', { class: 'hl-x-judge-act' }, pills, h('div', { class: 'hl-x-jump' }, f.el.jump))), fields);
   if (carried || !v) return bar();
   const optional = item.kind === 'unexplained' && v === 'ask';
   const textLabel = v === 'revert' ? '되돌리는 이유' : optional ? '에이전트에게 물어볼 내용 (선택)' : '에이전트에게 물어볼 내용';

@@ -657,3 +657,79 @@ test('browser: 줄 짚기 takes no keyboard focus; with require a missed step ca
   assert.equal(await pill(page, '되돌림').isDisabled(), false);
   assert.deepEqual(errors, []);
 });
+
+/** The jump button in the judgment bar. @param {any} page */
+const jump = (page) => page.locator('.hl-x-jump button');
+/** The step or line shown in the judgment bar. @param {any} page */
+const barAt = (page) => page.locator('.hl-x-judge-at');
+
+test('browser: the jump button in the judgment bar goes to the next open item, wraps, and ends at 결정 기록', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '이해 점검').click();
+  assert.equal(await jump(page).innerText(), '다음 미판정 →');
+  assert.equal(await jump(page).isEnabled(), true, 'it works before this step is judged');
+  const before = await pill(page, '이해함').boundingBox();
+  await pill(page, '이해함').click();
+  const after = await pill(page, '이해함').boundingBox();
+  assert.ok(Math.abs(before.y - after.y) < 1 && Math.abs(before.x + before.width - (after.x + after.width)) < 1, 'choosing a verdict leaves the pills where they were');
+  await jump(page).click();
+  assert.match(await barAt(page).innerText(), /단계 2\/2/);
+  // Everything else is done: only 결정 기록 is left, once this step is judged too.
+  assert.equal(await jump(page).innerText(), '결정 기록 →');
+  assert.equal(await jump(page).isDisabled(), true, 'this step still misses its verdict');
+  await pill(page, '이해함').click();
+  await jump(page).click();
+  assert.equal(await tab(page, '결정 기록').getAttribute('aria-selected'), 'true');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: the jump button names the unexplained lines, and wraps to the first step', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, {
+    baseFiles: SMALL_TEST,
+    editDraft: (d) => void (d.steps[0].locs = [{ file: 'src/cart.mjs', lines: [1, 2], symbol: 'total' }]),
+  });
+  await tab(page, '이해 점검').click();
+  await pill(page, '이해함').click();
+  await page.getByRole('button', { name: '2단계', exact: true }).click();
+  await pill(page, '이해함').click();
+  await page.getByRole('button', { name: '1단계 이해함', exact: true }).click();
+  assert.equal(await jump(page).innerText(), '설명 안 된 줄로 →');
+  await jump(page).click();
+  assert.match(await barAt(page).innerText(), /설명 안 된 줄 1\/1/);
+  assert.equal(await jump(page).innerText(), '결정 기록 →');
+  assert.equal(await jump(page).isDisabled(), true);
+  await pill(page, '확인함').click();
+  assert.equal(await jump(page).isEnabled(), true);
+  // Back on a step with the others done, a missed step wraps.
+  await page.getByRole('button', { name: '1단계 이해함', exact: true }).click();
+  await pill(page, '질문 있음').click();
+  await page.getByRole('button', { name: '설명 안 된 줄 1 확인함', exact: true }).click();
+  assert.equal(await jump(page).innerText(), '다음 미판정 →', 'a missing text is something left, and the line goes back to the step');
+  await jump(page).click();
+  assert.match(await barAt(page).innerText(), /단계 1\/2/);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: with nothing left and nothing to record the jump button takes no room', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { specs: [] });
+  await tab(page, '이해 점검').click();
+  await pill(page, '이해함').click();
+  assert.equal(await jump(page).isVisible(), true, 'the other step is open');
+  await jump(page).click();
+  await pill(page, '이해함').click();
+  assert.equal(await jump(page).isHidden(), true);
+  assert.equal((await page.locator('.hl-x-jump').boundingBox()), null, 'the divider goes too');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: 작업 정보 hides prev and next, which could never be used there', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '작업 정보').click();
+  assert.equal(await prevButton(page).count(), 0);
+  assert.equal(await nextButton(page).count(), 0);
+  assert.equal(await save(page).isVisible(), true);
+  await tab(page, '이해 점검').click();
+  assert.equal(await prevButton(page).isVisible(), true);
+  assert.equal(await nextButton(page).isVisible(), true);
+  assert.deepEqual(errors, []);
+});
