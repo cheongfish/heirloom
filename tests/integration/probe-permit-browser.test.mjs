@@ -86,6 +86,7 @@ test('browser: an update of the task keeps the denial reason being typed, and it
   assert.equal(/** @type {any} */ (await waiting).permission.state, 'pending');
   await page.goto(`http://127.0.0.1:${server.port}/r/-/w/-/t/${taskId}`);
   const reason = page.getByLabel('거절 이유', { exact: true });
+  assert.ok((await reason.boundingBox()).width <= 720, 'the field is not as wide as the panel');
   await reason.click();
   await page.keyboard.type('네트워크');
   await reason.evaluate((/** @type {any} */ el) => void (el.typedHere = true));

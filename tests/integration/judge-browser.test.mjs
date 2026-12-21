@@ -779,11 +779,12 @@ test('browser: the explanation column is sticky beside the code, and static once
   assert.deepEqual(errors, []);
 });
 
-test('browser: the help of 보관 shows the path without backticks', { skip, timeout: 120_000 }, async (t) => {
+test('browser: in 결정 기록 the help of 보관 shows the path without backticks, and the owner field is narrower than the panel', { skip, timeout: 120_000 }, async (t) => {
   const { page, errors } = await openTask(t);
   await tab(page, '결정 기록').click();
   const text = await openPanel(page).innerText();
   assert.match(text, /docs\/specs\/archive\/로 옮깁니다/);
+  assert.ok((await page.getByLabel('spec 소유자 (선택)').boundingBox()).width <= 400, 'a short owner field is not as wide as the panel');
   assert.doesNotMatch(text, /`/);
   assert.deepEqual(errors, []);
 });

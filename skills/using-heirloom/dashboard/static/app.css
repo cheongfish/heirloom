@@ -433,11 +433,11 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-judge-at { flex: none; font-size: var(--seed-font-size-t3); font-weight: var(--seed-font-weight-bold); color: var(--seed-color-fg-neutral-muted); font-variant-numeric: tabular-nums; }
 .hl-x-judge-title { min-width: 0; font-weight: var(--seed-font-weight-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hl-x-judge textarea.seed-text-input__value { max-height: 8em; }
-.hl-x-pills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x2); }
-.hl-x-pill {
 .hl-x-judge-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x2) var(--seed-dimension-x3); }
 .hl-x-jump { padding-left: var(--seed-dimension-x3); border-left: 1px solid var(--seed-color-stroke-neutral-weak); }
 .hl-x-jump:has(> [hidden]) { display: none; }
+.hl-x-pills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--seed-dimension-x2); }
+.hl-x-pill {
   min-height: 44px; padding: 0 var(--seed-dimension-x4_5); border-radius: var(--seed-radius-r2); cursor: pointer;
   font-family: inherit; font-size: var(--seed-font-size-t4); font-weight: var(--seed-font-weight-medium);
   border: 1px solid var(--seed-color-stroke-neutral-weak); background: var(--seed-color-bg-layer-default); color: var(--seed-color-fg-neutral);
@@ -448,7 +448,8 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-pill[aria-pressed="true"].hl-x-pill--ask { border: 2px solid var(--seed-color-stroke-informative-solid); background: var(--seed-color-bg-informative-weak); color: var(--seed-color-fg-informative-contrast); }
 .hl-x-pill[aria-pressed="true"].hl-x-pill--back { border: 2px solid var(--seed-color-stroke-critical-solid); background: var(--seed-color-bg-critical-weak); color: var(--seed-color-fg-critical-contrast); }
 .hl-x-pill[aria-pressed="false"]:disabled { color: var(--seed-color-fg-disabled); }
-.hl-x-step .seed-field__root, .hl-x-extra .seed-field__root { max-width: 40em; }
+.hl-x-panel .seed-field__root { max-width: 40em; }
+.hl-x-panel .seed-field__root:has(.hl-one-line) { max-width: 24em; }
 
 /* 줄 짚기: the changed lines as buttons, then what the pick came to. */
 .hl-x-pick { display: flex; flex-direction: column; gap: var(--seed-dimension-x3); }
