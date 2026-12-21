@@ -155,6 +155,7 @@ function pickBlock(f, s) {
     'section',
     { class: 'hl-x-pick', 'aria-labelledby': `pick-${s.id}` },
     h('h4', { class: 'hl-x-pick-title', id: `pick-${s.id}` }, '이 동작이 결정되는 줄을 고르세요'),
+    h('p', { class: 'hl-muted hl-small' }, '아래 코드에서 해당하는 줄을 클릭하세요.'),
     h(
       'div',
       { class: 'hl-x-pick-files', role: 'group', 'aria-label': '바뀐 코드' },

@@ -599,6 +599,9 @@ test('browser: 줄 짚기 — a step asked shows only its claim and the changed 
   assert.match(await step.innerText(), /수정 전\s*10개 이상 사면 10% 할인\s*수정 후\s*100개 이상 사면 10% 할인/);
   assert.equal(await page.getByRole('heading', { name: '이 동작이 결정되는 줄을 고르세요' }).isVisible(), true);
   assert.equal(await step.locator('.hl-x-body, .hl-x-step-code, .hl-x-evidence, .hl-x-pills').count(), 0, 'no body, code, evidence or verdict yet');
+  assert.equal(await step.locator('.hl-x-pick > p').innerText(), '아래 코드에서 해당하는 줄을 클릭하세요.');
+  await step.locator('.hl-x-pick-ln').first().hover();
+  assert.notEqual(await step.locator('.hl-x-pick-ln').first().evaluate((/** @type {any} */ el) => /** @type {any} */ (globalThis).getComputedStyle(el).boxShadow), 'none', 'the line under the pointer is marked');
   assert.deepEqual(await step.locator('.hl-x-code-head').allInnerTexts(), ['src/cart.mjs', 'src/ship.mjs']);
   assert.equal(await step.locator('.hl-x-pick-ln').count(), 7, 'every changed hunk with its context');
   assert.equal(await step.locator('.hl-x-ln--add, .hl-x-ln--del').count(), 0, 'no diff marks');
@@ -762,5 +765,16 @@ test('browser: the number line keeps both 0 and 10 when they are close, and no t
   };
   await check(1280);
   await check(1024);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: the explanation column is sticky beside the code, and static once the two stack', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '이해 점검').click();
+  const text = page.locator('.hl-x-step-text');
+  const position = () => text.evaluate((/** @type {any} */ el) => /** @type {any} */ (globalThis).getComputedStyle(el).position);
+  assert.equal(await position(), 'sticky');
+  await page.setViewportSize({ width: 400, height: 800 });
+  assert.equal(await position(), 'static');
   assert.deepEqual(errors, []);
 });
