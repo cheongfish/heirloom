@@ -52,7 +52,17 @@ flowchart LR
 
 ## 설치
 
+쓰고 있는 에이전트(Claude Code, Codex, Antigravity CLI, Cursor CLI)에 아래 프롬프트를 붙여 넣으세요.
+
+```text
+https://raw.githubusercontent.com/cheongfish/heirloom/main/docs/agent/install.md 를 읽고 지금 이 에이전트에 Heirloom을 설치하고 확인해 줘.
+내가 직접 해야 하는 일은 마지막에 알려 줘.
+```
+
 Node 20 이상과 git이 필요하고 PR을 만들려면 `gh`(GitHub)나 `glab`(GitLab)도 있어야 합니다.
+
+<details>
+<summary>직접 설치하기</summary>
 
 ```text
 # Claude Code
@@ -78,9 +88,9 @@ git clone -b release https://github.com/cheongfish/heirloom ~/tools/heirloom
 agent --plugin-dir ~/tools/heirloom
 ```
 
-설치 확인, 설정 변경, 문제 해결 방법은 에이전트가 읽을 수 있게 [`docs/agent/`](docs/agent/README.md)에 영어로 정리해 두었습니다. 에이전트에게 아래처럼 맡기면 됩니다.
+</details>
 
-> https://github.com/cheongfish/heirloom/blob/main/docs/agent/README.md 를 읽고 이 머신에 Heirloom을 설치하고 확인해 줘.
+설정 변경과 문제 해결 방법은 에이전트가 읽을 수 있게 [`docs/agent/`](docs/agent/README.md)에 영어로 정리해 두었습니다.
 
 ## 저장 위치
 
