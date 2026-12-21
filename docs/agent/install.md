@@ -1,6 +1,20 @@
 # Install
 
-Install from the `release` branch. It contains `plugin.json`, the host manifests, `LICENSE`, `.gitattributes`, `hooks/`, `hooks.json`, `rules/`, `skills/`, and `examples/`. The `.cursor-plugin/` directory also contains Cursor's rule. Ask the user before installing. The user answers trust prompts.
+Install from the `release` branch. It contains `plugin.json`, the host manifests, `LICENSE`, `.gitattributes`, `hooks/`, `hooks.json`, `rules/`, `skills/`, and `examples/`. The `.cursor-plugin/` directory also contains Cursor's rule.
+
+## Procedure
+
+When the user asked you to install Heirloom, that request is the consent to run the install commands of their host. Trust prompts, hook trust and permission settings stay with the user. If the user only asked about Heirloom, ask before installing.
+
+1. Find the host you are running in: Claude Code, Codex, Antigravity or Cursor CLI. Install for that one only. If you cannot tell, ask the user.
+2. Run `node --version` (20 or later) and `git --version`. If one is missing or too old, stop and tell the user; do not install Node or git yourself. `gh` or `glab` is needed only to open PRs or merge requests: if it is missing, say so and go on.
+3. Look for `<plugin folder>/.claude-plugin/plugin.json` ([Install locations](#install-locations)). If Heirloom is already there, tell the user the version, and whether it is disabled, and offer the host's update command instead of installing again. Otherwise go on.
+4. Run the host's commands from its section below. For Cursor CLI run only the `git clone`: `agent --plugin-dir` starts the user's session. If one fails, show its output and look in [troubleshooting.md](troubleshooting.md); do not edit the host's config to get around it.
+5. Read `version` in the installed `plugin.json` to confirm the install. In Claude Code, `claude plugin list` also shows whether it is enabled. Do not open the dashboard as a check: it starts a server and a browser window, and there is nothing to judge yet.
+6. Tell the user what was installed and what is left for them:
+   - all hosts: start a new session in a git repository, then ask "Do you see the Heirloom convention?" ([Check the installation](#check-the-installation)). The session that ran the install does not have the convention.
+   - Codex: trust the Heirloom hooks in `/hooks`.
+   - Cursor CLI: start every session with `--plugin-dir`, and answer the workspace trust prompt.
 
 ## Agent Plugins 1.0
 
@@ -10,13 +24,14 @@ The standard discovers the bundled skills. Running them requires Node.js 20 or l
 
 ## Claude Code
 
-```text
-/plugin marketplace add cheongfish/heirloom#release
-/plugin install heirloom@heirloom
+```sh
+claude plugin marketplace add cheongfish/heirloom#release
+claude plugin install heirloom@heirloom
 ```
 
-- Update: `/plugin marketplace update heirloom`.
-- Remove: `/plugin uninstall heirloom@heirloom`, then `/plugin marketplace remove heirloom`.
+- These run in a shell, so an agent can run them. The user can type the same in a session as `/plugin marketplace add …` and `/plugin install …`.
+- Update: `claude plugin marketplace update heirloom`, then `claude plugin update heirloom@heirloom`.
+- Remove: `claude plugin uninstall heirloom@heirloom`, then `claude plugin marketplace remove heirloom`.
 - One session without installing (a clone of the repository): `claude --plugin-dir <clone>`.
 
 ## Codex

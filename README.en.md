@@ -52,7 +52,17 @@ flowchart LR
 
 ## Install
 
+Paste this prompt into the agent you use (Claude Code, Codex, Antigravity CLI or Cursor CLI).
+
+```text
+Read https://raw.githubusercontent.com/cheongfish/heirloom/main/docs/agent/install.md, then install Heirloom in this agent and check it.
+At the end, tell me what I have to do myself.
+```
+
 You need Node 20 or later and git. To open PRs you also need `gh` (GitHub) or `glab` (GitLab).
+
+<details>
+<summary>Install by hand</summary>
 
 ```text
 # Claude Code
@@ -78,9 +88,9 @@ git clone -b release https://github.com/cheongfish/heirloom ~/tools/heirloom
 agent --plugin-dir ~/tools/heirloom
 ```
 
-Checking the install, changing settings and troubleshooting are written for agents in [`docs/agent/`](docs/agent/README.md). You can hand it to your agent like this:
+</details>
 
-> Read https://github.com/cheongfish/heirloom/blob/main/docs/agent/README.md, then install Heirloom on this machine and check it.
+Changing settings and troubleshooting are written for agents in [`docs/agent/`](docs/agent/README.md).
 
 ## Storage
 

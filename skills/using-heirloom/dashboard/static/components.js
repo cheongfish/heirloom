@@ -146,7 +146,7 @@ export const codeHunk = ({ head, title, body, foot }) =>
     { class: 'hl-x-code' },
     title ? h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, title), head) : h('div', { class: 'hl-x-code-head' }, head),
     body,
-    foot ? h('div', { class: 'hl-x-code-foot hl-x-prose' }, foot) : null,
+    foot ? h('div', { class: 'hl-x-code-foot' }, h('div', { class: 'hl-x-prose' }, foot)) : null,
   );
 
 /** The lines of a code box, scrolling sideways. @param {Child} rows */
@@ -330,7 +330,7 @@ export function judgmentBar({ f, item }) {
     carried ? badge('neutral', '이전 판정 유지') : null,
   );
   /** @param {Child} [fields] */
-  const bar = (fields) => h('div', { class: 'hl-x-judge' }, h('div', { class: 'hl-x-judge-row' }, what, pills), fields);
+  const bar = (fields) => h('div', { class: 'hl-x-judge' }, h('div', { class: 'hl-x-judge-row' }, what, h('div', { class: 'hl-x-judge-act' }, pills, h('div', { class: 'hl-x-jump' }, f.el.jump))), fields);
   if (carried || !v) return bar();
   const optional = item.kind === 'unexplained' && v === 'ask';
   const textLabel = v === 'revert' ? '되돌리는 이유' : optional ? '에이전트에게 물어볼 내용 (선택)' : '에이전트에게 물어볼 내용';

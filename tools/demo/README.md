@@ -1,6 +1,6 @@
 # README demo GIF
 
-Scripts that recorded `docs/assets/heirloom-demo.gif` (960x600, 108 frames, 50.87 s, about 2.0 MB). The first take was on 2026-12-03 and the second on 2026-12-08 for issue #73 (step code, 실행 확인 and 에이전트 설명 badges, 줄 짚기). It was re-recorded on 2026-12-10 for the dashboard UI rework (수정 전·후 / 이해 점검 / 결정 기록 tabs, the step judgment bar pinned to the panel's bottom). The shipped one is a second re-recording that day for the SEED recipe adoption (the progress ring in the 이해 점검 tab, 실행 확인 evidence in accordion fold rows, radio lists, the SEED close dialog and snackbar). With the defaults below `build-gif.py` reproduces the frame selection and timings of the shipped GIF from that take's work directory.
+Scripts that recorded `docs/assets/heirloom-demo.gif` (960x600, 116 frames, 53.29 s, about 1.9 MB). The first take was on 2026-12-03 and the second on 2026-12-08 for issue #73 (step code, 실행 확인 and 에이전트 설명 badges, 줄 짚기). It was re-recorded on 2026-12-10 for the dashboard UI rework (수정 전·후 / 이해 점검 / 결정 기록 tabs, the step judgment bar pinned to the panel's bottom). A second re-recording that day followed the SEED recipe adoption (the progress ring in the 이해 점검 tab, 실행 확인 evidence in accordion fold rows, radio lists, the SEED close dialog and snackbar). The shipped one was recorded on 2026-12-21 for the jump button in the judgment bar and the 줄 짚기 hint and highlight. With the defaults below `build-gif.py` reproduces the frame selection and timings of the shipped GIF from that take's work directory.
 
 The GIF has four scenes:
 
@@ -36,7 +36,7 @@ export HEIRLOOM_PORT=17390   # keeps the demo off your real dashboard port
    Starts the `hldemo` tmux session (110x32) running `claude --plugin-dir <this repo> --plugin-dir $PSTACK_DIR --permission-mode auto` with `HEIRLOOM_HOME=$W/hlhome`. An installed Heirloom plugin is turned off for the session. The script also accepts the folder trust prompt.
 3. `tools/demo/rec.sh $W` in the background. It saves the pane to `$W/frames/<epoch ms>.ans` whenever it changes.
 4. `tools/demo/type-request.sh`
-   Types `/pstack:poteto-mode docs/specs/free-shipping.md 기획서대로 구현해줘` and presses Enter.
+   Types `/pstack:poteto-mode docs/specs/free-shipping.md 기획서대로 구현하고, 인계할 때 탐침으로 전후 동작도 확인해줘` and presses Enter. The request asks for a probe because two takes on 2026-12-21 without that wording handed off with no probe, so no 실행 확인 showed.
 5. Allow the probe. The agent asks the dashboard to run its probe commands and waits for the answer. Once `$W/hlhome/tasks/<id>/probe-permit-request.json` exists, run
    `node tools/demo/permit.mjs "http://127.0.0.1:$HEIRLOOM_PORT/r/-/w/-/t/$(ls $W/hlhome/tasks)"`. Left unanswered, the agent waits for minutes, then hands off without evidence, so every claim shows as 에이전트 설명.
 6. Wait for the handoff. Watch `tmux attach -t hldemo` or poll until the agent's turn ends (`Worked for` on screen, or a prompt such as `Enter to select`). Answer any question by hand. The agent's report prints the dashboard URL.
@@ -54,20 +54,20 @@ export HEIRLOOM_PORT=17390   # keeps the demo off your real dashboard port
 12. Build:
     ```sh
     uv run --no-project --with pillow python -I tools/demo/build-gif.py $W $W/heirloom-demo.gif \
-      --start-work-sec 4.0 --handoff-done-sec 98 --approval-start-sec 673.7 --approval-end-sec 692.5
+      --start-work-sec 7.3 --handoff-done-sec 71 --approval-start-sec 90 --approval-end-sec 111.5
     cp $W/heirloom-demo.gif docs/assets/heirloom-demo.gif
     ```
 
 ## Per-take judgment
 
-The `build-gif.py` options default to the second 2026-12-10 take. Re-pick them for every recording:
+The `build-gif.py` options default to the 2026-12-21 take. Re-pick them for every recording:
 
-| Option | 2026-12-10 (second) value | What to pick |
+| Option | 2026-12-21 value | What to pick |
 | --- | --- | --- |
-| `--start-work-sec` | 4.0 | Second at which typing ends and the request is sent. Earlier frames play at typing speed. |
-| `--handoff-done-sec` | 98 | Any second after the handoff report finished and before the approval arrived. The last frame at or before it is held 3.8 s. The take above stops before the frame where Claude Code's grey prompt suggestion (`승인했어, 적용해줘`) appears. |
-| `--approval-start-sec` | 673.7 | Second the agent shows the approval arrived after the dashboard closes. The take above starts at the first frame with `Skill(heirloom:apply-approval)` and drops the 4 s before it (a spinner) to keep the file near 2 MB. The sign-in ran about 9 minutes after the handoff, so the gap is long; only the seconds matter. |
-| `--approval-end-sec` | 692.5 | Last second of the approval scene: the agent's final report. Frames showing a `Deleted` diff (the spec removal) are dropped, so the GIF ends before it. The take above kept the spec, so there was none. |
+| `--start-work-sec` | 7.3 | Second at which typing ends and the request is sent. Earlier frames play at typing speed. |
+| `--handoff-done-sec` | 71 | Any second after the handoff report finished and before the approval arrived. The last frame at or before it is held 3.8 s. The take above stops before the frame where Claude Code's grey prompt suggestion (`승인했어, 적용해줘`) appears. |
+| `--approval-start-sec` | 90 | Second the agent shows the approval arrived after the dashboard closes. The take above starts at the first frame with `Skill(heirloom:apply-approval)` and drops the seconds before it (a spinner). |
+| `--approval-end-sec` | 111.5 | Last second of the approval scene: the agent's final report. Frames showing a `Deleted` diff (the spec removal) are dropped, so the GIF ends before it. The take above kept the spec, so there was none. |
 | `--intro-hold-frame` | 17 | Intro frame index held 3.2 s: the first frame after the spec is printed. It only changes if the intro command in `intro.sh` changes. |
 | `--sample-sec` | 3 | Real seconds between the frames kept while the agent works, each shown 160 ms. Raise it for a long take; the badge reads `round(S / 0.16, -1)×`. |
 

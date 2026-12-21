@@ -599,6 +599,9 @@ test('browser: 줄 짚기 — a step asked shows only its claim and the changed 
   assert.match(await step.innerText(), /수정 전\s*10개 이상 사면 10% 할인\s*수정 후\s*100개 이상 사면 10% 할인/);
   assert.equal(await page.getByRole('heading', { name: '이 동작이 결정되는 줄을 고르세요' }).isVisible(), true);
   assert.equal(await step.locator('.hl-x-body, .hl-x-step-code, .hl-x-evidence, .hl-x-pills').count(), 0, 'no body, code, evidence or verdict yet');
+  assert.equal(await step.locator('.hl-x-pick > p').innerText(), '아래 코드에서 해당하는 줄을 클릭하세요.');
+  await step.locator('.hl-x-pick-ln').first().hover();
+  assert.notEqual(await step.locator('.hl-x-pick-ln').first().evaluate((/** @type {any} */ el) => /** @type {any} */ (globalThis).getComputedStyle(el).boxShadow), 'none', 'the line under the pointer is marked');
   assert.deepEqual(await step.locator('.hl-x-code-head').allInnerTexts(), ['src/cart.mjs', 'src/ship.mjs']);
   assert.equal(await step.locator('.hl-x-pick-ln').count(), 7, 'every changed hunk with its context');
   assert.equal(await step.locator('.hl-x-ln--add, .hl-x-ln--del').count(), 0, 'no diff marks');
@@ -655,5 +658,133 @@ test('browser: 줄 짚기 takes no keyboard focus; with require a missed step ca
   assert.equal(await pill(page, '이해함').isDisabled(), true);
   assert.equal(await pill(page, '질문 있음').isDisabled(), false);
   assert.equal(await pill(page, '되돌림').isDisabled(), false);
+  assert.deepEqual(errors, []);
+});
+
+/** The jump button in the judgment bar. @param {any} page */
+const jump = (page) => page.locator('.hl-x-jump button');
+/** The step or line shown in the judgment bar. @param {any} page */
+const barAt = (page) => page.locator('.hl-x-judge-at');
+
+test('browser: the jump button in the judgment bar goes to the next open item, wraps, and ends at 결정 기록', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '이해 점검').click();
+  assert.equal(await jump(page).innerText(), '다음 미판정 →');
+  assert.equal(await jump(page).isEnabled(), true, 'it works before this step is judged');
+  const before = await pill(page, '이해함').boundingBox();
+  await pill(page, '이해함').click();
+  const after = await pill(page, '이해함').boundingBox();
+  assert.ok(Math.abs(before.y - after.y) < 1 && Math.abs(before.x + before.width - (after.x + after.width)) < 1, 'choosing a verdict leaves the pills where they were');
+  await jump(page).click();
+  assert.match(await barAt(page).innerText(), /단계 2\/2/);
+  // Everything else is done: only 결정 기록 is left, once this step is judged too.
+  assert.equal(await jump(page).innerText(), '결정 기록 →');
+  assert.equal(await jump(page).isDisabled(), true, 'this step still misses its verdict');
+  await pill(page, '이해함').click();
+  await jump(page).click();
+  assert.equal(await tab(page, '결정 기록').getAttribute('aria-selected'), 'true');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: the jump button names the unexplained lines, and wraps to the first step', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, {
+    baseFiles: SMALL_TEST,
+    editDraft: (d) => void (d.steps[0].locs = [{ file: 'src/cart.mjs', lines: [1, 2], symbol: 'total' }]),
+  });
+  await tab(page, '이해 점검').click();
+  await pill(page, '이해함').click();
+  await page.getByRole('button', { name: '2단계', exact: true }).click();
+  await pill(page, '이해함').click();
+  await page.getByRole('button', { name: '1단계 이해함', exact: true }).click();
+  assert.equal(await jump(page).innerText(), '설명 안 된 줄로 →');
+  await jump(page).click();
+  assert.match(await barAt(page).innerText(), /설명 안 된 줄 1\/1/);
+  assert.equal(await jump(page).innerText(), '결정 기록 →');
+  assert.equal(await jump(page).isDisabled(), true);
+  await pill(page, '확인함').click();
+  assert.equal(await jump(page).isEnabled(), true);
+  // Back on a step with the others done, a missed step wraps.
+  await page.getByRole('button', { name: '1단계 이해함', exact: true }).click();
+  await pill(page, '질문 있음').click();
+  await page.getByRole('button', { name: '설명 안 된 줄 1 확인함', exact: true }).click();
+  assert.equal(await jump(page).innerText(), '다음 미판정 →', 'a missing text is something left, and the line goes back to the step');
+  await jump(page).click();
+  assert.match(await barAt(page).innerText(), /단계 1\/2/);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: with nothing left and nothing to record the jump button takes no room', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t, { specs: [] });
+  await tab(page, '이해 점검').click();
+  await pill(page, '이해함').click();
+  assert.equal(await jump(page).isVisible(), true, 'the other step is open');
+  await jump(page).click();
+  await pill(page, '이해함').click();
+  assert.equal(await jump(page).isHidden(), true);
+  assert.equal((await page.locator('.hl-x-jump').boundingBox()), null, 'the divider goes too');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: 작업 정보 hides prev and next, which could never be used there', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '작업 정보').click();
+  assert.equal(await prevButton(page).count(), 0);
+  assert.equal(await nextButton(page).count(), 0);
+  assert.equal(await save(page).isVisible(), true);
+  await tab(page, '이해 점검').click();
+  assert.equal(await prevButton(page).isVisible(), true);
+  assert.equal(await nextButton(page).isVisible(), true);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: a matrix and a state diagram take the full width, with the code below them and nothing cut off', { skip, timeout: 120_000 }, async (t) => {
+  const matrix = { type: 'matrix', node: 'total', cols: ['조회', '수정', '삭제'], rows: [{ label: '상담원', cells: [[true, true], [false, true], [false, '✗ 불가 본인 것만']], node: 'total' }] };
+  const states = Array.from({ length: 4 }, (_, i) => ({ id: `s${i}`, label: `상태 ${i}` }));
+  const diagram = { type: 'states', node: 'total', states, transitions: states.slice(1).map((s, i) => ({ from: `s${i}`, to: s.id, change: 'same' })) };
+  for (const [compare, view] of /** @type {[any, string][]} */ ([[matrix, '.hl-x-matrix'], [diagram, '.hl-x-states']])) {
+    const { page, errors } = await openTask(t, { editDraft: (d) => void (d.compare = compare) });
+    await page.locator(view).waitFor();
+    const v = await page.locator(view).boundingBox();
+    const code = await page.locator('.hl-x-split .hl-x-code').last().boundingBox();
+    assert.ok(code.y >= v.y + v.height, `${compare.type}: the code sits below the view`);
+    assert.ok(await page.locator('.hl-x-split .hl-x-scroll').evaluate((/** @type {any} */ el) => el.scrollWidth <= el.clientWidth), `${compare.type}: no side scroll at 1280px`);
+    assert.deepEqual(errors, []);
+  }
+});
+
+test('browser: the number line keeps both 0 and 10 when they are close, and no two labels overlap', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await page.locator('.hl-x-axis').waitFor();
+  /** @param {number} w */
+  const check = async (w) => {
+    await page.setViewportSize({ width: w, height: 800 });
+    const ticks = await page.locator('.hl-x-tick').evaluateAll((/** @type {any[]} */ els) => els.map((e) => ({ text: e.textContent, ...e.getBoundingClientRect().toJSON() })));
+    const names = ticks.map((/** @type {any} */ x) => x.text);
+    assert.ok(names.includes('0개') && names.includes('10개') && names.includes('200개'), `${w}px: ${names}`);
+    for (const [i, a] of ticks.entries()) for (const b of ticks.slice(i + 1)) assert.ok(a.right <= b.left + 0.5 || b.right <= a.left + 0.5, `${w}px: ${a.text} and ${b.text} do not overlap`);
+  };
+  await check(1280);
+  await check(1024);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: the explanation column is sticky beside the code, and static once the two stack', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '이해 점검').click();
+  const text = page.locator('.hl-x-step-text');
+  const position = () => text.evaluate((/** @type {any} */ el) => /** @type {any} */ (globalThis).getComputedStyle(el).position);
+  assert.equal(await position(), 'sticky');
+  await page.setViewportSize({ width: 400, height: 800 });
+  assert.equal(await position(), 'static');
+  assert.deepEqual(errors, []);
+});
+
+test('browser: in 결정 기록 the help of 보관 shows the path without backticks, and the owner field is narrower than the panel', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '결정 기록').click();
+  const text = await openPanel(page).innerText();
+  assert.match(text, /docs\/specs\/archive\/로 옮깁니다/);
+  assert.ok((await page.getByLabel('spec 소유자 (선택)').boundingBox()).width <= 400, 'a short owner field is not as wide as the panel');
+  assert.doesNotMatch(text, /`/);
   assert.deepEqual(errors, []);
 });

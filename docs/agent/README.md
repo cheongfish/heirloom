@@ -12,7 +12,7 @@ A plugin for Claude Code, Codex and Antigravity, with partial support for Cursor
 
 - **Never judge for the user.** Judgments happen only in the dashboard, by the human. Do not call the dashboard's API, do not read or copy `~/.heirloom/keys/`, do not create or edit files under `~/.heirloom/tasks/`.
 - **Do not edit records by hand.** `.heirloom/decisions/` changes only through an accepted judgment. Files of the old format (schema 1 decisions, `.heirloom/axioms/`) are past records; removing one is an ordinary commit the user decides on.
-- **Let the user grant trust.** Installing the plugin, trusting hooks (Codex `/hooks`) and changing permission settings are the user's decisions. Ask before running such commands, and leave trust prompts to the user.
+- **Let the user grant trust.** Install only when the user asked for it; that request covers the install commands ([Procedure](install.md#procedure)). Trusting hooks (Codex `/hooks`), changing permission settings and answering trust prompts are left to the user.
 - **No `--dangerously-*` flags** unless the user asks for them.
 - **Do not edit the host's own config** (for example `~/.codex/config.toml`) unless the user asks.
 - **Check the installed version first.** These pages describe the `main` branch. Read `version` in the installed plugin's `.claude-plugin/plugin.json` ([Install locations](install.md#install-locations)); if it is older than the newest entry in [`CHANGELOG.md`](../../CHANGELOG.md), behavior may differ, so say so.

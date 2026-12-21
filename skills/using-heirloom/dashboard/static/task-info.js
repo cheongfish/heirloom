@@ -16,8 +16,17 @@ function reviewMatch(input) {
   return reviewed.every((/** @type {any} */ m) => m.reviewedSourceHash === input.source.hash);
 }
 
-/** What the work did, in the agent's words; the branch for a draft without a summary. @param {any} task */
-export const taskTitle = (task) => task.draft?.summary ?? task.input?.branch ?? '인계 검토';
+/**
+ * What the work did, in the agent's words; for a draft without a summary the repository and
+ * branch, since a branch like `feat` alone says little.
+ * @param {any} task
+ */
+export function taskTitle(task) {
+  const root = task.input?.repo?.root;
+  const branch = task.input?.branch;
+  const where = root ? (branch ? `${repoName(root)} · ${branch}` : `${repoName(root)} 인계 검토`) : null;
+  return task.draft?.summary ?? where ?? branch ?? '인계 검토';
+}
 
 /** git name-status letters of the changed files, in display order. @type {[string, Tone, string][]} */
 const FILE_STATUS = [
