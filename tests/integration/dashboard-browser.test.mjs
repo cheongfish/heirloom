@@ -227,3 +227,14 @@ test('browser: a task that has not ended can be discarded from 개요, and an en
   assert.equal(await danger.count(), 0, 'a discarded task has nothing to discard');
   assert.deepEqual(errors, []);
 });
+
+test('browser: a signed judgment says where the work went on to, not that the agent may still open a PR', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors, home, signed } = await openList(t);
+  await appendEvent(taskPaths(home, signed).events, { type: 'records_written' });
+  await appendEvent(taskPaths(home, signed).events, { type: 'merged' });
+  await page.goto(page.url().replace(/\/(\?.*)?$/, `/r/-/w/-/t/${signed}#approval`));
+  await page.locator('.hl-x-head', { hasText: '머지됨' }).waitFor();
+  assert.match(await page.getByRole('tabpanel').innerText(), /서명 완료 · 머지됨/);
+  assert.doesNotMatch(await page.getByRole('tabpanel').innerText(), /PR을 만들 수 있음/);
+  assert.deepEqual(errors, []);
+});

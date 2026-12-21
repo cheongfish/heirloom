@@ -778,3 +778,12 @@ test('browser: the explanation column is sticky beside the code, and static once
   assert.equal(await position(), 'static');
   assert.deepEqual(errors, []);
 });
+
+test('browser: the help of 보관 shows the path without backticks', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await tab(page, '결정 기록').click();
+  const text = await openPanel(page).innerText();
+  assert.match(text, /docs\/specs\/archive\/로 옮깁니다/);
+  assert.doesNotMatch(text, /`/);
+  assert.deepEqual(errors, []);
+});

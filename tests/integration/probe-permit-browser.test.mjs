@@ -64,6 +64,7 @@ test('browser: allow probe commands before they run', { skip, timeout: 120_000 }
   await page.goto(`http://127.0.0.1:${server.port}/r/-/w/-/t/${taskId}`);
   await page.getByRole('heading', { name: '탐침 실행 허락' }).waitFor();
   const text = await page.locator('main').innerText();
+  assert.match(await page.locator('h1').first().innerText(), /^\S+ · feat$/, 'the title says the repository, not the branch alone');
   assert.match(text, /새 명령/);
   assert.match(text, /탐침 p1: a의 값/);
   assert.match(text, /node -e "import\('\.\/src\/a\.mjs'\)/, 'the whole command is shown');

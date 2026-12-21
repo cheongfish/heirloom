@@ -22,7 +22,7 @@ export const AFTER_MERGE_OPTIONS = [['delete', '삭제'], ['archive', '보관'],
 /** @type {Record<string, string>} */
 export const AFTER_MERGE_HELP = {
   delete: 'git 이력과 PR에 남습니다. 오래 남길 내용은 테스트, PR 본문, 결정 기록이 맡습니다.',
-  archive: '`docs/specs/archive/`로 옮깁니다. 과거 기록으로 읽힙니다.',
+  archive: 'docs/specs/archive/로 옮깁니다. 과거 기록으로 읽힙니다.',
   keep: '그 자리에 둡니다. 저장소의 기준 문서로 계속 씁니다. 소유자를 적으면 PR 본문에 남습니다.',
 };
 
