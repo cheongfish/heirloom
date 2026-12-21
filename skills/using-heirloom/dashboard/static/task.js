@@ -22,11 +22,15 @@ const OUTCOME = {
   returned: ['critical', '되돌림', '되돌림으로 저장됨 · 작업이 에이전트에게 돌아감'],
 };
 
+/** What a signed judgment says once the work moved on from waiting for its PR. @type {Record<string, string>} */
+const ACCEPTED_BY_STATE = { applied: '기록이 반영됨', pr_created: 'PR이 열려 있음', merged: '머지됨', discarded: '폐기됨', expired: '만료됨' };
+
 /** The signed judgment, after it was saved: the 판정 내용 panel. @param {any} task @returns {Child[] | null} */
 function judgmentSummaryCard(task) {
   const a = task.latestApproval;
   if (!a || a.kind !== 'judgment') return null;
-  const [tone, label, message] = OUTCOME[a.outcome] ?? ['neutral', a.outcome, ''];
+  let [tone, label, message] = OUTCOME[a.outcome] ?? ['neutral', a.outcome, ''];
+  if (a.outcome === 'accepted' && ACCEPTED_BY_STATE[task.state]) message = `서명 완료 · ${ACCEPTED_BY_STATE[task.state]}`;
   // The record keeps ids; the words are in the draft it judged.
   const draft = task.draftSha256 === a.target.draftSha256 ? task.draft : null;
   /** @param {string} list @param {string} id */
