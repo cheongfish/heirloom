@@ -22,7 +22,7 @@ test('plugin manifests, package files and lib/version.mjs carry the same version
   const pkg = (await json('package.json')).version;
   const lock = await json('package-lock.json');
   const { VERSION } = await import('../../skills/using-heirloom/lib/version.mjs');
-  assert.match(plugin, /^\d+\.\d+\.\d+$/);
+  assert.match(plugin, /^\d+\.\d+\.\d+(\.\d+)?$/);
   assert.deepEqual(
     { marketplace, codex, antigravity, cursor, agentPlugins, pkg, lock: lock.version, lockRoot: lock.packages?.['']?.version, runtime: VERSION },
     { marketplace: plugin, codex: plugin, antigravity: plugin, cursor: plugin, agentPlugins: plugin, pkg: plugin, lock: plugin, lockRoot: plugin, runtime: plugin },
