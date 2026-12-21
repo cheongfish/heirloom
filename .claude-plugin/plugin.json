@@ -1,7 +1,7 @@
 {
   "name": "heirloom",
   "description": "Checks, before you merge a change an AI agent made, that you understand the code path it changed: the agent explains the before and after and the code flow in a local dashboard, you judge each step, and the decision records you keep serve later work.",
-  "version": "0.5.8",
+  "version": "0.5.8.1",
   "author": {
     "name": "cheongfish"
   },
