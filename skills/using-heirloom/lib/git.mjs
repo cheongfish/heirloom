@@ -1,6 +1,6 @@
 // Thin git wrapper: repository info, target branch resolution, changed files.
 
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -15,11 +15,21 @@ const execFileP = promisify(execFile);
  * @param {{ cwd: string, timeoutMs?: number, input?: string }} options input is written to stdin
  * @returns {Promise<string>}
  */
-export async function git(args, { cwd, timeoutMs = 60_000, input }) {
+export async function git(args, options) {
+  return (await gitBytes(args, options)).toString('utf8');
+}
+
+/**
+ * Run git and return raw stdout bytes (blob contents).
+ * @param {string[]} args
+ * @param {{ cwd: string, timeoutMs?: number, input?: string }} options input is written to stdin
+ * @returns {Promise<Buffer>}
+ */
+export async function gitBytes(args, { cwd, timeoutMs = 60_000, input }) {
   try {
     const run = execFileP('git', args, {
       cwd,
-      encoding: 'utf8',
+      encoding: 'buffer',
       maxBuffer: 256 * 1024 * 1024,
       timeout: timeoutMs,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
@@ -28,32 +38,16 @@ export async function git(args, { cwd, timeoutMs = 60_000, input }) {
     const { stdout } = await run;
     return stdout;
   } catch (err) {
-    const e = /** @type {NodeJS.ErrnoException & { stderr?: string }} */ (err);
+    const e = /** @type {NodeJS.ErrnoException & { stderr?: Buffer }} */ (err);
     if (e.code === 'ENOENT' && e.path === 'git') {
       throw new HeirloomError('E_INPUT', 'git 실행 파일을 찾지 못함', { hint: 'git을 설치하고 PATH에 추가한다.' });
     }
-    const stderr = (e.stderr ?? '').trim();
+    const stderr = String(e.stderr ?? '').trim();
     if (/not a git repository/i.test(stderr)) {
       throw new HeirloomError('E_INPUT', `git 저장소가 아님: ${cwd}`, { cause: err });
     }
     const classified = classifyError(err);
     throw new HeirloomError(classified.code, `git ${args.join(' ')} 실패: ${stderr || e.message}`, { cause: err });
-  }
-}
-
-/**
- * Run git and return raw stdout bytes (blob contents).
- * @param {string[]} args
- * @param {{ cwd: string }} options
- * @returns {Promise<Buffer>}
- */
-export async function gitBytes(args, { cwd }) {
-  try {
-    const { stdout } = await execFileP('git', args, { cwd, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 });
-    return stdout;
-  } catch (err) {
-    const classified = classifyError(err);
-    throw new HeirloomError(classified.code, `git ${args.join(' ')} 실패`, { cause: err });
   }
 }
 
@@ -202,6 +196,30 @@ export async function filesChangedBetween({ cwd, from, to }) {
 }
 
 /**
+ * Contents of blobs, in the order of `oids`, read with one `cat-file --batch`.
+ * @param {{ cwd: string, oids: string[], timeoutMs?: number }} options
+ * @returns {Promise<Buffer[]>}
+ */
+export async function readBlobs({ cwd, oids, timeoutMs }) {
+  if (!oids.length) return [];
+  const buf = await gitBytes(['cat-file', '--batch'], { cwd, timeoutMs, input: oids.map((oid) => `${oid}\n`).join('') });
+  /** @type {Buffer[]} */
+  const out = [];
+  let at = 0;
+  for (const oid of oids) {
+    const nl = buf.indexOf(10, at);
+    const header = buf.subarray(at, nl).toString('latin1').split(' ');
+    const size = Number(header[2]);
+    if (nl === -1 || header[1] !== 'blob' || !Number.isInteger(size) || nl + 1 + size > buf.length) {
+      throw new HeirloomError('E_INTERNAL', `git cat-file 출력 해석 실패: ${oid}`);
+    }
+    out.push(buf.subarray(nl + 1, nl + 1 + size));
+    at = nl + 1 + size + 1;
+  }
+  return out;
+}
+
+/**
  * Text of the files under `dirs` in the tree of `ref`, read with one `ls-tree` and one
  * `cat-file --batch` (merge detection reads every record file of the base branch).
  * @param {{ cwd: string, ref: string, dirs: string[], timeoutMs?: number }} options
@@ -215,32 +233,6 @@ export async function readTreeTexts({ cwd, ref, dirs, timeoutMs = 10_000 }) {
     const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/s.exec(entry);
     if (m) blobs.push({ oid: m[1], path: m[2] });
   }
-  /** @type {Map<string, string>} */
-  const out = new Map();
-  if (!blobs.length) return out;
-  const raw = await new Promise((resolve, reject) => {
-    const child = spawn('git', ['cat-file', '--batch'], { cwd, env: { ...process.env, LC_ALL: 'C' }, stdio: ['pipe', 'pipe', 'pipe'] });
-    /** @type {Buffer[]} */
-    const chunks = [];
-    const timer = setTimeout(() => child.kill(), timeoutMs);
-    child.stdout.on('data', (c) => chunks.push(c));
-    child.on('error', reject);
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0) resolve(Buffer.concat(chunks));
-      else reject(new HeirloomError('E_INTERNAL', `git cat-file --batch 실패 (${code})`));
-    });
-    child.stdin.end(blobs.map((b) => `${b.oid}\n`).join(''));
-  });
-  const buf = /** @type {Buffer} */ (raw);
-  let at = 0;
-  for (const blob of blobs) {
-    const nl = buf.indexOf(10, at);
-    const header = buf.subarray(at, nl).toString('latin1').split(' ');
-    const size = Number(header[2]);
-    if (header[1] !== 'blob' || !Number.isInteger(size)) throw new HeirloomError('E_INTERNAL', `git cat-file 출력 해석 실패: ${blob.path}`);
-    out.set(blob.path, buf.subarray(nl + 1, nl + 1 + size).toString('utf8'));
-    at = nl + 1 + size + 1;
-  }
-  return out;
+  const contents = await readBlobs({ cwd, oids: blobs.map((b) => b.oid), timeoutMs });
+  return new Map(blobs.map((b, i) => [b.path, contents[i].toString('utf8')]));
 }

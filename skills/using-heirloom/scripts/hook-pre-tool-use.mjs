@@ -5,13 +5,11 @@
 import path from 'node:path';
 
 import { classifyCommand, evaluatePush } from '../lib/push-guard.mjs';
-import { emit, hookCwd, hookHost, logHook, readStdinJson } from '../lib/hook-io.mjs';
+import { emit, exitAfter, hookCwd, hookHost, logHook, readStdinJson } from '../lib/hook-io.mjs';
 import { heirloomHome } from '../lib/paths.mjs';
 
-const budgetMs = Number(process.env.HEIRLOOM_HOOK_TIMEOUT_MS) || 3000;
-const timer = setTimeout(() => process.exit(0), budgetMs);
-
 const host = hookHost(process.argv[2]);
+const timer = exitAfter(Number(process.env.HEIRLOOM_HOOK_TIMEOUT_MS) || 3000, host);
 const raw = await readStdinJson();
 const home = heirloomHome();
 /** @type {unknown} */
@@ -19,7 +17,7 @@ let output = host.emptyOutput;
 try {
   const { command, cwd } = host.readToolCommand(raw);
   // Most commands send nothing out; they pass without touching git.
-  if (command && classifyCommand(command)) {
+  if (command && classifyCommand(command).length) {
     // The call's own folder when the host names one; evaluatePush follows the command's cd and -C from there.
     const hookDir = await hookCwd(host.readHookInput(raw));
     const decision = await evaluatePush({ cwd: cwd ? path.resolve(hookDir, cwd) : hookDir, home, command });

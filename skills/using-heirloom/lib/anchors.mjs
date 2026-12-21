@@ -2,6 +2,7 @@
 // meaning: a function that keeps its name but changes its behavior is caught only by a test
 // anchor that fails. That is why every record has at least one test anchor.
 
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -9,42 +10,69 @@ import { hasSymbol } from './draft-check.mjs';
 import { readJson } from './fsx.mjs';
 import { readIds } from './ids.mjs';
 import { taskPaths } from './paths.mjs';
+import { headTestsSchema, validate } from './schema.mjs';
 import { readIndex } from './store.mjs';
+import { HEAD_TESTS_FILE, headTestsOf } from './test-results.mjs';
 
 /** @typedef {{ status: 'pass' | 'fail' | 'skip', ranAt: string, taskId: string }} TestRun */
 
 /**
- * The newest head result of each test across the probe runs of this repository's tasks.
+ * The head test results of a task's last probe run, or null when it has none. Runs from before
+ * head-tests.json, and a damaged one, are read from the whole result.json, keeping only `names`.
+ * @param {string} dir the task's probes directory
+ * @param {Set<string>} names
+ * @returns {Promise<import('./test-results.mjs').HeadTests | null>}
+ */
+async function readHeadTests(dir, names) {
+  /** @param {unknown} value */
+  const valid = (value) => (value !== undefined && !validate(headTestsSchema, value).length ? /** @type {import('./test-results.mjs').HeadTests} */ (value) : null);
+  // Checked first without a failed open: tasks from before the file are many, and an awaited open
+  // that fails costs as much as reading the file.
+  const file = path.join(dir, HEAD_TESTS_FILE);
+  const own = existsSync(file) ? valid(await readJson(file).catch(() => undefined)) : null;
+  if (own) return own;
+  try {
+    const result = await readJson(path.join(dir, 'result.json'));
+    return result === undefined ? null : valid(headTestsOf(result, names));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The newest head result of each of `names` across the probe runs of this repository's tasks.
  * Heirloom runs tests only in probe runs, so this is the "last run" a test anchor is held to.
  * @param {string} home
  * @param {import('./git.mjs').RepoInfo} info
+ * @param {Set<string>} names the tests of the anchors to check
  * @returns {Promise<Map<string, TestRun>>}
  */
-export async function lastTestRuns(home, info) {
+export async function lastTestRuns(home, info, names) {
   /** @type {Map<string, TestRun>} */
   const runs = new Map();
-  const ids = await readIds(info, home);
+  const ids = names.size ? await readIds(info, home) : null;
   if (!ids) return runs;
   const index = await readIndex(home);
   for (const [key, taskId] of Object.entries(index.tasks)) {
     const worktreeId = key.split('|')[0];
     if (worktreeId !== ids.worktreeId && index.worktrees[worktreeId]?.repoId !== ids.repoId) continue;
-    const result = /** @type {any} */ (await readJson(path.join(taskPaths(home, taskId).probes, 'result.json')).catch(() => undefined));
-    const head = result?.tests?.head;
-    if (!head?.parsed || typeof result.ranAt !== 'string') continue;
-    for (const [name, r] of Object.entries(/** @type {Record<string, any>} */ (head.results))) {
+    const head = await readHeadTests(taskPaths(home, taskId).probes, names);
+    if (!head) continue;
+    for (const name of names) {
+      const status = Object.hasOwn(head.results, name) ? head.results[name] : undefined;
       const before = runs.get(name);
-      if (!before || before.ranAt < result.ranAt) runs.set(name, { status: r.status, ranAt: result.ranAt, taskId });
+      if (status && (!before || before.ranAt < head.ranAt)) runs.set(name, { status, ranAt: head.ranAt, taskId });
     }
   }
   return runs;
 }
 
 /**
- * The part of a test name the test file spells out: the last segment of "suite > test".
+ * The part of a test name the test file spells out: without the " #N" of a repeated name, the
+ * last segment of "suite > test" or of a pytest node id, without pytest parameters.
  * @param {string} name
  */
-const ownName = (name) => name.split(' > ').at(-1) ?? name;
+const ownName = (name) => name.replace(/ #\d+$/, '').replace(/^.*(?: > |::)/, '').replace(/\[.*\]$/, '');
 
 /**
  * Check a record's anchors in the working tree.

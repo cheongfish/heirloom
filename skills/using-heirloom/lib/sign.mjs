@@ -16,7 +16,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { canonicalJson } from './canonical.mjs';
-import { readJson, writeFileAtomic, writeJsonAtomic } from './fsx.mjs';
+import { readJson, withLock, writeFileAtomic, writeJsonAtomic } from './fsx.mjs';
 import { homePaths } from './paths.mjs';
 
 const execFileP = promisify(execFile);
@@ -92,40 +92,67 @@ function runWithStdin(command, args, stdin) {
  * @param {Keystore} store
  * @param {string} home
  * @param {string} fingerprint
- * @param {string} pem
+ * @param {import('node:crypto').KeyObject} privateKey
  * @returns {Promise<Keystore>} where the key actually went
  */
-async function storePrivate(store, home, fingerprint, pem) {
+async function storePrivate(store, home, fingerprint, privateKey) {
+  const pem = /** @type {string} */ (privateKey.export({ type: 'pkcs8', format: 'pem' }));
   try {
     if (store === 'macos-keychain') {
-      await execFileP('security', ['add-generic-password', '-U', '-a', fingerprint, '-s', SERVICE, '-w', pem]);
-      return store;
-    }
-    if (store === 'secret-tool') {
+      const der = privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+      await runWithStdin('security', ['-i'], `add-generic-password -U -a ${fingerprint} -s ${SERVICE} -w ${der}\n`);
+    } else if (store === 'secret-tool') {
       await runWithStdin('secret-tool', ['store', '--label=Heirloom signing key', 'service', SERVICE, 'account', fingerprint], pem);
-      return store;
     }
+    if (store !== 'file' && (await loadPrivate(home, { fingerprint, storage: store }))) return store;
   } catch {
     // keychain unavailable: fall back to the file store
   }
-  await writeFileAtomic(keyPaths(home).privateFile, pem, { mode: 0o600 });
+  const file = keyPaths(home).privateFile;
+  if (store !== 'file') process.emitWarning(`${store}에 서명 개인키를 저장하지 못해 평문 파일 ${file}(mode 0600)에 저장함`);
+  await writeFileAtomic(file, pem, { mode: 0o600 });
   return 'file';
+}
+
+/**
+ * @param {unknown} err
+ * @param {Keystore} storage
+ */
+function isMissing(err, storage) {
+  const { code, stderr } = /** @type {{ code?: unknown, stderr?: string }} */ (err);
+  if (storage === 'macos-keychain') return code === 44;
+  if (storage === 'secret-tool') return code === 1 && !stderr?.trim();
+  return code === 'ENOENT';
 }
 
 /**
  * @param {string} home
  * @param {{ fingerprint: string, storage: Keystore }} current
+ * @returns {Promise<import('node:crypto').KeyObject | undefined>} undefined when the key is gone or is not the current one
  */
 async function loadPrivate(home, current) {
-  let pem;
-  if (current.storage === 'macos-keychain') {
-    pem = (await execFileP('security', ['find-generic-password', '-a', current.fingerprint, '-s', SERVICE, '-w'])).stdout.trim();
-  } else if (current.storage === 'secret-tool') {
-    pem = (await execFileP('secret-tool', ['lookup', 'service', SERVICE, 'account', current.fingerprint])).stdout.trim();
-  } else {
-    pem = await readFile(keyPaths(home).privateFile, 'utf8');
+  let text;
+  try {
+    if (current.storage === 'macos-keychain') {
+      text = (await execFileP('security', ['find-generic-password', '-a', current.fingerprint, '-s', SERVICE, '-w'])).stdout.trim();
+    } else if (current.storage === 'secret-tool') {
+      text = (await execFileP('secret-tool', ['lookup', 'service', SERVICE, 'account', current.fingerprint])).stdout.trim();
+    } else {
+      text = await readFile(keyPaths(home).privateFile, 'utf8');
+    }
+  } catch (err) {
+    if (isMissing(err, current.storage)) return undefined;
+    throw err;
   }
-  return createPrivateKey(pem);
+  let privateKey;
+  try {
+    privateKey = current.storage === 'macos-keychain'
+      ? createPrivateKey({ key: Buffer.from(text, 'base64'), format: 'der', type: 'pkcs8' })
+      : createPrivateKey(text);
+  } catch {
+    return undefined;
+  }
+  return fingerprintOf(createPublicKey(privateKey)) === current.fingerprint ? privateKey : undefined;
 }
 
 /**
@@ -136,11 +163,27 @@ async function createKey(home, options) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const fingerprint = fingerprintOf(publicKey);
   const paths = keyPaths(home);
-  const storage = await storePrivate(chooseKeystore(options), home, fingerprint, /** @type {string} */ (privateKey.export({ type: 'pkcs8', format: 'pem' })));
+  const storage = await storePrivate(chooseKeystore(options), home, fingerprint, privateKey);
   await writeFileAtomic(paths.publicFile(fingerprint), /** @type {string} */ (publicKey.export({ type: 'spki', format: 'pem' })), { mode: 0o644 });
-  const current = { schemaVersion: 1, fingerprint, storage, createdAt: new Date().toISOString() };
-  await writeJsonAtomic(paths.current, current);
-  return current;
+  await writeJsonAtomic(paths.current, { schemaVersion: 1, fingerprint, storage, createdAt: new Date().toISOString() });
+  return { fingerprint, storage, privateKey };
+}
+
+/**
+ * The current key with its private key, created on first use, under the keys lock.
+ * @param {string} home
+ * @param {KeyOptions} options
+ */
+function currentKey(home, options) {
+  const file = keyPaths(home).current;
+  return withLock(file, async () => {
+    const current = /** @type {{ fingerprint: string, storage: Keystore } | undefined} */ (await readJson(file));
+    if (current && FINGERPRINT.test(current.fingerprint)) {
+      const privateKey = await loadPrivate(home, current);
+      if (privateKey) return { fingerprint: current.fingerprint, storage: current.storage, privateKey };
+    }
+    return createKey(home, options);
+  });
 }
 
 /**
@@ -150,10 +193,8 @@ async function createKey(home, options) {
  * @returns {Promise<{ fingerprint: string, storage: Keystore }>}
  */
 export async function ensureSigningKey(home, options = {}) {
-  const current = /** @type {{ fingerprint: string, storage: Keystore } | undefined} */ (await readJson(keyPaths(home).current));
-  if (current && FINGERPRINT.test(current.fingerprint)) return { fingerprint: current.fingerprint, storage: current.storage };
-  const created = await createKey(home, options);
-  return { fingerprint: created.fingerprint, storage: created.storage };
+  const { fingerprint, storage } = await currentKey(home, options);
+  return { fingerprint, storage };
 }
 
 /**
@@ -162,8 +203,8 @@ export async function ensureSigningKey(home, options = {}) {
  * @param {KeyOptions} [options]
  */
 export async function rotateSigningKey(home, options = {}) {
-  const created = await createKey(home, options);
-  return { fingerprint: created.fingerprint, storage: created.storage };
+  const { fingerprint, storage } = await withLock(keyPaths(home).current, () => createKey(home, options));
+  return { fingerprint, storage };
 }
 
 /**
@@ -176,10 +217,9 @@ export async function rotateSigningKey(home, options = {}) {
  * @returns {Promise<R & { signature: string }>}
  */
 export async function sign(home, record, options = {}) {
-  const current = await ensureSigningKey(home, options);
-  const privateKey = await loadPrivate(home, current);
+  const { fingerprint, privateKey } = await currentKey(home, options);
   const { signature: _ignored, ...rest } = /** @type {Record<string, any>} */ (record);
-  const unsigned = { ...rest, approver: { ...record.approver, fingerprint: current.fingerprint } };
+  const unsigned = { ...rest, approver: { ...record.approver, fingerprint } };
   const signature = cryptoSign(null, Buffer.from(canonicalJson(unsigned)), privateKey).toString('base64');
   return /** @type {R & { signature: string }} */ ({ ...unsigned, signature });
 }

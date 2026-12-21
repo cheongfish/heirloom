@@ -1,13 +1,13 @@
-// Identifiers: random repository, worktree, task, approval and record ids.
-// Note: ids.mjs and store.mjs import each other; both only use the other's exports at call time.
+// Identifiers: random repository, worktree, task, approval and record ids, and the task id
+// issued per task key in the index.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { access, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { writeFileAtomic } from './fsx.mjs';
+import { exists, writeFileAtomic } from './fsx.mjs';
 import { PATTERNS } from './schema.mjs';
-import { updateIndex } from './store.mjs';
+import { readIndex, taskKey, updateIndex } from './store.mjs';
 
 const ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz'; // lowercase Crockford base32
 
@@ -30,15 +30,6 @@ export const newRepoId = () => `r-${randomBase32(10)}`;
 export const newWorktreeId = () => `w-${randomBase32(10)}`;
 export const newApprovalId = () => `ap-${randomBase32(12)}`;
 
-/**
- * Base32 text derived from a seed: the same seed always gives the same id.
- * @param {string} seed
- * @param {number} length at most 32
- */
-export function derivedBase32(seed, length) {
-  return Array.from(createHash('sha256').update(seed).digest().subarray(0, length), (b) => ALPHABET[b & 31]).join('');
-}
-
 /** @param {'decision' | 'axiom'} kind */
 export const newRecordId = (kind) => `${kind === 'axiom' ? 'a' : 'd'}-${randomBase32(8)}`;
 
@@ -46,6 +37,36 @@ export const newRecordId = (kind) => `${kind === 'axiom' ? 'a' : 'd'}-${randomBa
 export function newTaskId(now = new Date()) {
   const day = now.toISOString().slice(0, 10).replace(/-/g, '');
   return `t-${day}-${randomBase32(8)}`;
+}
+
+/**
+ * Task id for (worktree, branch, spec). Issued on first use unless `create` is false.
+ * @param {string} home
+ * @param {import('./store.mjs').TaskKey} key
+ * @param {{ create?: boolean }} [options]
+ * @returns {Promise<string | null>}
+ */
+export async function taskIdFor(home, key, { create = true } = {}) {
+  const k = taskKey(key);
+  if (!create) return (await readIndex(home)).tasks[k] ?? null;
+  return updateIndex(home, (index) => {
+    index.tasks[k] ??= newTaskId();
+    return index.tasks[k];
+  });
+}
+
+/**
+ * Issue a fresh task id for a key whose previous task ended (discarded or expired).
+ * @param {string} home
+ * @param {import('./store.mjs').TaskKey} key
+ * @returns {Promise<string>}
+ */
+export async function replaceTaskId(home, key) {
+  return updateIndex(home, (index) => {
+    const id = newTaskId();
+    index.tasks[taskKey(key)] = id;
+    return id;
+  });
 }
 
 /**
@@ -73,16 +94,6 @@ async function readOrCreateId(file, make, pattern) {
     }
   }
   return (await readFile(file, 'utf8')).trim();
-}
-
-/** @param {string} p */
-async function exists(p) {
-  try {
-    await access(p);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Errors that mean the git directory cannot be written (read-only mount, sandbox, permissions). */

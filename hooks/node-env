@@ -1,30 +1,46 @@
 # Sourced by the hook scripts. Sets NODE_BIN to a Node 20+ executable, or leaves it
-# empty and sets NODE_PROBLEM. HEIRLOOM_NODE overrides the PATH lookup.
+# empty and sets NODE_PROBLEM. HEIRLOOM_NODE overrides the PATH lookup. Without node on PATH
+# (a GUI host started outside a login shell) it tries where version managers and Homebrew
+# install Node.
 NODE_BIN=""
 NODE_PROBLEM=""
+
+heirloom_try_node() {
+  local version major
+  version="$("$1" --version 2>/dev/null || true)"
+  major="${version#v}"
+  major="${major%%.*}"
+  case "$major" in
+    '' | *[!0-9]*)
+      NODE_PROBLEM="node 버전 확인 실패"
+      return 1
+      ;;
+  esac
+  if [ "$major" -lt 20 ]; then
+    NODE_PROBLEM="Node $major 발견"
+    return 1
+  fi
+  NODE_BIN="$1"
+}
 
 heirloom_find_node() {
   local candidate="${HEIRLOOM_NODE:-}"
   if [ -z "$candidate" ]; then
     candidate="$(command -v node 2>/dev/null || true)"
   fi
-  if [ -z "$candidate" ]; then
-    NODE_PROBLEM="missing"
+  if [ -n "$candidate" ]; then
+    heirloom_try_node "$candidate"
     return 0
   fi
-  local version major
-  version="$("$candidate" --version 2>/dev/null || true)"
-  major="${version#v}"
-  major="${major%%.*}"
-  case "$major" in
-    '' | *[!0-9]*)
-      NODE_PROBLEM="unknown version"
-      return 0
-      ;;
-  esac
-  if [ "$major" -lt 20 ]; then
-    NODE_PROBLEM="too old ($version)"
-    return 0
-  fi
-  NODE_BIN="$candidate"
+  NODE_PROBLEM="node 없음"
+  for candidate in \
+    "${VOLTA_HOME:-$HOME/.volta}/bin/node" \
+    "${FNM_DIR:-$HOME/.local/share/fnm}/aliases/default/bin/node" \
+    "$HOME/Library/Application Support/fnm/aliases/default/bin/node" \
+    "${NVM_DIR:-$HOME/.nvm}"/versions/node/*/bin/node \
+    /opt/homebrew/bin/node \
+    /usr/local/bin/node; do
+    [ -x "$candidate" ] && heirloom_try_node "$candidate" && return 0
+  done
+  return 0
 }

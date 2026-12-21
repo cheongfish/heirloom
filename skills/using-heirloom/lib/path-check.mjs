@@ -4,7 +4,7 @@
 // LLM writes it. Which steps are asked is fixed by the draft, so a reload cannot pick others.
 
 import { sha256Hex } from './canonical.mjs';
-import { deletionAt } from './diff.mjs';
+import { EXCERPT_MAX, deletionAt } from './diff.mjs';
 import { isMarkdownCodePath } from './schema.mjs';
 
 /** @typedef {import('./diff.mjs').FileDiff} FileDiff */
@@ -24,14 +24,15 @@ const SLACK = 2;
 /**
  * The head lines that stand for a hunk's change: its added lines that are not blank (all of them
  * when every one is blank), or for a deletion the lines on either side of where it was. A hunk
- * whose lines are all blank stands for nothing.
+ * whose lines are all blank stands for nothing, and so does one adding more lines than a code box
+ * shows, as too long to offer.
  * @param {Hunk} h
  * @param {number} length head lines of the file
  * @returns {number[]}
  */
 function changedLines(h, length) {
-  if (h.lines.every((l) => !l.text.trim())) return [];
   const added = h.lines.filter((l) => l.kind === 'add');
+  if (added.length > EXCERPT_MAX || h.lines.every((l) => !l.text.trim())) return [];
   const solid = added.filter((l) => l.text.trim());
   if (added.length) return (solid.length ? solid : added).map((l) => /** @type {number} */ (l.n));
   const at = deletionAt(h);
@@ -61,8 +62,8 @@ export function changePool(diffs) {
       const changed = changedLines(h, head.length);
       if (!changed.length) continue;
       const spread = [...changed, ...h.lines.filter((l) => l.kind === 'add').map((l) => /** @type {number} */ (l.n))];
-      const from = Math.max(1, Math.min(...spread) - CONTEXT);
-      const to = Math.min(head.length, Math.max(...spread) + CONTEXT);
+      const from = Math.max(1, spread.reduce((a, b) => Math.min(a, b)) - CONTEXT);
+      const to = Math.min(head.length, spread.reduce((a, b) => Math.max(a, b)) + CONTEXT);
       const last = windows.at(-1);
       if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
       else windows.push([from, to]);

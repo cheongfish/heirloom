@@ -35,9 +35,9 @@ Only humans approve, through the dashboard.
 
 - Never create or edit `~/.heirloom/tasks/*/approvals/` or hand-edit `.heirloom/decisions/` and `.heirloom/axioms/`.
 - Only `apply-approval` writes decision records, from a verified signed judgment. Do not claim approval before verification.
-- Report approved but unapplied handoffs listed at session start; apply when the user asks.
-- A handoff listed as returned (되돌림) was sent back in the dashboard with reasons. Report it; when the user asks, fix the code and hand off again with `prepare-handoff`.
-- When this session's approval wait (`prepare-handoff` step 5) reports `approved`, run `apply-approval` immediately without asking again.
+- Report approved but unapplied handoffs listed at session start, and applied ones that still have no PR; run `apply-approval` when the user asks.
+- A handoff listed as returned (되돌림) or with questions (질문을 남김) was sent back in the dashboard with reasons. Report it; when the user asks, fix the code or answer the questions and hand off again with `prepare-handoff`.
+- Only this session's approval wait (`prepare-handoff` step 5) acts without asking: on `approved`, run `apply-approval` immediately; on `returned`, follow that step.
 
 ## Dashboard
 
@@ -55,7 +55,7 @@ When the user asks for Heirloom usage numbers, run `node <this skill>/scripts/re
 
 Read session-start commit guide files and follow them for every commit.
 
-Use only the scripts named by skills. Never call library modules directly (including via `node -e`) or create/edit `~/.heirloom/` files. Report missing inputs instead of working around them.
+Use only the scripts named by skills. Never call library modules directly (including via `node -e`). Never create or edit `~/.heirloom/` files, except the draft at `draftPath` and the probes file that `prepare-handoff` tells you to write. Report missing inputs instead of working around them.
 
 Each script prints one JSON object: `{"ok": true, "data": ...}` or `{"ok": false, "error": {"code", "message", "retryable", "hint"}}`.
 

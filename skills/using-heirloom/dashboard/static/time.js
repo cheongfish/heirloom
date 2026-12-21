@@ -1,5 +1,5 @@
 // How long ago a timestamp was, in Korean ("방금", "3시간 전", "6일 전"). Pure, so the unit
-// tests import it directly; app.js shows the exact time beside it as a tooltip.
+// tests import it directly; page.js shows the exact time beside it as a tooltip.
 
 const FORMAT = new Intl.RelativeTimeFormat('ko', { numeric: 'always' });
 

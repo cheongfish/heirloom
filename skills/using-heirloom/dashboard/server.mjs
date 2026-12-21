@@ -3,7 +3,7 @@
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { watch } from 'node:fs';
-import { access, readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,46 +12,39 @@ import { draftDigest } from '../lib/canonical.mjs';
 import { loadUserConfig } from '../lib/config.mjs';
 import { HeirloomError, classifyError } from '../lib/errors.mjs';
 import { appendEvent, deriveState, readEvents, repeatedReturns } from '../lib/events.mjs';
-import { readJson } from '../lib/fsx.mjs';
+import { exists, mapLimit, readJson } from '../lib/fsx.mjs';
 import { findUnhandedChanges, isStaleTask } from '../lib/overview.mjs';
 import { ensureDir, homePaths, taskPaths } from '../lib/paths.mjs';
 import { refreshPrExpiry } from '../lib/pr-expiry.mjs';
 import { appliedTaskMerged } from '../lib/record-status.mjs';
 import { PATTERNS } from '../lib/schema.mjs';
+import { withTaskLock } from '../lib/task-lock.mjs';
 import { VERSION } from '../lib/version.mjs';
-import { isJudgedDraft, judgeTask, judgeView, recordPathCheck, visibleDraft } from './judge.mjs';
+import { MAX_TEXT, isJudgedDraft, judgeTask, judgeView, recordPathCheck, visibleDraft } from './judge.mjs';
 import { decideProbePermit, permitPending, probePermitView } from '../lib/probe-permit.mjs';
 
 const MAX_BODY = 1024 * 1024;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STATIC_DIR = path.join(HERE, 'static');
 const SEED_DIR = path.join(HERE, 'vendor', 'seed-design');
+/** The dashboard's ES modules in static/: app.js and every module it imports. */
+const MODULES = ['app.js', 'api.js', 'compare.js', 'components.js', 'dom.js', 'judge.js', 'links.js', 'overview.js', 'page.js', 'panels.js', 'permit.js', 'seed.js', 'task-info.js', 'task.js', 'time.js', 'unsaved.js'];
 const TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 
 /**
- * Files served under /assets/: the dashboard's own app.js, time.js and app.css, and the vendored
+ * Files served under /assets/: the dashboard's own modules and app.css, and the vendored
  * SEED CSS listed in VENDOR.json. Nothing else is reachable, so paths cannot escape.
  * @returns {Promise<Map<string, { file: string, type: string }>>}
  */
 async function assetMap() {
   /** @type {Map<string, { file: string, type: string }>} */
   const map = new Map();
-  for (const name of ['app.js', 'time.js', 'app.css']) map.set(name, { file: path.join(STATIC_DIR, name), type: TYPES[name.endsWith('.js') ? '.js' : '.css'] });
+  for (const name of [...MODULES, 'app.css']) map.set(name, { file: path.join(STATIC_DIR, name), type: TYPES[name.endsWith('.js') ? '.js' : '.css'] });
   const manifest = /** @type {{ files: Record<string, string> } | undefined} */ (await readJson(path.join(SEED_DIR, 'VENDOR.json')));
   for (const name of Object.keys(manifest?.files ?? {})) {
     if (name.endsWith('.css')) map.set(`seed/${name}`, { file: path.join(SEED_DIR, ...name.split('/')), type: TYPES['.css'] });
   }
   return map;
-}
-
-/** @param {string} p */
-async function exists(p) {
-  try {
-    await access(p);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -141,9 +134,10 @@ export async function createDashboardServer(options) {
       const chunks = [];
       req.on('data', (c) => {
         size += c.length;
+        // Past the limit the rest is read and dropped, so the error response still reaches the page.
         if (size > MAX_BODY) {
+          chunks.length = 0;
           reject(new HeirloomError('E_INPUT', '요청 본문이 너무 큼'));
-          req.destroy();
         } else chunks.push(c);
       });
       req.on('end', () => {
@@ -180,6 +174,32 @@ export async function createDashboardServer(options) {
       });
   }
 
+  /** @param {string} taskId */
+  async function taskRow(taskId) {
+    const paths = taskPaths(home, taskId);
+    const events = await readEvents(paths.events);
+    if (!events.length) return null;
+    const input = /** @type {any} */ (await readJson(paths.input));
+    const draft = /** @type {any} */ (await readJson(paths.draft));
+    const state = deriveState(events);
+    return {
+      taskId,
+      state,
+      // An applied task without a PR is finished once it reaches its target branch.
+      merged: state === 'applied' ? await appliedTaskMerged({ home, taskId }) : null,
+      // Probe commands wait for the person's allowance before they run.
+      permitPending: permitPending(events),
+      branch: input?.branch ?? null,
+      // What the work did, in the agent's words: the row's title when the draft has one.
+      summary: typeof draft?.summary === 'string' ? draft.summary : null,
+      repoRoot: input?.repo.root ?? null,
+      repoId: input?.repo.id ?? null,
+      worktreeId: input?.worktree.id ?? null,
+      createdAt: input?.createdAt ?? events[0].at,
+      updatedAt: events[events.length - 1].at,
+    };
+  }
+
   async function listTasks() {
     let ids = [];
     try {
@@ -187,31 +207,17 @@ export async function createDashboardServer(options) {
     } catch {
       return [];
     }
-    const tasks = [];
-    for (const taskId of ids) {
-      const paths = taskPaths(home, taskId);
-      const events = await readEvents(paths.events);
-      if (!events.length) continue;
-      const input = /** @type {any} */ (await readJson(paths.input));
-      const draft = /** @type {any} */ (await readJson(paths.draft));
-      const state = deriveState(events);
-      tasks.push({
-        taskId,
-        state,
-        // An applied task without a PR is finished once it reaches its target branch.
-        merged: state === 'applied' ? await appliedTaskMerged({ home, taskId }) : null,
-        // Probe commands wait for the person's allowance before they run.
-        permitPending: permitPending(events),
-        branch: input?.branch ?? null,
-        // What the work did, in the agent's words: the row's title when the draft has one.
-        summary: typeof draft?.summary === 'string' ? draft.summary : null,
-        repoRoot: input?.repo.root ?? null,
-        repoId: input?.repo.id ?? null,
-        worktreeId: input?.worktree.id ?? null,
-        createdAt: input?.createdAt ?? events[0].at,
-        updatedAt: events[events.length - 1].at,
-      });
-    }
+    // Eight tasks at a time: the merge check of an applied task runs several git commands.
+    const rows = await mapLimit(ids, 8, async (taskId) => {
+      // A task whose files cannot be read is left out, so the rest of the list still shows.
+      try {
+        return await taskRow(taskId);
+      } catch (err) {
+        log(`작업 목록에서 뺌 ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+    });
+    const tasks = rows.filter((row) => row !== null);
     tasks.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
     return tasks;
   }
@@ -300,7 +306,8 @@ export async function createDashboardServer(options) {
       }
       const detail = /^\/api\/tasks\/([^/]+)$/.exec(pathname);
       if (detail) {
-        const taskId = decodeURIComponent(detail[1]);
+        // Task ids hold only characters that are never escaped, so the segment is used as is.
+        const taskId = detail[1];
         if (!(await exists(taskPaths(home, taskId).dir))) return fail(res, 404, 'E_NOT_FOUND', '작업이 없음');
         return json(res, 200, { ok: true, ...(await taskDetail(taskId)) });
       }
@@ -314,7 +321,7 @@ export async function createDashboardServer(options) {
       }
       const action = /^\/api\/tasks\/([^/]+)\/(discard|judge|path-check|probe-permit)$/.exec(pathname);
       if (!action) return fail(res, 404, 'E_NOT_FOUND', '경로가 없음');
-      const taskId = decodeURIComponent(action[1]);
+      const taskId = action[1];
       if (!(await exists(taskPaths(home, taskId).dir))) return fail(res, 404, 'E_NOT_FOUND', '작업이 없음');
       const body = /** @type {any} */ (await readBody(req));
       if (action[2] === 'probe-permit') {
@@ -328,10 +335,9 @@ export async function createDashboardServer(options) {
         const judgment = await judgeTask({ home, taskId, request: body, keystore });
         return json(res, 200, { ok: true, judgment });
       }
-      const state = await appendEvent(taskPaths(home, taskId).events, {
-        type: 'discarded',
-        reason: typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : 'user',
-      });
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      if (reason.length > MAX_TEXT) throw new HeirloomError('E_INPUT', `폐기 사유는 ${MAX_TEXT}자 이하여야 함`);
+      const state = await withTaskLock(home, taskId, () => appendEvent(taskPaths(home, taskId).events, { type: 'discarded', reason: reason || 'user' }));
       return json(res, 200, { ok: true, state });
     }
     return fail(res, 405, 'E_INPUT', '허용되지 않은 메서드');

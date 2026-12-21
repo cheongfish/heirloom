@@ -70,7 +70,15 @@ The work is committed; the user can open a PR manually or merge directly. Once t
 
 ### When `pr.existing` is set
 
-Push new commits; never create a duplicate PR. If `previousPrUrl` is set, update the body; the new judgment authorizes this without another question. Fetch the current body into a file (`gh pr view <url> --json body -q .body`, or `glab api` for the MR), run `pr-body.mjs` on it (it replaces only its own paragraph), then update. Otherwise update the body only on user request.
+Push new commits; never create a duplicate PR. If `previousPrUrl` is set, update the body; the new judgment authorizes this without another question. Fetch the current body into a file, run `pr-body.mjs` on it (it replaces only its own paragraph), then update. Otherwise update the body only on user request.
+
+```sh
+# GitHub
+gh pr view <pr.existing.url> --json body -q .body > <file>
+# GitLab: write the `description` field of the printed JSON to the file.
+# <project> is pr.repo URL-encoded (group%2Fsub%2Fproject).
+glab api --hostname <pr.host> projects/<project>/merge_requests/<pr.existing.iid>
+```
 
 ```sh
 # GitHub: REST avoids gh pr edit's Projects classic GraphQL failure on some versions.

@@ -1,10 +1,10 @@
 // Dashboard overview helpers: unhanded changes per registered worktree and
 // stale open tasks. Read-only: never issues ids, never writes the index.
 
-import { access } from 'node:fs/promises';
-
 import { loadProjectConfig } from './config.mjs';
+import { withTimeout } from './errors.mjs';
 import { countAttempts, readEvents } from './events.mjs';
+import { exists } from './fsx.mjs';
 import { repoInfo, resolveBase } from './git.mjs';
 import { taskPaths } from './paths.mjs';
 import { isMarkdownCodePath } from './schema.mjs';
@@ -36,32 +36,6 @@ export function isStaleTask(task, now, days) {
  * @property {string} sourceHash
  * @property {string[]} files changed non-Markdown files
  */
-
-/** @param {string} p */
-async function exists(p) {
-  try {
-    await access(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * @template T
- * @param {Promise<T>} promise
- * @param {number} ms
- * @returns {Promise<T>}
- */
-function withTimeout(promise, ms) {
-  /** @type {NodeJS.Timeout | undefined} */
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`상태 계산 시간 초과(${ms}ms)`)), ms);
-  });
-  promise.catch(() => {});
-  return /** @type {Promise<T>} */ (Promise.race([promise, timeout]).finally(() => clearTimeout(timer)));
-}
 
 /**
  * @param {string} home
@@ -97,7 +71,7 @@ export async function findUnhandedChanges({ home, timeoutMs = 2000 }) {
     entries.map(async ([worktreeId, wt]) => {
       if (!(await exists(wt.path))) return { skip: true };
       try {
-        return { change: await withTimeout(checkWorktree(home, worktreeId, wt), timeoutMs) };
+        return { change: await withTimeout(checkWorktree(home, worktreeId, wt), timeoutMs, `상태 계산 시간 초과(${timeoutMs}ms)`) };
       } catch (err) {
         return { unchecked: { worktreeId, path: wt.path, reason: err instanceof Error ? err.message : String(err) } };
       }

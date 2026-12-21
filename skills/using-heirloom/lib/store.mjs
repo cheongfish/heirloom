@@ -1,16 +1,16 @@
-// ~/.heirloom/index.json: worktree registry, task-key mapping, reminders, fetch times, and the
-// repositories told once how to require the judgment status for merge.
+// ~/.heirloom/index.json: worktree registry, task-key mapping, reminders, and the repositories
+// told once how to require the judgment status for merge. `lastFetch` is never filled. It is
+// optional on read but still written, because 0.5.7 and earlier require it and one ~/.heirloom
+// can be shared by host plugins of different versions. A later release removes it.
 
 import { readJson, withLock, writeJsonAtomic } from './fsx.mjs';
-import { newTaskId } from './ids.mjs';
 import { homePaths } from './paths.mjs';
 import { assertValid, indexSchema } from './schema.mjs';
 
 /**
  * @typedef {object} Index
  * @property {1} schemaVersion
- * @property {Record<string, { repoId: string, path: string, lastSeen: string, host?: string, hostAt?: string }>} worktrees
- *   `host`, `hostAt`: the host of the worktree's latest session and when it started
+ * @property {Record<string, { repoId: string, path: string, lastSeen: string }>} worktrees
  * @property {Record<string, string>} tasks
  * @property {Record<string, { sourceHash: string, at: string }>} reminders
  * @property {Record<string, string>} lastFetch
@@ -31,7 +31,7 @@ export async function readIndex(home) {
   const value = await readJson(file);
   if (value === undefined) return emptyIndex();
   assertValid(indexSchema, value, file);
-  return /** @type {Index} */ (value);
+  return /** @type {Index} */ ({ lastFetch: {}, ...value });
 }
 
 /**
@@ -60,22 +60,6 @@ export function taskKey({ worktreeId, branch, specRef }) {
 }
 
 /**
- * Task id for (worktree, branch, spec). Issued on first use unless `create` is false.
- * @param {string} home
- * @param {TaskKey} key
- * @param {{ create?: boolean }} [options]
- * @returns {Promise<string | null>}
- */
-export async function taskIdFor(home, key, { create = true } = {}) {
-  const k = taskKey(key);
-  if (!create) return (await readIndex(home)).tasks[k] ?? null;
-  return updateIndex(home, (index) => {
-    index.tasks[k] ??= newTaskId();
-    return index.tasks[k];
-  });
-}
-
-/**
  * Task ids registered for a worktree.
  * @param {Index} index
  * @param {string} worktreeId
@@ -100,19 +84,5 @@ export async function claimMergeGateNotice(home, repoId) {
     if (index.mergeGateNoticed[repoId]) return false;
     index.mergeGateNoticed[repoId] = new Date().toISOString();
     return true;
-  });
-}
-
-/**
- * Issue a fresh task id for a key whose previous task ended (discarded or expired).
- * @param {string} home
- * @param {TaskKey} key
- * @returns {Promise<string>}
- */
-export async function replaceTaskId(home, key) {
-  return updateIndex(home, (index) => {
-    const id = newTaskId();
-    index.tasks[taskKey(key)] = id;
-    return id;
   });
 }
