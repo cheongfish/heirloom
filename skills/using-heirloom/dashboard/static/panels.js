@@ -61,7 +61,8 @@ function panelCompare(f) {
     }),
     h(
       'div',
-      { class: 'hl-x-split' },
+      // These two need more width than a split column gives them.
+      { class: `hl-x-split${c?.type === 'matrix' || c?.type === 'states' ? ' hl-x-split--wide' : ''}` },
       compareView({ f, compare: c }),
       sel
         ? codeHunk({

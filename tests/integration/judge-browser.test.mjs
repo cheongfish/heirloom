@@ -733,3 +733,34 @@ test('browser: 작업 정보 hides prev and next, which could never be used ther
   assert.equal(await nextButton(page).isVisible(), true);
   assert.deepEqual(errors, []);
 });
+
+test('browser: a matrix and a state diagram take the full width, with the code below them and nothing cut off', { skip, timeout: 120_000 }, async (t) => {
+  const matrix = { type: 'matrix', node: 'total', cols: ['조회', '수정', '삭제'], rows: [{ label: '상담원', cells: [[true, true], [false, true], [false, '✗ 불가 본인 것만']], node: 'total' }] };
+  const states = Array.from({ length: 4 }, (_, i) => ({ id: `s${i}`, label: `상태 ${i}` }));
+  const diagram = { type: 'states', node: 'total', states, transitions: states.slice(1).map((s, i) => ({ from: `s${i}`, to: s.id, change: 'same' })) };
+  for (const [compare, view] of /** @type {[any, string][]} */ ([[matrix, '.hl-x-matrix'], [diagram, '.hl-x-states']])) {
+    const { page, errors } = await openTask(t, { editDraft: (d) => void (d.compare = compare) });
+    await page.locator(view).waitFor();
+    const v = await page.locator(view).boundingBox();
+    const code = await page.locator('.hl-x-split .hl-x-code').last().boundingBox();
+    assert.ok(code.y >= v.y + v.height, `${compare.type}: the code sits below the view`);
+    assert.ok(await page.locator('.hl-x-split .hl-x-scroll').evaluate((/** @type {any} */ el) => el.scrollWidth <= el.clientWidth), `${compare.type}: no side scroll at 1280px`);
+    assert.deepEqual(errors, []);
+  }
+});
+
+test('browser: the number line keeps both 0 and 10 when they are close, and no two labels overlap', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await page.locator('.hl-x-axis').waitFor();
+  /** @param {number} w */
+  const check = async (w) => {
+    await page.setViewportSize({ width: w, height: 800 });
+    const ticks = await page.locator('.hl-x-tick').evaluateAll((/** @type {any[]} */ els) => els.map((e) => ({ text: e.textContent, ...e.getBoundingClientRect().toJSON() })));
+    const names = ticks.map((/** @type {any} */ x) => x.text);
+    assert.ok(names.includes('0개') && names.includes('10개') && names.includes('200개'), `${w}px: ${names}`);
+    for (const [i, a] of ticks.entries()) for (const b of ticks.slice(i + 1)) assert.ok(a.right <= b.left + 0.5 || b.right <= a.left + 0.5, `${w}px: ${a.text} and ${b.text} do not overlap`);
+  };
+  await check(1280);
+  await check(1024);
+  assert.deepEqual(errors, []);
+});

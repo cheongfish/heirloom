@@ -118,7 +118,9 @@ function compareNumberline(f, c) {
     [...moved].map((v) => h('span', { class: `hl-x-edge-mark hl-x-edge-mark--${side}`, style: `left:${at(v)}%`, 'aria-hidden': 'true' })),
     marks.map((/** @type {any} */ m) => h('span', { class: 'hl-x-mark', style: `left:${at(m.at)}%`, 'aria-hidden': 'true' })),
   );
-  // Ticks by importance; one too close to a placed tick is left out.
+  // Ticks by importance; one too close to a placed tick is left out. An end of the axis stays
+  // unless a tick sits on it, and a tick near an end starts past that end's label.
+  const isEnd = (/** @type {number} */ v) => v <= c.min || v >= c.max;
   /** @type {{ v: number, label: string, strong: boolean }[]} */
   const wanted = [
     ...[...moved].map((v) => ({ v, label: numText(v, c.unit), strong: true })),
@@ -129,12 +131,28 @@ function compareNumberline(f, c) {
   ];
   /** @type {{ v: number, label: string, strong: boolean }[]} */
   const ticks = [];
-  for (const t of wanted) if (!ticks.some((p) => p.v === t.v || Math.abs(at(p.v) - at(t.v)) < 8)) ticks.push(t);
+  for (const t of wanted) {
+    const gap = (/** @type {{ v: number }} */ p) => Math.abs(at(p.v) - at(t.v));
+    if (!ticks.some((p) => p.v === t.v || (isEnd(t.v) ? gap(p) === 0 : !isEnd(p.v) && gap(p) < 8))) ticks.push(t);
+  }
+  /** How far an end's label reaches, in em. @param {{ label: string }} e */
+  const reach = (e) => {
+    measure.font = `600 100px ${getComputedStyle(main).fontFamily}`;
+    return measure.measureText(e.label).width / 100 + 0.8;
+  };
+  /** @param {{ v: number, label: string }} t */
+  const tickPos = (t) => {
+    if (t.v <= c.min) return 'left:0';
+    if (t.v >= c.max) return 'right:0';
+    const end = ticks.find((p) => isEnd(p.v) && Math.abs(at(p.v) - at(t.v)) < 8);
+    if (!end) return `left:${at(t.v)}%;transform:translateX(-50%)`;
+    return end.v <= c.min ? `left:max(${at(t.v)}%, ${reach(end)}em)` : `right:max(${100 - at(t.v)}%, ${reach(end)}em)`;
+  };
   const axis = h(
     'div',
     { class: 'hl-x-axis' },
     ticks.map((t) =>
-      h('span', { class: `hl-x-tick${t.strong ? ` hl-x-tick--strong hl-x-tick--${side}` : ''}`, style: t.v <= c.min ? 'left:0' : t.v >= c.max ? 'right:0' : `left:${at(t.v)}%;transform:translateX(-50%)` }, t.label),
+      h('span', { class: `hl-x-tick${t.strong ? ` hl-x-tick--strong hl-x-tick--${side}` : ''}`, style: tickPos(t) }, t.label),
     ),
   );
   const hl = c.highlight;

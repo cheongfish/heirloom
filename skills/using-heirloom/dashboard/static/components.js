@@ -146,7 +146,7 @@ export const codeHunk = ({ head, title, body, foot }) =>
     { class: 'hl-x-code' },
     title ? h('div', { class: 'hl-x-code-head hl-x-code-head-row' }, h('span', { class: 'hl-x-code-title' }, title), head) : h('div', { class: 'hl-x-code-head' }, head),
     body,
-    foot ? h('div', { class: 'hl-x-code-foot hl-x-prose' }, foot) : null,
+    foot ? h('div', { class: 'hl-x-code-foot' }, h('div', { class: 'hl-x-prose' }, foot)) : null,
   );
 
 /** The lines of a code box, scrolling sideways. @param {Child} rows */
