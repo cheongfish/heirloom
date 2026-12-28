@@ -86,7 +86,27 @@ const compareCases = (f, c) =>
 const compareText = (f, c) =>
   h('div', { class: `hl-x-case${c.before !== c.after ? ` hl-x-case--${f.side}` : ''}` }, h('div', { class: 'hl-x-case-value' }, beforeAfterValue({ before: c.before, after: c.after, side: f.side })));
 
-const SEG_TONES = ['informative', 'positive', 'warning', 'critical', 'neutral'];
+const SEG_TONES = ['informative', 'positive', 'warning', 'neutral', 'critical'];
+
+/**
+ * Keep tick labels from overlapping at any width: each takes the first row with room for it,
+ * those first in the list first.
+ * @param {HTMLElement} axis @param {HTMLElement[]} labels
+ */
+function stackTicks(axis, labels) {
+  const ROW = 24;
+  const GAP = 6;
+  /** @type {{ left: number, right: number }[][]} */
+  const rows = [];
+  for (const label of labels) {
+    const { left, right } = label.getBoundingClientRect();
+    let k = 0;
+    while (rows[k]?.some((p) => left < p.right + GAP && p.left < right + GAP)) k += 1;
+    (rows[k] ??= []).push({ left, right });
+    label.style.top = `${k * ROW}px`;
+  }
+  axis.style.height = `${Math.max(rows.length, 1) * ROW + 2}px`;
+}
 
 /** @param {number} v @param {string | undefined} unit */
 const numText = (v, unit) => `${v.toLocaleString('ko-KR')}${unit ?? ''}`;
@@ -106,30 +126,37 @@ function compareNumberline(f, c) {
   const other = ends(c[side === 'after' ? 'before' : 'after']);
   // Boundaries only this side has: where the range moves from (before) or to (after).
   const moved = new Set([...mine].filter((v) => !other.has(v)));
+  const gone = [...other].filter((v) => !mine.has(v));
   let from = c.min;
-  const bar = h(
+  const segs = c[side].map((/** @type {any} */ s) => {
+    const w = Math.max(at(s.to) - at(from), 0);
+    from = s.to;
+    return { label: s.label, width: `width:${w}%`, named: w >= 12 };
+  });
+  // After the change, one boundary that moved is drawn as an arrow from where it was.
+  const [was, now] = side === 'after' && gone.length === 1 && moved.size === 1 ? [at(gone[0]), at([...moved][0])] : [0, 0];
+  const line = h(
     'div',
-    { class: 'hl-x-bar' },
-    c[side].map((/** @type {any} */ s) => {
-      const w = Math.max(at(s.to) - at(from), 0);
-      from = s.to;
-      return h('div', { class: 'hl-x-seg', 'data-tone': tone(s.label), style: `width:${w}%`, title: s.label }, w >= 12 ? s.label : null);
-    }),
-    [...moved].map((v) => h('span', { class: `hl-x-edge-mark hl-x-edge-mark--${side}`, style: `left:${at(v)}%`, 'aria-hidden': 'true' })),
+    { class: 'hl-x-line-track' },
+    segs.map((/** @type {any} */ s) => h('div', { class: 'hl-x-seg', 'data-tone': tone(s.label), style: s.width, title: s.label })),
     marks.map((/** @type {any} */ m) => h('span', { class: 'hl-x-mark', style: `left:${at(m.at)}%`, 'aria-hidden': 'true' })),
+    side === 'after' ? gone.map((v) => h('span', { class: 'hl-x-edge-was', style: `left:${at(v)}%`, 'aria-hidden': 'true' })) : null,
+    Math.abs(now - was) >= 4 ? h('span', { class: `hl-x-shift${now < was ? ' hl-x-shift--back' : ''}`, style: `left:${Math.min(was, now)}%;width:${Math.abs(now - was)}%`, 'aria-hidden': 'true' }) : null,
+    [...moved].map((v) => h('span', { class: `hl-x-edge-mark hl-x-edge-mark--${side}`, style: `left:${at(v)}%`, 'aria-hidden': 'true' })),
   );
   // Ticks by importance; one too close to a placed tick is left out. An end of the axis stays
   // unless a tick sits on it, and a tick near an end starts past that end's label.
   const isEnd = (/** @type {number} */ v) => v <= c.min || v >= c.max;
-  /** @type {{ v: number, label: string, strong: boolean }[]} */
+  /** @type {{ v: number, label: string, strong: boolean, was?: boolean, mark?: boolean }[]} */
   const wanted = [
     ...[...moved].map((v) => ({ v, label: numText(v, c.unit), strong: true })),
-    ...marks.map((/** @type {any} */ m) => ({ v: m.at, label: `${m.label} ${numText(m.at, c.unit)}`, strong: true })),
+    ...marks.map((/** @type {any} */ m) => ({ v: m.at, label: `${m.label} ${numText(m.at, c.unit)}`, strong: true, mark: true })),
     { v: c.min, label: numText(c.min, c.unit), strong: false },
     { v: c.max, label: numText(c.max, c.unit), strong: false },
     ...[...mine].filter((v) => !moved.has(v)).map((v) => ({ v, label: numText(v, c.unit), strong: false })),
+    ...(side === 'after' ? gone.map((v) => ({ v, label: numText(v, c.unit), strong: false, was: true })) : []),
   ];
-  /** @type {{ v: number, label: string, strong: boolean }[]} */
+  /** @type {{ v: number, label: string, strong: boolean, was?: boolean, mark?: boolean }[]} */
   const ticks = [];
   for (const t of wanted) {
     const gap = (/** @type {{ v: number }} */ p) => Math.abs(at(p.v) - at(t.v));
@@ -148,19 +175,28 @@ function compareNumberline(f, c) {
     if (!end) return `left:${at(t.v)}%;transform:translateX(-50%)`;
     return end.v <= c.min ? `left:max(${at(t.v)}%, ${reach(end)}em)` : `right:max(${100 - at(t.v)}%, ${reach(end)}em)`;
   };
-  const axis = h(
-    'div',
-    { class: 'hl-x-axis' },
-    ticks.map((t) =>
-      h('span', { class: `hl-x-tick${t.strong ? ` hl-x-tick--strong hl-x-tick--${side}` : ''}`, style: tickPos(t) }, t.label),
-    ),
-  );
+  // The ends of the axis keep the first row, and marks are the first to leave it.
+  const rank = (/** @type {{ v: number, mark?: boolean }} */ t) => (isEnd(t.v) ? 0 : t.mark ? 2 : 1);
+  const tickLabels = [...ticks]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((t) => h(t.was ? 's' : 'span', { class: `hl-x-tick${t.strong ? ' hl-x-tick--strong' : ''}${t.strong && !t.mark ? ` hl-x-tick--${side}` : ''}`, style: tickPos(t) }, t.label));
+  const axis = h('div', { class: 'hl-x-axis' }, tickLabels);
+  new ResizeObserver(() => stackTicks(axis, tickLabels)).observe(axis);
   const hl = c.highlight;
   return h(
     'div',
     { class: 'hl-stack' },
-    h('div', { class: 'hl-x-bars' }, h('div', { class: 'hl-x-bar-row' }, bar), h('div', { class: 'hl-x-bar-row' }, axis)),
-    h('div', { class: 'hl-x-legend' }, labels.map((l) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: 'hl-x-swatch', 'data-tone': tone(l) }), l))),
+    h(
+      'div',
+      { class: 'hl-x-numberline' },
+      h('div', { class: 'hl-x-seg-names' }, segs.map((/** @type {any} */ s) => h('div', { class: 'hl-x-seg-name', 'data-tone': tone(s.label), style: s.width }, s.named ? s.label : null))),
+      line,
+      axis,
+    ),
+    // Only a range too narrow for its name needs the legend.
+    segs.every((/** @type {any} */ s) => s.named)
+      ? null
+      : h('div', { class: 'hl-x-legend' }, [...new Set(segs.map((/** @type {any} */ s) => s.label))].map((l) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: 'hl-x-swatch hl-x-swatch--line', 'data-tone': tone(l) }), l))),
     hl ? h('div', { class: `hl-x-callout hl-x-callout--${side}` }, h('b', {}, hl.label), h('span', {}, beforeAfterValue({ before: hl.before, after: hl.after, side }))) : null,
   );
 }
@@ -198,6 +234,9 @@ const TRANSITION_LABEL = {
   after: { same: '그대로인 전이', added: '새로 생긴 전이' },
 };
 
+/** A state whose every way in the change removed. */
+const CUT_LABEL = '들어오는 전이가 없어진 상태';
+
 const measure = /** @type {CanvasRenderingContext2D} */ (document.createElement('canvas').getContext('2d'));
 /**
  * A state's name in lines no wider than `width` as the diagram draws it: broken at spaces, and a
@@ -205,7 +244,7 @@ const measure = /** @type {CanvasRenderingContext2D} */ (document.createElement(
  * @param {string} label @param {number} width
  */
 function stateLines(label, width) {
-  measure.font = `600 14px ${getComputedStyle(main).fontFamily}`;
+  measure.font = `600 16px ${getComputedStyle(main).fontFamily}`;
   const fits = (/** @type {string} */ text) => measure.measureText(text).width <= width;
   /** @type {string[]} */
   const lines = [];
@@ -228,7 +267,12 @@ function stateLines(label, width) {
   return lines;
 }
 
-/** States in a row, in the given order; adjacent forward transitions straight, others as arcs. @param {JudgeForm} f @param {any} c */
+/**
+ * States from top to bottom, in the given order: transitions to the next state straight down, the
+ * others on lanes to the right (forward) or left (back) of the boxes. After the change, a state
+ * nothing leads to any more is faded.
+ * @param {JudgeForm} f @param {any} c
+ */
 function compareStates(f, c) {
   const side = f.side;
   /** @type {any[]} */
@@ -237,64 +281,87 @@ function compareStates(f, c) {
   const shown = side === 'after' ? ['same', 'added'] : ['same', 'removed'];
   /** @type {any[]} */
   const ts = c.transitions.filter((/** @type {any} */ t) => idx.has(t.from) && idx.has(t.to) && shown.includes(t.change));
-  const W = Math.min(220, states.map((s) => [...s.label].length * 15 + 28).reduce((a, b) => Math.max(a, b), 112));
+  const W = Math.min(240, states.map((s) => [...s.label].length * 17 + 40).reduce((a, b) => Math.max(a, b), 168));
   // A name wider than the widest box goes on more lines, and every box grows to the most lines.
-  const lines = states.map((s) => stateLines(s.label, W - 28));
-  const LINE = 18;
-  const H = 48 + (lines.map((l) => l.length).reduce((a, b) => Math.max(a, b)) - 1) * LINE;
-  const GAP = 60;
-  const PAD = 16;
+  const lines = states.map((s) => stateLines(s.label, W - 40));
+  const LINE = 21;
+  // Many states: lower boxes, closer together, so that the column stays short.
+  const many = states.length > 6;
+  const H = (many ? 44 : 52) + (lines.map((l) => l.length).reduce((a, b) => Math.max(a, b)) - 1) * LINE;
+  const GAP = many ? 32 : 36;
+  const PAD = 2;
   /** @param {any} t */
   const from = (t) => /** @type {number} */ (idx.get(t.from));
   /** @param {any} t */
   const to = (t) => /** @type {number} */ (idx.get(t.to));
   const straight = (/** @type {any} */ t) => to(t) === from(t) + 1;
-  const up = ts.filter((t) => !straight(t) && to(t) > from(t));
-  const down = ts.filter((t) => !straight(t) && to(t) <= from(t));
+  const forward = ts.filter((t) => !straight(t) && to(t) > from(t));
+  const back = ts.filter((t) => !straight(t) && to(t) <= from(t));
+  /** The lane of each transition that is not straight, 0 nearest the boxes. @type {Map<any, number>} */
+  const lanes = new Map();
+  for (const list of [forward, back]) {
+    /** @type {[number, number][][]} */
+    const taken = [];
+    const reach = (/** @type {any} */ t) => Math.abs(to(t) - from(t));
+    for (const t of [...list].sort((a, b) => reach(a) - reach(b))) {
+      const lo = Math.min(from(t), to(t));
+      const hi = Math.max(from(t), to(t));
+      let k = 0;
+      while (taken[k]?.some(([a, b]) => a < hi && lo < b)) k += 1;
+      (taken[k] ??= []).push([lo, hi]);
+      lanes.set(t, k);
+    }
+  }
   /** @param {any} t */
-  const lift = (t) => 26 + Math.max(Math.abs(to(t) - from(t)) - 1, 0) * 16 + (to(t) === from(t) ? 8 : 0);
-  const topRoom = (up.length ? up.map(lift).reduce((a, b) => Math.max(a, b)) : 0) + 16;
-  const bottomRoom = (down.length ? down.map(lift).reduce((a, b) => Math.max(a, b)) : 0) + 16;
-  const y = topRoom;
-  const width = PAD * 2 + states.length * W + (states.length - 1) * GAP;
-  const height = topRoom + H + bottomRoom;
+  const lift = (t) => 36 + /** @type {number} */ (lanes.get(t)) * 22;
+  /** @param {any[]} list */
+  const room = (list) => (list.length ? list.map(lift).reduce((a, b) => Math.max(a, b)) + 2 : 0) + PAD;
+  const x = room(back);
+  const width = x + W + room(forward);
+  const height = PAD * 2 + states.length * H + (states.length - 1) * GAP;
   /** @param {number} i */
-  const left = (i) => PAD + i * (W + GAP);
-  // Arc ends on the same side of a box are spread over its width.
-  /** @type {Map<string, any[]>} */
+  const top = (i) => PAD + i * (H + GAP);
+  // Line ends on the same side of a box are spread over its height, in an order that keeps lines
+  // from crossing: those going up first, nearest lane outermost, then those going down.
+  /** @type {Map<string, [any, string][]>} */
   const ports = new Map();
-  /** @param {number} i @param {string} edge @param {any} key */
-  const claim = (i, edge, key) => {
-    const k = `${i}:${edge}`;
-    ports.set(k, [...(ports.get(k) ?? []), key]);
+  for (const [edge, list] of /** @type {[string, any[]][]} */ ([['right', forward], ['left', back]]))
+    for (const t of list)
+      for (const [end, i] of /** @type {[string, number][]} */ ([['from', from(t)], ['to', to(t)]])) {
+        const k = `${i}:${edge}`;
+        ports.set(k, [...(ports.get(k) ?? []), [t, end]]);
+      }
+  /** @param {number} i @param {[any, string]} port */
+  const portOrder = (i, [t]) => {
+    const far = from(t) === i ? to(t) : from(t);
+    const lane = /** @type {number} */ (lanes.get(t)) + 1;
+    return far < i ? lane - 1000 : far > i ? 1000 - lane : 0;
   };
-  for (const t of up) {
-    claim(from(t), 'top', [t, 'from']);
-    claim(to(t), 'top', [t, 'to']);
-  }
-  for (const t of down) {
-    claim(from(t), 'bottom', [t, 'from']);
-    claim(to(t), 'bottom', [t, 'to']);
-  }
+  for (const [k, list] of ports) list.sort((a, b) => portOrder(Number.parseInt(k, 10), a) - portOrder(Number.parseInt(k, 10), b));
   /** @param {number} i @param {string} edge @param {any} t @param {string} end */
-  const portX = (i, edge, t, end) => {
+  const portY = (i, edge, t, end) => {
     const list = ports.get(`${i}:${edge}`) ?? [];
-    const k = list.findIndex(([x, e]) => x === t && e === end);
-    const step = Math.min(22, (W - 24) / Math.max(list.length - 1, 1));
-    return left(i) + W / 2 + (k - (list.length - 1) / 2) * step;
+    const k = list.findIndex(([p, e]) => p === t && e === end);
+    const step = Math.min(24, (H - 20) / Math.max(list.length - 1, 1));
+    return top(i) + H / 2 + (k - (list.length - 1) / 2) * step;
   };
   /** @param {any} t */
   const path = (t) => {
-    if (straight(t)) return `M${left(from(t)) + W} ${y + H / 2} H${left(to(t)) - 3}`;
-    const edge = to(t) > from(t) ? 'top' : 'bottom';
-    const x1 = portX(from(t), edge, t, 'from');
-    const x2 = portX(to(t), edge, t, 'to');
-    const y0 = edge === 'top' ? y : y + H;
-    const dy = (edge === 'top' ? -1 : 1) * lift(t) * 1.33;
-    const tip = edge === 'top' ? -3 : 3;
-    return `M${x1} ${y0} C${x1} ${y0 + dy}, ${x2} ${y0 + dy}, ${x2} ${y0 + tip}`;
+    if (straight(t)) return `M${x + W / 2} ${top(from(t)) + H} V${top(to(t)) - 3}`;
+    const edge = to(t) > from(t) ? 'right' : 'left';
+    const y1 = portY(from(t), edge, t, 'from');
+    const y2 = portY(to(t), edge, t, 'to');
+    const out = edge === 'right' ? 1 : -1;
+    const x0 = edge === 'right' ? x + W : x;
+    const lane = x0 + out * lift(t);
+    const dir = Math.sign(y2 - y1);
+    const r = Math.min(12, Math.abs(y2 - y1) / 2);
+    return `M${x0} ${y1} H${lane - out * r} Q${lane} ${y1} ${lane} ${y1 + dir * r} V${y2 - dir * r} Q${lane} ${y2} ${lane - out * r} ${y2} H${x0 + out * 3}`;
   };
   const kinds = [...new Set(ts.map((t) => t.change))];
+  /** @param {any[]} list @param {string} id */
+  const entered = (list, id) => list.some((t) => t.to === id && t.from !== id);
+  const cut = new Set(side === 'after' ? states.filter((s) => entered(c.transitions, s.id) && !entered(ts, s.id)).map((s) => s.id) : []);
   const name = (/** @type {string} */ id) => states.find((s) => s.id === id)?.label ?? id;
   const svg = svgEl(
     'svg',
@@ -304,28 +371,30 @@ function compareStates(f, c) {
       viewBox: `0 0 ${width} ${height}`,
       width,
       height,
-      'aria-label': `${SIDE_LABEL[side]} 상태 전이도. ${ts.map((t) => `${name(t.from)} → ${name(t.to)}${t.change === 'same' ? '' : ` (${TRANSITION_LABEL[side][t.change]})`}`).join(', ')}`,
+      'aria-label': `${SIDE_LABEL[side]} 상태 전이도. ${ts.map((t) => `${name(t.from)} → ${name(t.to)}${t.change === 'same' ? '' : ` (${TRANSITION_LABEL[side][t.change]})`}`).join(', ')}${cut.size ? `. ${CUT_LABEL}: ${[...cut].map(name).join(', ')}` : ''}`,
     },
-    svgEl('defs', {}, ...['same', 'added', 'removed'].map((k) => svgEl('marker', { id: `hl-x-arrowhead-${k}`, orient: 'auto', markerUnits: 'userSpaceOnUse', markerWidth: 10, markerHeight: 10, refX: 8, refY: 5 }, svgEl('path', { d: 'M0 0 L10 5 L0 10 Z', class: `hl-x-arrowhead hl-x-arrowhead--${k}` })))),
+    svgEl('defs', {}, ...['same', 'added', 'removed'].map((k) => svgEl('marker', { id: `hl-x-arrowhead-${k}`, orient: 'auto', markerUnits: 'userSpaceOnUse', markerWidth: 12, markerHeight: 12, refX: 9, refY: 6 }, svgEl('path', { d: 'M0 0 L12 6 L0 12 Z', class: `hl-x-arrowhead hl-x-arrowhead--${k}` })))),
     ...ts.map((t) => svgEl('path', { d: path(t), class: `hl-x-edge hl-x-edge--${t.change}`, 'marker-end': `url(#hl-x-arrowhead-${t.change})` })),
     ...states.map((s, i) =>
       svgEl(
         'g',
-        {},
-        svgEl('rect', { x: left(i), y, width: W, height: H, rx: 10, class: `hl-x-st${s.end ? ' hl-x-st--end' : ''}` }),
+        cut.has(s.id) ? { class: 'hl-x-st-cut' } : {},
+        svgEl('rect', { x, y: top(i), width: W, height: H, rx: 12, class: `hl-x-st${s.end ? ' hl-x-st--end' : ''}` }),
         svgEl(
           'text',
-          { x: left(i) + W / 2, y: y + H / 2 + 5 - ((lines[i].length - 1) * LINE) / 2, 'text-anchor': 'middle', class: 'hl-x-st-label' },
-          ...(lines[i].length === 1 ? [s.label] : lines[i].map((line, k) => svgEl('tspan', { x: left(i) + W / 2, dy: k ? LINE : 0 }, line))),
+          { x: x + W / 2, y: top(i) + H / 2 + 6 - ((lines[i].length - 1) * LINE) / 2, 'text-anchor': 'middle', class: 'hl-x-st-label' },
+          ...(lines[i].length === 1 ? [s.label] : lines[i].map((line, k) => svgEl('tspan', { x: x + W / 2, dy: k ? LINE : 0 }, line))),
         ),
       ),
     ),
   );
+  // With many lanes it shrinks to the card, down to where its names are still easy to read; then it scrolls.
+  svg.style.minWidth = `${Math.round(width * 0.75)}px`;
   return h(
     'div',
-    { class: 'hl-stack' },
+    { class: 'hl-x-states-view' },
     h('div', { class: 'hl-x-scroll seed-scroll-fog' }, svg),
-    h('div', { class: 'hl-x-legend' }, kinds.map((k) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: `hl-x-line hl-x-line--${k}` }), TRANSITION_LABEL[side][k] ?? k))),
+    h('div', { class: 'hl-x-legend' }, kinds.map((k) => h('span', { class: 'hl-x-legend-item' }, h('span', { class: `hl-x-line hl-x-line--${k}` }), TRANSITION_LABEL[side][k] ?? k)), cut.size ? h('span', { class: 'hl-x-legend-item' }, h('span', { class: 'hl-x-swatch hl-x-swatch--cut' }), CUT_LABEL) : null),
   );
 }
 

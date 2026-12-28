@@ -9,9 +9,6 @@ import { badge, chip, fieldBlock, fold, radioGroup, textInput } from './seed.js'
 /** @typedef {import('./judge.js').JudgeForm} JudgeForm */
 /** @typedef {import('./judge.js').JudgedItem} JudgedItem */
 
-/** @param {string[]} run */
-export const commandText = (run) => run.map((a) => (/[\s"'$`\\]/.test(a) ? JSON.stringify(a) : a)).join(' ');
-
 /** @param {any} run */
 function outputBlock(run) {
   const tail = run.error ? `실행 못 함: ${run.error}` : run.timedOut ? '시간 초과' : run.exitCode !== 0 ? `종료 코드 ${run.exitCode}` : null;
@@ -40,8 +37,8 @@ export const chevron = () => {
  */
 
 /**
- * A probe run that backs a claim, folded under a chip "실행 확인 · <text>"; opened, the command
- * and its output at base and head.
+ * A probe run that backs a claim, folded under a chip "실행 확인 · <text>"; opened, its output
+ * at base and head. The command is shown where the person allows it to run (permit.js).
  * @param {EvidenceChipProps} p
  */
 export function evidenceChip({ f, evidence: ev, key }) {
@@ -60,7 +57,6 @@ export function evidenceChip({ f, evidence: ev, key }) {
           'div',
           { class: 'hl-stack-tight' },
           h('div', { class: 'hl-row' }, h('strong', {}, probe.title), probe.same ? badge('neutral', 'base와 같음') : null),
-          h('code', { class: 'hl-command' }, commandText(probe.run)),
           h('div', { class: 'hl-compare' }, h('div', {}, h('span', { class: 'hl-muted hl-small' }, '변경 전'), outputBlock(probe.base)), h('div', {}, h('span', { class: 'hl-muted hl-small' }, '변경 후'), outputBlock(probe.head))),
         )
       : h('p', { class: 'hl-muted hl-small' }, `탐침 ${ev.probe}의 실행 기록을 찾지 못했습니다.`),
