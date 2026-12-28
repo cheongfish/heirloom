@@ -248,7 +248,7 @@ function stepArticle(f, item, i) {
     s.pathCheck ? pickResult(s) : null,
     h(
       'div',
-      { class: 'hl-x-split' },
+      { class: 'hl-x-split hl-x-split--code' },
       h(
         'div',
         { class: 'hl-x-step-text' },

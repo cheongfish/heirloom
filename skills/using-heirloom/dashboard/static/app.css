@@ -185,7 +185,7 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-scroller { --hl-scroller-py: var(--seed-dimension-x5); overflow: auto; min-height: 0; padding: var(--hl-scroller-py) var(--seed-dimension-x6); }
 .hl-x-panel {
   --hl-panel-px: var(--seed-dimension-x7);
-  max-width: 1180px; min-height: 100%; margin: 0 auto;
+  max-width: 1680px; min-height: 100%; margin: 0 auto;
   background: var(--seed-color-bg-layer-default); border: 1px solid var(--seed-color-stroke-neutral-muted); border-radius: var(--seed-radius-r4);
   padding: var(--seed-dimension-x6) var(--seed-dimension-x7);
   display: flex; flex-direction: column; gap: var(--seed-dimension-x4_5);
@@ -217,6 +217,8 @@ body.hl-task-screen .hl-main { flex: 1; min-height: 0; max-width: none; margin: 
 .hl-x-scroll { overflow-x: auto; }
 .hl-x-split { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: var(--seed-dimension-x4); align-items: start; }
 .hl-x-split--wide { grid-template-columns: minmax(0, 1fr); }
+/* On a wide window a step's text (at most 40em) needs less room than the code. */
+@media (min-width: 1200px) { .hl-x-split--code { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } }
 .hl-x-chev { flex-shrink: 0; fill: none; stroke: var(--seed-color-fg-neutral-subtle); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* BeforeAfterValue (beforeAfterValue in components.js): one side of a value that may change. Before the
