@@ -1,11 +1,13 @@
 // The probe permit: run the commands the agent asks to, or deny them with a reason.
 
 import { post } from './api.js';
-import { commandText } from './components.js';
 import { h } from './dom.js';
 import { clearBanner, loadTask, notify, showBanner } from './page.js';
 import { BUTTON, badge, button, confirmDialog, fieldBlock, textInput } from './seed.js';
 import { changedFiles } from './task-info.js';
+
+/** @param {string[]} run */
+const commandText = (run) => run.map((a) => (/[\s"'$`\\]/.test(a) ? JSON.stringify(a) : a)).join(' ');
 
 /** @typedef {import('./api.js').ApiError} ApiError */
 
