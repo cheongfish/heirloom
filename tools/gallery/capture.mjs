@@ -62,6 +62,7 @@ function planShots(tasks, stepCounts) {
     }
     shots.push({ id: `${t.key}-compare-before`, label: `${name} · 수정 전·후 / 수정 전`, url: `${url}#compare`, clicks: [], kind: 'task' });
     shots.push({ id: `${t.key}-compare-after`, label: `${name} · 수정 전·후 / 수정 후`, url: `${url}#compare`, clicks: ['[data-key="side:after"]'], kind: 'task' });
+    if (t.tallCompare) shots.push({ id: `${t.key}-compare-after-scrolled`, label: `${name} · 수정 전·후 / 수정 후, 끝까지 내림`, url: `${url}#compare`, clicks: ['[data-key="side:after"]'], kind: 'task', scroll: 1 });
     if (!shots.some((s) => s.id.endsWith('-save-help'))) {
       shots.push({ id: `${t.key}-save-help`, label: `${name} · 저장 버튼이 비활성인 이유`, url: `${url}#compare`, clicks: ['.hl-x-save'], kind: 'task' });
     }
