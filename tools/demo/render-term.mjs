@@ -1,6 +1,7 @@
 // Render tmux `capture-pane -e` snapshots (.ans) to 1280x800 PNGs of a terminal window.
 // usage: node render-term.mjs <list file: one "<in.ans> <out.png>" per line> [title]
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -38,7 +39,8 @@ function toHtml(text) {
   const rows = [];
   for (const raw of text.split('\n')) {
     // A hint tmux alone shows; a normal terminal never prints it.
-    const line = raw.includes('tmux focus-events off') ? '' : raw;
+    // The home directory holds the user name, and the GIF is public.
+    const line = raw.includes('tmux focus-events off') ? '' : raw.replaceAll(homedir(), '~');
     /** @type {{ fg: string | null, bg: string | null, bold: boolean, dim: boolean, italic: boolean, under: boolean, inv: boolean }} */
     let st = { fg: null, bg: null, bold: false, dim: false, italic: false, under: false, inv: false };
     let out = '';

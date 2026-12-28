@@ -138,6 +138,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await evidence.getByText('변경 전').isVisible(), false, 'folded until clicked');
   await evidence.locator('summary').click();
   assert.match(await evidence.innerText(), /변경 전\s*108\s*변경 후\s*120/);
+  assert.doesNotMatch(await evidence.innerText(), /node -e/, 'the command stays out of the card');
   await page.getByRole('button', { name: '2단계', exact: true }).click();
   assert.equal(await page.locator('.hl-x-step h3').innerText(), '2. 합계 계산은 그대로');
   assert.equal(await page.getByRole('button', { name: '2단계', exact: true }).getAttribute('aria-current'), 'step');
@@ -737,7 +738,7 @@ test('browser: 작업 정보 hides prev and next, which could never be used ther
   assert.deepEqual(errors, []);
 });
 
-test('browser: a matrix and a state diagram take the full width, with the code below them and nothing cut off', { skip, timeout: 120_000 }, async (t) => {
+test('browser: a matrix takes the full width with the code below it, a state diagram has the code beside it, and nothing is cut off', { skip, timeout: 120_000 }, async (t) => {
   const matrix = { type: 'matrix', node: 'total', cols: ['조회', '수정', '삭제'], rows: [{ label: '상담원', cells: [[true, true], [false, true], [false, '✗ 불가 본인 것만']], node: 'total' }] };
   const states = Array.from({ length: 4 }, (_, i) => ({ id: `s${i}`, label: `상태 ${i}` }));
   const diagram = { type: 'states', node: 'total', states, transitions: states.slice(1).map((s, i) => ({ from: `s${i}`, to: s.id, change: 'same' })) };
@@ -746,8 +747,16 @@ test('browser: a matrix and a state diagram take the full width, with the code b
     await page.locator(view).waitFor();
     const v = await page.locator(view).boundingBox();
     const code = await page.locator('.hl-x-split .hl-x-code').last().boundingBox();
-    assert.ok(code.y >= v.y + v.height, `${compare.type}: the code sits below the view`);
+    if (compare === matrix) assert.ok(code.y >= v.y + v.height, 'the code sits below the matrix');
+    else assert.ok(code.x >= v.x + v.width && code.y < v.y + v.height, 'the code sits beside the state diagram');
     assert.ok(await page.locator('.hl-x-split .hl-x-scroll').evaluate((/** @type {any} */ el) => el.scrollWidth <= el.clientWidth), `${compare.type}: no side scroll at 1280px`);
+    if (compare === diagram) {
+      const tops = await page.locator('.hl-x-st').evaluateAll((/** @type {any[]} */ els) => els.map((e) => e.getBoundingClientRect().top));
+      assert.deepEqual(tops, [...tops].sort((a, b) => a - b), 'states run from top to bottom');
+      await page.setViewportSize({ width: 400, height: 800 });
+      const low = await page.locator(view).boundingBox();
+      assert.ok((await page.locator('.hl-x-split .hl-x-code').last().boundingBox()).y >= low.y + low.height, 'on a narrow window the code goes below');
+    }
     assert.deepEqual(errors, []);
   }
 });
@@ -765,6 +774,73 @@ test('browser: the number line keeps both 0 and 10 when they are close, and no t
   };
   await check(1280);
   await check(1024);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: long number line labels move to a second row instead of overlapping, also after a resize', { skip, timeout: 120_000 }, async (t) => {
+  const compare = {
+    type: 'numberline',
+    node: 'total',
+    min: 0,
+    max: 100000,
+    unit: '원',
+    before: [{ to: 50000, label: '배송비 3,000원' }, { to: 100000, label: '무료 배송' }],
+    after: [{ to: 30000, label: '배송비 3,000원' }, { to: 100000, label: '무료 배송' }],
+    marks: [{ at: 72000, label: '평균 주문' }],
+  };
+  const { page, errors } = await openTask(t, { editDraft: (d) => void (d.compare = compare) });
+  await page.getByRole('radio', { name: '수정 후', exact: true }).click();
+  await page.locator('.hl-x-shift--back').waitFor();
+  for (const w of [1440, 1024, 700]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    await page.evaluate(() => new Promise((done) => /** @type {any} */ (globalThis).requestAnimationFrame(() => /** @type {any} */ (globalThis).requestAnimationFrame(done))));
+    const ticks = await page.locator('.hl-x-tick').evaluateAll((/** @type {any[]} */ els) => els.map((e) => ({ text: e.textContent, ...e.getBoundingClientRect().toJSON() })));
+    assert.equal(ticks.length, 5);
+    const axis = await page.locator('.hl-x-axis').boundingBox();
+    for (const [i, a] of ticks.entries()) {
+      assert.ok(a.bottom <= axis.y + axis.height + 0.5, `${w}px: ${a.text} stays inside the axis`);
+      for (const b of ticks.slice(i + 1)) assert.ok(a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5, `${w}px: ${a.text} and ${b.text} do not overlap`);
+    }
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('browser: after the change the number line shows where the boundary was, with its name over each range', { skip, timeout: 120_000 }, async (t) => {
+  const { page, errors } = await openTask(t);
+  await page.locator('.hl-x-axis').waitFor();
+  assert.equal(await page.locator('.hl-x-shift').count(), 0, 'before the change nothing has moved yet');
+  assert.equal(await page.locator('.hl-x-numberline + .hl-x-legend').count(), 1, 'a range too narrow for its name brings the legend');
+  await page.getByRole('radio', { name: '수정 후', exact: true }).click();
+  await page.locator('.hl-x-shift').waitFor();
+  assert.deepEqual(await page.locator('.hl-x-seg-name').allTextContents(), ['정가', '10% 할인']);
+  assert.equal(await page.locator('.hl-x-numberline + .hl-x-legend').count(), 0);
+  assert.deepEqual(await page.locator('s.hl-x-tick').allTextContents(), ['10개']);
+  const ticks = await page.locator('.hl-x-tick').evaluateAll((/** @type {any[]} */ els) => els.map((e) => ({ text: e.textContent, ...e.getBoundingClientRect().toJSON() })));
+  for (const [i, a] of ticks.entries()) for (const b of ticks.slice(i + 1)) assert.ok(a.right <= b.left + 0.5 || b.right <= a.left + 0.5, `${a.text} and ${b.text} do not overlap`);
+  assert.deepEqual(errors, []);
+});
+
+test('browser: state diagram lines never share a stretch, and a state nothing leads to any more is faded', { skip, timeout: 120_000 }, async (t) => {
+  const states = ['초안', '검토', '승인', '배포', '종료'].map((label, i) => ({ id: `s${i}`, label }));
+  /** @type {[number, number, string][]} */
+  const edges = [[0, 1, 'removed'], [0, 2, 'added'], [1, 3, 'same'], [0, 4, 'same'], [1, 2, 'same'], [2, 3, 'same'], [3, 4, 'same'], [3, 0, 'same'], [2, 0, 'added'], [4, 2, 'same'], [2, 2, 'same']];
+  const transitions = edges.map(([a, b, change]) => ({ from: `s${a}`, to: `s${b}`, change }));
+  const { page, errors } = await openTask(t, { editDraft: (d) => void (d.compare = { type: 'states', node: 'total', states, transitions }) });
+  await page.locator('.hl-x-states').waitFor();
+  assert.equal(await page.locator('.hl-x-st-cut').count(), 0, 'before the change every state is as it was');
+  await page.getByRole('radio', { name: '수정 후', exact: true }).click();
+  await page.locator('.hl-x-st-cut').waitFor();
+  assert.deepEqual(await page.locator('.hl-x-st-cut').allTextContents(), ['검토']);
+  const paths = await page.locator('.hl-x-edge').evaluateAll((/** @type {any[]} */ els) => els.map((e) => e.getAttribute('d')));
+  assert.equal(paths.length, 10);
+  /** The upright part of each line that runs on a lane. */
+  const lanes = paths.flatMap((/** @type {string} */ d) => {
+    const m = /^M\S+ (\S+) H\S+ Q(\S+) \S+ \S+ \S+ V\S+ Q\S+ (\S+) /.exec(d);
+    return m ? [{ x: Number(m[2]), y: [Number(m[1]), Number(m[3])].sort((a, b) => a - b) }] : [];
+  });
+  assert.equal(lanes.length, 7);
+  for (const [i, a] of lanes.entries())
+    for (const b of lanes.slice(i + 1)) assert.ok(a.x !== b.x || a.y[1] < b.y[0] || b.y[1] < a.y[0], `two lines share the lane at ${a.x}`);
   assert.deepEqual(errors, []);
 });
 

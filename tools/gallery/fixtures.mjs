@@ -109,6 +109,67 @@ const COMPARES = {
   table: TABLE,
 };
 
+/** @param {string[]} labels in order; ids are s0, s1, … and the last one is an end */
+const stateList = (labels) => labels.map((label, i) => ({ id: `s${i}`, label, ...(i === labels.length - 1 ? { end: true } : {}) }));
+/** @param {[number, number, 'same' | 'added' | 'removed'][]} edges */
+const transitionList = (edges) => edges.map(([from, to, change]) => ({ from: `s${from}`, to: `s${to}`, change }));
+
+/**
+ * Harder cases of the views that are drawn rather than laid out as text.
+ * @type {Record<string, { summary: string, covers: string[], tallCompare?: boolean, compare: any }>}
+ */
+const VARIANTS = {
+  'states-branch': {
+    summary: '주문 검토를 자동 승인으로 바꾸고, 반려된 주문을 다시 쓸 수 있게 함',
+    covers: ['state diagram with skipping, returning and self transitions', 'a state nothing leads to any more'],
+    compare: {
+      type: 'states',
+      node: 'total',
+      states: stateList(['초안', '검토', '승인', '배송 중', '완료']),
+      transitions: transitionList([[0, 1, 'removed'], [0, 2, 'added'], [1, 2, 'same'], [1, 3, 'same'], [2, 3, 'same'], [2, 2, 'same'], [2, 0, 'added'], [3, 4, 'same'], [3, 0, 'same'], [0, 4, 'same'], [4, 2, 'removed']]),
+    },
+  },
+  'states-many': {
+    summary: '환불 절차에 자동 심사를 넣고, 소액 환불은 심사를 건너뜀',
+    covers: ['state diagram with ten states, taller than the window', 'code pinned while the diagram scrolls'],
+    tallCompare: true,
+    compare: {
+      type: 'states',
+      node: 'total',
+      states: stateList(['환불 요청', '접수', '자동 심사', '담당자 확인', '고객에게 추가 자료 요청', '자료 확인', '환불 승인', '카드사 취소 요청', '입금 확인', '환불 완료']),
+      transitions: transitionList([[0, 1, 'same'], [1, 2, 'added'], [1, 3, 'removed'], [1, 6, 'added'], [2, 3, 'added'], [2, 6, 'added'], [3, 4, 'same'], [3, 6, 'same'], [4, 5, 'same'], [5, 3, 'same'], [5, 6, 'same'], [6, 7, 'same'], [7, 8, 'same'], [8, 7, 'same'], [8, 9, 'same']]),
+    },
+  },
+  'numberline-back': {
+    summary: '무료 배송 기준을 5만 원에서 3만 원으로 내림',
+    covers: ['number line whose boundary moves back', 'a mark on the line'],
+    compare: {
+      type: 'numberline',
+      node: 'total',
+      min: 0,
+      max: 100000,
+      unit: '원',
+      before: [{ to: 50000, label: '배송비 3,000원' }, { to: 100000, label: '무료 배송' }],
+      after: [{ to: 30000, label: '배송비 3,000원' }, { to: 100000, label: '무료 배송' }],
+      marks: [{ at: 72000, label: '평균 주문' }],
+      highlight: { label: '4만 원 주문', before: '배송비 3,000원', after: '무료 배송' },
+    },
+  },
+  'numberline-tiers': {
+    summary: '회원 등급을 세 단계에서 네 단계로 나눔',
+    covers: ['number line with four ranges and several moved boundaries', 'a range too narrow for its name (legend)'],
+    compare: {
+      type: 'numberline',
+      node: 'total',
+      min: 0,
+      max: 1000,
+      unit: '점',
+      before: [{ to: 200, label: '일반' }, { to: 700, label: '우수' }, { to: 1000, label: 'VIP' }],
+      after: [{ to: 80, label: '신규' }, { to: 300, label: '일반' }, { to: 700, label: '우수' }, { to: 1000, label: 'VIP' }],
+    },
+  },
+};
+
 const DECISION = {
   id: 'bulk',
   choice: '100개 이상만 할인',
@@ -188,6 +249,7 @@ async function claimDir(dir) {
  * @property {'judge' | 'permit' | 'finished'} screen which screen the task opens on
  * @property {string[]} covers what the gallery should show with it
  * @property {boolean} [everyStep] capture every step and unexplained change, not only the first
+ * @property {boolean} [tallCompare] its compare view is taller than the window: also capture it scrolled to the end
  * @property {boolean} [tall] its first step is taller than the window: also capture it scrolled halfway
  */
 
@@ -220,6 +282,15 @@ export async function writeFixtures(root) {
     const covers = [`compare: ${kind}`, 'no decision records'];
     if (kind === 'table') covers.push('table with long situation labels');
     tasks.push({ key: kind, taskId: t.taskId, screen: 'judge', covers });
+  }
+
+  for (const [key, { summary, covers, compare, tallCompare }] of Object.entries(VARIANTS)) {
+    const dir = await makeRepo(repos, key, {});
+    const t = await submitted(home, dir, (d) => {
+      d.compare = structuredClone(compare);
+      d.summary = `${summary} (${key})`;
+    });
+    tasks.push({ key, taskId: t.taskId, screen: 'judge', covers: [`compare: ${compare.type}`, ...covers], ...(tallCompare ? { tallCompare } : {}) });
   }
 
   // Two changed files, so the first step asks 줄 짚기 before it opens.

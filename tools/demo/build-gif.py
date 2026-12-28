@@ -2,7 +2,7 @@
 usage: python build-gif.py <work dir> <out.gif> [--start-work-sec S] [--handoff-done-sec S]
        [--approval-start-sec S] [--approval-end-sec S] [--intro-hold-frame N] [--sample-sec S]
 
-The defaults are the values picked by hand for the 2026-12-21 take. Re-pick them for every
+The defaults are the values picked by hand for the 2026-12-28 take. Re-pick them for every
 new recording (see milestones.sh and README.md).
 """
 import argparse
@@ -15,13 +15,13 @@ ap.add_argument('workdir')
 ap.add_argument('out')
 ap.add_argument('--intro-hold-frame', type=int, default=17,
                 help='intro frame index held for 3.2 s: the first one after the spec is printed')
-ap.add_argument('--start-work-sec', type=float, default=7.3,
+ap.add_argument('--start-work-sec', type=float, default=6.1,
                 help='seconds into the recording when the request is sent and the agent starts')
-ap.add_argument('--handoff-done-sec', type=float, default=71,
+ap.add_argument('--handoff-done-sec', type=float, default=83,
                 help='last frame at or before this second is the finished handoff report')
-ap.add_argument('--approval-start-sec', type=float, default=90,
+ap.add_argument('--approval-start-sec', type=float, default=109,
                 help='first second of the approval being applied, after the dashboard closes')
-ap.add_argument('--approval-end-sec', type=float, default=111.5,
+ap.add_argument('--approval-end-sec', type=float, default=121.5,
                 help='last second of the approval scene')
 ap.add_argument('--sample-sec', type=float, default=3,
                 help='seconds of real time between frames kept while the agent works')
@@ -79,6 +79,7 @@ add(f'{R}/png/{png[handoff_done]}', 3800)
 for f in sorted(os.listdir(f'{R}/shots')):
     hold = int(f.split('-')[1])
     add(f'{R}/shots/{f}', hold * 1000 if hold > 1 else 900)
+dashboard = [im for im, _ in frames[-len(os.listdir(f'{R}/shots')):]]
 
 # 4. back in the terminal: the approval is applied
 for i in approval[:-1]:
@@ -90,7 +91,15 @@ sample = [im for k, (im, ms) in enumerate(frames) if ms >= 900 or k % 4 == 0]
 mosaic = Image.new('RGB', (W, H * len(sample)))
 for k, im in enumerate(sample):
     mosaic.paste(im, (0, H * k))
-palette = mosaic.quantize(colors=200, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+base = mosaic.quantize(colors=176, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+# The dashboard's coloured areas (badges, changed words) carry meaning but are small and would lose to
+# the greys: they get 80 colours of their own.
+vivid = [c for im in dashboard for n, c in im.getcolors(W * H) if max(c) - min(c) >= 25 for _ in range(min(n, 200))]
+strip = Image.new('RGB', (len(vivid), 1))
+strip.putdata(vivid)
+extra = strip.quantize(colors=80, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+palette = Image.new('P', (1, 1))
+palette.putpalette(base.getpalette()[:176 * 3] + extra.getpalette()[:80 * 3])
 pal = [im.quantize(palette=palette, dither=Image.Dither.NONE) for im, _ in frames]
 pal[0].save(OUT, save_all=True, append_images=pal[1:], duration=[ms for _, ms in frames], loop=0, optimize=True, disposal=1)
 print(len(frames), 'frames', sum(ms for _, ms in frames) / 1000, 's', os.path.getsize(OUT) // 1024, 'KB')
