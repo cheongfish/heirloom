@@ -138,6 +138,7 @@ test('browser: read every section, then understand every step and sign', { skip,
   assert.equal(await evidence.getByText('변경 전').isVisible(), false, 'folded until clicked');
   await evidence.locator('summary').click();
   assert.match(await evidence.innerText(), /변경 전\s*108\s*변경 후\s*120/);
+  assert.doesNotMatch(await evidence.innerText(), /node -e/, 'the command stays out of the card');
   await page.getByRole('button', { name: '2단계', exact: true }).click();
   assert.equal(await page.locator('.hl-x-step h3').innerText(), '2. 합계 계산은 그대로');
   assert.equal(await page.getByRole('button', { name: '2단계', exact: true }).getAttribute('aria-current'), 'step');
